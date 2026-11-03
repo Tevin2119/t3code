@@ -1,0 +1,50 @@
+name: Fork Sync
+
+# Work-repo only: merges Tevin2119/t3code master into this private repo's master each day,
+# so the work instance gets upstream syncs and fork fixes without sharing a repo. Pushes made
+# with GITHUB_TOKEN start no other workflows, so a sync spends no CI minutes.
+on:
+  schedule:
+    - cron: "53 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: work-fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge t3code master
+    if: github.repository == 'Tevin2119/t3code-work'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Plain git: actions/checkout fails on the gitlinks under .repos/.
+      - name: Merge and push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git config --local gc.auto 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git remote add fork https://github.com/Tevin2119/t3code.git
+          git -c http.https://github.com/.extraheader="$auth" fetch -q --no-tags origin master
+          git fetch -q --no-tags fork master
+          git checkout -q -B master origin/master
+          if git merge-base --is-ancestor fork/master HEAD; then
+            echo "Already has t3code master $(git rev-parse --short fork/master)."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "chore: sync Tevin2119/t3code master" fork/master; then
+            git diff --name-only --diff-filter=U
+            echo "::error::Merging t3code master conflicts. Merge fork/master into master locally and push."
+            exit 1
+          fi
+          git -c http.https://github.com/.extraheader="$auth" push -q origin HEAD:master
+          echo "Merged t3code master $(git rev-parse --short fork/master)."
