@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: work-fork-sync
@@ -26,6 +27,7 @@ jobs:
       - name: Merge and push
         env:
           TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git init -q .
           git config --local gc.auto 0
@@ -46,5 +48,19 @@ jobs:
             echo "::error::Merging t3code master conflicts. Merge fork/master into master locally and push."
             exit 1
           fi
+          # GITHUB_TOKEN may not push workflow changes, and a PAT with that scope is not kept here.
+          # Such a merge is left to the laptop: `t3-work-sync` (~/bin) merges and pushes as the person.
+          workflows=$(git diff --name-only HEAD^1 HEAD -- .github/workflows)
+          if [ -n "$workflows" ]; then
+            title="Fork sync: t3code master changes workflows, merge it locally"
+            body=$(printf 'Tevin2119/t3code master %s changes workflow files, which this job may not push:\n\n%s\n\nOn the laptop run `t3-work-sync` (or merge fork/master into master and push). This issue closes on the next sync that needs no local merge.' "$(git rev-parse --short fork/master)" "$(echo "$workflows" | sed 's/^/- /')")
+            open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+            if [ -n "$open" ]; then gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+            echo "::warning::t3code master changes workflow files; left for a local merge (see the open issue)."
+            exit 0
+          fi
           git -c http.https://github.com/.extraheader="$auth" push -q origin HEAD:master
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --state open --search 'in:title "Fork sync: t3code master changes workflows"' --json number --jq '.[].number'); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Synced without a local merge."
+          done
           echo "Merged t3code master $(git rev-parse --short fork/master)."
