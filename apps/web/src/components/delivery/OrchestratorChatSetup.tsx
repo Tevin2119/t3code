@@ -5,7 +5,7 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { resolveTeamChoice, selectableTeams } from "../../lib/delivery";
+import { resolveTeamChoice, rolesForHarness, selectableTeams } from "../../lib/delivery";
 import { resolveOrchestratorRoster } from "../../lib/orchestratorChat";
 import { NO_PROVIDER_MODEL_SELECTION, type ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -20,6 +20,12 @@ import type { ModelEsque } from "../chat/providerIconUtils";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+
+const CRITIQUE_ROUNDS = [
+  { value: "first", label: "First message only" },
+  { value: "always", label: "Every message" },
+  { value: "never", label: "Never" },
+];
 
 export function OrchestratorChatSetup(props: {
   readonly environmentId: EnvironmentId;
@@ -51,7 +57,18 @@ export function OrchestratorChatSetup(props: {
     team,
     choices: draft?.participantChoices,
     entries: props.entries,
+    critique: draft?.critique,
+    orchestrator: {
+      harness: leadEntry ? (DELIVERY_HARNESS_BY_DRIVER[leadEntry.driverKind] ?? null) : null,
+      role: resolved.state === "ready" ? resolved.role : null,
+    },
   });
+  // The role is only a question when the orchestrator's provider holds no one seat in the team.
+  const heldRole =
+    team && leadEntry
+      ? rolesForHarness(team, DELIVERY_HARNESS_BY_DRIVER[leadEntry.driverKind] ?? "").held
+      : null;
+  const roleTitle = (role: string) => team?.roles.find((item) => item.role === role)?.title ?? role;
   const models = new Map(props.models);
   for (const selection of [props.lead, ...roster.rows.map((row) => row.modelSelection)]) {
     if (!selection) continue;
@@ -115,25 +132,41 @@ export function OrchestratorChatSetup(props: {
           ))}
         </SelectPopup>
       </Select>
-      {team ? (
-        <Select
-          value={resolved.state === "ready" ? resolved.role : ""}
-          onValueChange={(value) => {
-            if (typeof value === "string")
-              chooseLead(props.threadId, props.environmentId, { team: team.team, role: value });
-          }}
-        >
-          <SelectTrigger aria-label="Orchestrator role">
-            <SelectValue placeholder="Choose the lead's role" />
-          </SelectTrigger>
-          <SelectPopup>
-            {team.roles.map((role) => (
-              <SelectItem key={role.role} value={role.role}>
-                {role.title}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+      {team && heldRole === null ? (
+        <div className="flex flex-col gap-1">
+          <Select
+            value={resolved.state === "ready" ? resolved.role : ""}
+            onValueChange={(value) => {
+              if (typeof value === "string")
+                chooseLead(props.threadId, props.environmentId, { team: team.team, role: value });
+            }}
+          >
+            <SelectTrigger aria-label="Orchestrator role">
+              <SelectValue placeholder="Choose the orchestrator's role" />
+            </SelectTrigger>
+            <SelectPopup>
+              {team.roles.map((role) => (
+                <SelectItem key={role.role} value={role.role}>
+                  {role.title}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {leadEntry?.displayName ?? "This provider"} holds no single seat in this team, so choose
+            which role's instructions the orchestrator follows.
+          </p>
+        </div>
+      ) : null}
+      {team && heldRole !== null && resolved.state === "ready" ? (
+        <p className="text-xs text-muted-foreground">
+          The orchestrator follows the team's {roleTitle(resolved.role)} instructions.
+        </p>
+      ) : null}
+      {resolved.state === "blocked" ? (
+        <p role="alert" className="text-xs text-warning">
+          {resolved.why}
+        </p>
       ) : null}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium">Participants</span>
@@ -199,6 +232,32 @@ export function OrchestratorChatSetup(props: {
           </div>
         );
       })}
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium">Critique round</span>
+        <Select
+          items={CRITIQUE_ROUNDS}
+          value={draft.critique ?? "first"}
+          onValueChange={(value) => {
+            if (value === "first" || value === "always" || value === "never")
+              update(props.threadId, { critique: value });
+          }}
+        >
+          <SelectTrigger aria-label="Critique round">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {CRITIQUE_ROUNDS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Each round is one turn for every participant. Follow-up messages always get fresh
+          contributions.
+        </p>
+      </div>
       {roster.problem ? (
         <p role="alert" className="text-xs text-warning">
           {roster.problem}
