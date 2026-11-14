@@ -6,6 +6,7 @@ import type {
   OrchestratorAccess,
   OrchestratorCritique,
   OrchestratorExtraParticipant,
+  OrchestratorParticipantAccess,
   OrchestratorParticipantChoice,
   resolveOrchestratorRoster,
 } from "../../lib/orchestratorChat";
@@ -53,6 +54,10 @@ export function OrchestratorParticipants(props: {
     readonly role: string;
     readonly modelSelection: ModelSelection;
   }) => void;
+  /** Starts a single chat with one participant's harness and model. */
+  readonly onFocus?:
+    | ((row: { readonly role: string; readonly modelSelection: ModelSelection }) => void)
+    | undefined;
 }) {
   const { team, value, roster } = props;
   const entries = props.entries.filter((entry) => DELIVERY_HARNESS_BY_DRIVER[entry.driverKind]);
@@ -96,6 +101,17 @@ export function OrchestratorParticipants(props: {
       {roster.rows.map((row) => {
         const selection = row.modelSelection ?? NO_PROVIDER_MODEL_SELECTION;
         const onLead = props.onLead;
+        const setAccess = (access: OrchestratorParticipantAccess) =>
+          row.extra
+            ? setExtras(
+                extras.map((extra) => (extra.id === row.seat ? { ...extra, access } : extra)),
+              )
+            : props.onChange({
+                participantChoices: {
+                  ...value.participantChoices,
+                  [row.seat]: { ...value.participantChoices?.[row.seat], access },
+                },
+              });
         return (
           <div key={row.seat} className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
@@ -139,6 +155,20 @@ export function OrchestratorParticipants(props: {
                   }}
                 >
                   Lead
+                </Button>
+              ) : null}
+              {props.onFocus && !row.orchestrator && row.modelSelection && !row.problem ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={`Chat 1:1 with ${row.title}`}
+                  data-orchestrator-chat-one-to-one={row.seat}
+                  onClick={() => {
+                    if (row.modelSelection)
+                      props.onFocus?.({ role: row.role, modelSelection: row.modelSelection });
+                  }}
+                >
+                  Chat 1:1
                 </Button>
               ) : null}
               <ProviderModelPicker
@@ -199,6 +229,31 @@ export function OrchestratorParticipants(props: {
                   {team.roles.map((role) => (
                     <SelectItem key={role.role} value={role.role}>
                       {role.title}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            ) : null}
+            {row.included ? (
+              <Select
+                items={PARTICIPANT_ACCESS}
+                value={row.access}
+                onValueChange={(next) => {
+                  if (
+                    next === "read-only" ||
+                    next === "approval-required" ||
+                    next === "full-access"
+                  )
+                    setAccess(next);
+                }}
+              >
+                <SelectTrigger aria-label={`Access of ${row.title}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {PARTICIPANT_ACCESS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
                     </SelectItem>
                   ))}
                 </SelectPopup>
@@ -276,8 +331,9 @@ export function OrchestratorParticipants(props: {
         </Select>
         <p className="text-xs text-muted-foreground">
           Read-only participants discuss and cannot change anything, so only the orchestrator acts.
-          With full access they can edit, commit, push and post like the orchestrator: choose it
-          when you want the work done in this conversation.
+          With full access they can edit, commit, push and post like the orchestrator. A
+          participant's own access, set beside it, comes first, and a seat the team keeps read-only
+          stays read-only unless you change it here.
         </p>
       </div>
       {roster.problem ? (

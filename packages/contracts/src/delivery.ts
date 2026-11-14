@@ -10,6 +10,8 @@ export const DeliveryOrchestrationConfig = Schema.Struct({
       seat: TrimmedNonEmptyString,
       role: TrimmedNonEmptyString,
       modelSelection: ModelSelection,
+      /** This participant's own access. Absent means the conversation's. */
+      access: Schema.optional(Schema.Literals(["read-only", "approval-required", "full-access"])),
     }),
   ).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
   /** When participants critique each other. Absent means the conversation's first message only. */
@@ -20,6 +22,23 @@ export const DeliveryOrchestrationConfig = Schema.Struct({
   team: Schema.optional(TrimmedNonEmptyString),
 });
 export type DeliveryOrchestrationConfig = typeof DeliveryOrchestrationConfig.Type;
+
+/** The access one seat joins with: its own, else the conversation's, else read-only. */
+export const deliveryParticipantAccess = (
+  lineup: Pick<DeliveryOrchestrationConfig, "access" | "participants">,
+  seat: string,
+) => lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "read-only";
+
+/**
+ * The team a conversation was switched away from, so one click brings it back.
+ * The lead model is what the thread itself ran while the team was on; restoring
+ * the team also points the thread back at it.
+ */
+export const DeliveryRememberedLineup = Schema.Struct({
+  orchestration: DeliveryOrchestrationConfig,
+  leadModelSelection: Schema.optional(ModelSelection),
+});
+export type DeliveryRememberedLineup = typeof DeliveryRememberedLineup.Type;
 
 export const DELIVERY_DEFAULT_TEAM = "development";
 
@@ -175,6 +194,8 @@ export const DeliveryThreadState = Schema.Struct({
   pending: Schema.NullOr(DeliveryThreadPending),
   /** Who joins the next message. Absent for an ordinary conversation. */
   lineup: Schema.optional(DeliveryOrchestrationConfig),
+  /** The team this conversation most recently switched away from, if any. */
+  rememberedLineup: Schema.optional(DeliveryRememberedLineup),
 });
 export type DeliveryThreadState = typeof DeliveryThreadState.Type;
 
@@ -182,6 +203,11 @@ export type DeliveryThreadState = typeof DeliveryThreadState.Type;
 export const DeliverySetThreadLineupInput = Schema.Struct({
   threadId: ThreadId,
   orchestration: Schema.NullOr(DeliveryOrchestrationConfig),
+  /**
+   * What the thread runs now, recorded with the team being switched away from so
+   * restoring the team can point the thread back at its lead model.
+   */
+  rememberLeadModelSelection: Schema.optional(ModelSelection),
 });
 export type DeliverySetThreadLineupInput = typeof DeliverySetThreadLineupInput.Type;
 
