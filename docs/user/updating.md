@@ -72,13 +72,15 @@ different value, use **Apply to all** in Settings after it connects.
 T3 Code must start again on that machine;
 the setting does not enable automatic startup. Terminal commands may still be
 interrupted, and threads without saved provider resume state need a new message.
-A thread that finished its turn to wait on a subagent, a background task, or a
-command or monitor the agent said it was waiting on is woken and told that this work
+A thread that finished its turn to wait on a subagent, a background task, a Claude
+monitor, or a command or other monitor the agent said it was waiting on is woken and told that this work
 stopped. Other background shells and monitors, such as a dev server and its
 watchdog, do not wake it; the thread learns about them with your next message.
 A thread is not resumed while it waits for your approval, answer, or secret, or
-while it is archived, snoozed, or settled. After three automatic resumes in a row,
-the thread waits for your next message.
+while it is archived, snoozed, or settled. After three consecutive crash recoveries
+of an unfinished turn, the thread waits for your next message, even when crashes
+are more than five minutes apart. A completed turn or a planned shutdown resets
+that limit.
 
 Updates from the previous orchestration system preserve conversation transcripts but cannot carry
 every kind of runtime history forward. Read [Threads from older T3 Code versions](./thread-migration.md)
@@ -103,7 +105,7 @@ The offered action depends on how the server runs:
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Update server**          | Keep the client open while it installs and reconnects. Supported background services update remotely. For a desktop-hosted server, this also closes and relaunches the desktop app on the host. |
 | **Update the desktop app** | Update the desktop app on the machine running the server, then reopen it if needed.                                                                                                             |
-| **Copy update command**    | Run the command on the named host to update the detected global npm install, then restart the server with your usual options.                                                                   |
+| **Copy update command**    | Run the command on the named host to update the detected global npm install or installed `t3` command, then restart the server with your usual options.                                         |
 | **Copy relaunch command**  | Stop the command-line server on its host and relaunch with the copied command, keeping your usual subcommand and options. This does not update an installed `t3` command.                       |
 
 On the host, run:
@@ -117,6 +119,10 @@ asks before restarting the background service; if you decline, run
 `t3 service restart` when you are ready. For a server you started by hand,
 stop it and start it again afterwards with your usual options such as `--host`
 or `--tailscale-serve`.
+
+If you decline the restart for a background service installed by an older
+release, the service can stay down after a crash or reboot until you run
+`t3 service restart`.
 
 If you run the server with `npx` rather than an installed `t3`, there is
 nothing to update on the host: stop the server and relaunch it as
@@ -212,8 +218,11 @@ Machines without npm check the public npm registry directly.
 
 **Settings → Providers** shows provider updates for the selected environment.
 **Update all** updates every outdated provider on every connected environment
-at once. Hover it to see which providers it will update. Providers that only
-offer a manual update command are not included.
+at once. Hover it to see which providers it will update. A provider is left out
+when any of its enabled, outdated instances offers only a manual update command,
+or when its instances use different update commands, such as two instances that
+run different CLI installs. Update those by hand, or point every instance of the
+provider at the same CLI.
 
 After a successful provider CLI update, T3 Code refreshes model discovery for
 every enabled instance of that provider using its own configuration. Connected
@@ -271,6 +280,34 @@ configuration. Leaving commands blank keeps the saved ones. The built-in engine
 adapter is offered only for the engine's own checkout in production, when the
 engine has it configured. A missing command configuration or a failed check
 appears on the deployment rather than being reported as a successful release.
+
+### Link a board and follow a task's deployment
+
+On a custom repository-bound board, open **Board delivery settings → Link deployment**.
+Choose the exact deployment project for the repository and release environment; its watched
+branch must match the board target. Linking an existing project leaves its mode unchanged.
+**Create a new project and link** defaults to auto-qualify, with deployment still manual.
+If creation fails, inspect Deployments before retrying: the project may have been created
+without the board link being saved. Link that existing project's ID rather than creating it again.
+
+An invalid link explains what changed. Explicitly relink or unlink it; T3 never substitutes
+another environment. Existing publications retain their original project, environment and run,
+even after a board move, retarget or unlink. Open a task's **About → Deployment** for its
+host-observed merge commit, candidate, evidence and history. An earlier run's publication is
+history, not proof that the current run shipped. Queued, unknown, blocked and stale readings
+are not live deployments.
+
+### Automatic merge permission
+
+Use **Engine → Global automatic merge permission**, **Board delivery settings**, or a saved
+task's **About → Automatic merge permission** to set On, Off or Inherit. Drafts offer the same
+control in their editor. The effective source is shown: exact task, nearest triage ancestor,
+board, global, or the default Off. Built-in board summaries are read-only.
+
+Every change requires a saved approval passphrase and your name; On also requires explicit
+confirmation. Inherit removes only that override and can reveal inherited On permission.
+Policy eligibility is not merge readiness: full-auto mode and the engine's independent merge
+checks still apply. Merge permission never enables automatic deployment.
 
 ## Fork baseline: nightly integration for delivery work
 

@@ -3,6 +3,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
 import {
   canForkProjectedAssistantItem,
+  deriveTeamChatPhase,
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
   threadSupportsProviderHandoff,
@@ -62,7 +63,8 @@ describe("thread workflows", () => {
         ...projection,
         providerThreads: [{ ...projection.providerThreads[0]!, nativeThreadRef: null }],
       }),
-    ).toBe(false);
+    ).toBe(true);
+    expect(threadSupportsProviderHandoff({ ...projection, providerThreads: [] })).toBe(false);
   });
 
   it("sorts queued messages and gates promotion from capabilities", () => {
@@ -305,7 +307,7 @@ describe("thread workflows", () => {
   });
 
   it.each(["preparing", "starting", "waiting"] as const)(
-    "does not promote queued work into a %s run",
+    "defers steering during setup and blocks it while waiting (%s)",
     (status) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: "provider-thread" },
@@ -343,7 +345,7 @@ describe("thread workflows", () => {
         ],
       } as never);
 
-      expect(state.canPromoteToSteer).toBe(false);
+      expect(state.canPromoteToSteer).toBe(status !== "waiting");
     },
   );
 
@@ -400,3 +402,24 @@ describe("thread workflows", () => {
     },
   );
 });
+
+it.each(["contribution", "critique"] as const)(
+  "identifies the team's %s phase and its lead",
+  (stage) => {
+    const projection = {
+      runs: [
+        { id: "team", status: "starting" },
+        { id: "queued", status: "queued" },
+      ],
+      subagents: [{ teamChat: { sourceRunId: "team", stage }, status: "running" }],
+    } as unknown as OrchestrationV2ThreadProjection;
+    expect(deriveTeamChatPhase(projection, projection.runs[0]!.id)).toBe(stage);
+    expect(deriveTeamChatPhase(projection, projection.runs[1]!.id)).toBeNull();
+    expect(
+      deriveTeamChatPhase(
+        { ...projection, runs: [{ ...projection.runs[0]!, status: "running" }] },
+        projection.runs[0]!.id,
+      ),
+    ).toBe("lead");
+  },
+);

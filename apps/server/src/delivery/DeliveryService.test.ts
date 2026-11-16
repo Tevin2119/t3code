@@ -48,12 +48,14 @@ interface Identity {
 }
 
 interface Engine {
+  revision?: string;
   readonly requests: Array<{ method: string; path: string; body: unknown }>;
   readonly sessions: Map<string, Identity>;
   down: boolean;
   /** Changes what the engine says a session is, as a team edited behind a thread's back would. */
   tamper: ((identity: Identity) => Identity) | null;
   health?: { profile: string | null; home: string };
+  replies?: Readonly<Record<string, unknown>>;
 }
 
 const engine = (): Engine => ({ requests: [], sessions: new Map(), down: false, tamper: null });
@@ -99,9 +101,18 @@ const layer = (
               request.body._tag === "Uint8Array"
                 ? decodeBody(new TextDecoder().decode(request.body.body))
                 : undefined;
-            fake.requests.push({ method: request.method, path: url.pathname, body });
+            fake.requests.push({
+              method: request.method,
+              path: url.pathname,
+              body:
+                request.body._tag === "Uint8Array"
+                  ? JSON.parse(new TextDecoder().decode(request.body.body))
+                  : undefined,
+            });
             const json = (value: unknown, status = 200) =>
               Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(value, { status })));
+            if (fake.replies && Object.hasOwn(fake.replies, url.pathname))
+              return json(fake.replies[url.pathname]);
             if (url.pathname === "/api/health" && fake.health)
               return json({ engine: "delivery", ok: true, ...fake.health });
             if (request.method === "POST" && url.pathname === "/api/sessions") {
@@ -114,7 +125,7 @@ const layer = (
                 role: body?.role ?? ROLE_BY_HARNESS[harness] ?? "researcher",
                 seat: "developer",
                 harness,
-                configuration: `${team}@2#0123456789abcdef`,
+                configuration: fake.revision ?? `${team}@2#0123456789abcdef`,
                 requestedModel: "claude-fable-5-1",
                 memoryScope: `team:${team}`,
                 tools: ["delivery"],
@@ -177,6 +188,63 @@ const bind = (
 const CLAUDE_HERE = { driver: "claudeAgent", cwd: REPO };
 
 describe("DeliveryService", () => {
+  it.effect(
+    "forwards one board snapshot and keyed link/policy writes without projecting or fanning out",
+    () => {
+      const fake = engine();
+      const deployment = {
+        current: {
+          run: "original-run",
+          project: { environment: "staging" },
+          state: "queued",
+          problem: "Awaiting reconciliation",
+          history: [{ state: "live" }],
+        },
+        history: [],
+      };
+      const snapshot = {
+        sets: [{ deployment: { state: "invalid", problem: "Watch changed" } }],
+        lanes: [
+          {
+            cards: Array.from({ length: 50 }, (_, index) => ({
+              id: `task-${index}`,
+              deployment,
+              mergePermission: { resolved: "on", eligible: false, source: "ancestor" },
+            })),
+          },
+        ],
+      };
+      const writes = [
+        {
+          path: "/api/boards/work/deployment",
+          body: { deploymentProjectId: "deploy-staging", by: "Sam", key: "test-only-key" },
+        },
+        {
+          path: "/api/boards/work/deployment",
+          body: { deploymentProjectId: null, by: "Sam", key: "test-only-key" },
+        },
+        ...["engine", "boards/work", "tasks/task-1"].map((scope) => ({
+          path: `/api/${scope}/merge-permission`,
+          body: { mergePermission: "on", confirmed: true, by: "Sam", key: "test-only-key" },
+        })),
+      ];
+      fake.replies = {
+        "/api/lanes": snapshot,
+        ...Object.fromEntries(writes.map((write) => [write.path, { accepted: true }])),
+      };
+      return Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        expect(
+          (yield* delivery.read({ path: "/api/lanes?view=development&set=work" })).body,
+        ).toEqual(snapshot);
+        expect(fake.requests).toHaveLength(1);
+        for (const write of writes) yield* delivery.act(write);
+        expect(fake.requests.slice(1)).toEqual(
+          writes.map((write) => ({ method: "POST", ...write })),
+        );
+      }).pipe(Effect.provide(layer(fake, { prefix: "board-delivery-relay-" })));
+    },
+  );
   it.effect(
     "refuses native completion through the public relay before contacting the engine",
     () => {
@@ -438,6 +506,51 @@ describe("DeliveryService", () => {
     }).pipe(Effect.provide(layer(fake, { prefix: "t3-delivery-role-" })));
   });
 
+  it.effect(
+    "refreshes a thread's setup with a linked session and retains the binding on failure",
+    () => {
+      const fake = engine();
+      return Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        const id = threadId("thread-refresh");
+        const cwd = `${REPO}/worktrees/feature`;
+        const original = yield* bind(delivery, id, { cwd });
+        fake.revision = "development@3#updated";
+        const refreshed = yield* delivery.refreshThread(id, fake.revision);
+        expect(refreshed).toMatchObject({
+          threadId: id,
+          team: original.team,
+          role: original.role,
+          driver: original.driver,
+          workspace: original.workspace,
+          configuration: fake.revision,
+        });
+        expect(refreshed.session).not.toBe(original.session);
+        expect(fake.sessions.get(original.session)?.configuration).toBe(original.configuration);
+        expect(
+          fake.requests.find(
+            (request) =>
+              request.method === "POST" && (request.body as { handoffFrom?: string })?.handoffFrom,
+          )?.body,
+        ).toMatchObject({ thread: id, handoffFrom: original.session, cwd });
+        expect(yield* delivery.prepareThread(id, CLAUDE_HERE)).toBe(true);
+        expect(DeliveryThreadSession.readDeliveryThreadSession(id)?.configuration).toBe(
+          fake.revision,
+        );
+        expect((yield* delivery.refreshThread(id, fake.revision)).session).toBe(refreshed.session);
+        fake.revision = "development@4#raced";
+        const refused = yield* delivery
+          .refreshThread(id, "development@4#expected")
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("mismatch");
+        expect((yield* delivery.threadState(id)).binding).toEqual(refreshed);
+        fake.down = true;
+        yield* delivery.refreshThread(id, fake.revision).pipe(Effect.flip);
+        expect(yield* delivery.threadState(id)).toEqual({ binding: refreshed, pending: null });
+      }).pipe(Effect.provide(layer(fake, { prefix: "t3-delivery-refresh-" })));
+    },
+  );
+
   it.effect("holds a thread whose team setup failed until it is retried or released", () => {
     const fake = engine();
     return Effect.gen(function* () {
@@ -690,6 +803,8 @@ describe("DeliveryService", () => {
           const plain = yield* delivery.setThreadLineup({ threadId: unbound, orchestration });
           expect([plain.binding, plain.lineup]).toEqual([null, orchestration]);
           yield* delivery.setThreadLineup({ threadId: bound, orchestration: changed });
+          fake.revision = "rnd@3#refreshed";
+          yield* delivery.refreshThread(bound, fake.revision);
           const one = { participants: orchestration.participants.slice(0, 1) };
           const refused = yield* delivery
             .setThreadLineup({ threadId: unbound, orchestration: one })
@@ -703,6 +818,7 @@ describe("DeliveryService", () => {
           const state = yield* delivery.threadState(bound);
           expect([state.binding?.team, state.binding?.role]).toEqual(["rnd", "lead-developer"]);
           expect(state.binding).toMatchObject({ orchestration });
+          expect(state.binding?.configuration).toBe("rnd@3#refreshed");
           expect(state.lineup).toEqual(changed);
           expect((yield* delivery.threadState(unbound)).lineup).toEqual(orchestration);
           // Null is the way back to an ordinary conversation, and it is remembered too.
@@ -888,6 +1004,12 @@ describe("DeliveryService", () => {
         expect((yield* delivery.threadState(id)).binding).toBeNull();
         // What was bound before is still bound.
         expect((yield* delivery.threadState(threadId("thread-saved"))).binding).toEqual(first);
+        fake.revision = "development@3#unsaved";
+        const refreshed = yield* delivery
+          .refreshThread(first.threadId, fake.revision)
+          .pipe(Effect.flip);
+        expect(refreshed.reason).toBe("storage");
+        expect((yield* delivery.threadState(first.threadId)).binding).toEqual(first);
       }).pipe(Effect.provide(layer(fake, { prefix: "unused-", config })));
     }).pipe(Effect.provide(shared("t3-delivery-unsaved-")));
   });

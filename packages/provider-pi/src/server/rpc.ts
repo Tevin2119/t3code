@@ -58,7 +58,28 @@ export function piRecordNumber(input: unknown, key: string): number | undefined 
   return Predicate.isNumber(value) && Number.isFinite(value) ? value : undefined;
 }
 
-export function parsePiModelSlug(slug: string): { provider: string; modelId: string } | null {
+// Pi provider names and model ids may both contain "/", so a slug only splits
+// reliably through the `{provider, id}` pairs `get_available_models` reported.
+export function findReportedPiModel(
+  slug: string,
+  reportedModels: unknown,
+): { provider: string; modelId: string } | undefined {
+  if (!Array.isArray(reportedModels)) return undefined;
+  for (const model of reportedModels) {
+    const provider = piRecordString(model, "provider");
+    const modelId = piRecordString(model, "id");
+    if (provider !== undefined && modelId !== undefined && `${provider}/${modelId}` === slug)
+      return { provider, modelId };
+  }
+  return undefined;
+}
+
+export function resolvePiModelSlug(
+  slug: string,
+  reportedModels: unknown,
+): { provider: string; modelId: string } | null {
+  const reported = findReportedPiModel(slug, reportedModels);
+  if (reported !== undefined) return reported;
   const separator = slug.indexOf("/");
   if (separator <= 0 || separator === slug.length - 1) return null;
   return { provider: slug.slice(0, separator), modelId: slug.slice(separator + 1) };
@@ -81,6 +102,31 @@ export interface PiRpcConnection {
   readonly exited: Effect.Effect<number, PiRpcError>;
   readonly terminate: Effect.Effect<void>;
 }
+
+const alternateChatGptProvider = (provider: string) =>
+  provider === "openai-codex" ? "openai" : provider === "openai" ? "openai-codex" : undefined;
+
+export const selectPiModel = Effect.fnUntraced(function* (
+  request: PiRpcConnection["request"],
+  model: { readonly provider: string; readonly modelId: string },
+) {
+  const select = (provider: string) =>
+    request({ type: "set_model", provider, modelId: model.modelId }).pipe(
+      Effect.map((response) => ({ response, model: `${provider}/${model.modelId}` })),
+    );
+  const selected = select(model.provider);
+  const fallback = alternateChatGptProvider(model.provider);
+  if (fallback === undefined) return yield* selected;
+  return yield* selected.pipe(
+    Effect.catchIf(
+      (error) =>
+        error._tag === "PiRpcError" &&
+        error.operation === "set_model" &&
+        error.detail?.startsWith("Model not found:") === true,
+      () => select(fallback),
+    ),
+  );
+});
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const TERMINATION_GRACE = Duration.seconds(1);

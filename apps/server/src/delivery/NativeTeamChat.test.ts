@@ -1,10 +1,13 @@
 import {
   NodeId,
+  DeliveryError,
   MessageId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
+  RunAttemptId,
+  type OrchestrationV2TurnItem,
   type ChatAttachment,
   type OrchestrationV2ServerCommand,
 } from "@t3tools/contracts";
@@ -15,6 +18,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { ServerConfig } from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as DeliveryService from "./DeliveryService.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as NativeTeamChat from "./NativeTeamChat.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -32,6 +36,15 @@ function setup({
   plain = false,
   uncertain = false,
   unavailable = false,
+  disabled = false,
+  disabledSeats = () => new Set<string>(),
+  mismatchSeat = undefined as string | undefined,
+  third = false,
+  bindFailures = [] as string[],
+  noWorkspace = false,
+  noticeCommitted = true,
+  missingRun = false,
+  bindStatus = undefined as number | undefined,
   critique = undefined as "first" | "always" | "never" | undefined,
   access = undefined as "approval-required" | "full-access" | undefined,
   /** The researcher's own access, over the conversation's. */
@@ -41,12 +54,16 @@ function setup({
   /** A conversation bound to no team; `callsTeam` names one for its participants. */
   unbound = false,
   callsTeam = undefined as string | undefined,
+  participantConfiguration = "research@3#abc",
 } = {}) {
   const participants = [
     {
       seat: "researcher",
       role: "researcher",
-      modelSelection: createModelSelection(ProviderInstanceId.make("claude-work"), "claude-model"),
+      modelSelection: createModelSelection(ProviderInstanceId.make("claude-work"), "claude-model", [
+        { id: "effort", value: "high" },
+        { id: "contextWindow", value: "1m" },
+      ]),
       ...(seatAccess ? { access: seatAccess } : {}),
     },
     {
@@ -57,10 +74,20 @@ function setup({
       ]),
     },
   ];
+  if (third)
+    participants.push({
+      ...participants[0]!,
+      seat: "builder",
+      role: "developer",
+      modelSelection: createModelSelection(
+        ProviderInstanceId.make("builder-work"),
+        "builder-model",
+      ),
+    });
   const binding = {
     team: "research",
     configuration: "research@3#abc",
-    workspace: "C:/workspace",
+    workspace: noWorkspace ? undefined : "C:/workspace",
     ...(plain
       ? {}
       : {
@@ -89,6 +116,7 @@ function setup({
   const run = {
     id: runId,
     rootNodeId: NodeId.make("root"),
+    activeAttemptId: RunAttemptId.make("attempt"),
     ordinal: 1,
     status: "starting",
     userMessageId: message.id,
@@ -100,9 +128,17 @@ function setup({
     providerInstanceId: ProviderInstanceId;
     model: string;
   }> = [];
+  const notices: OrchestrationV2TurnItem[] = [];
   const admissions = new Map<string, Delegation>();
   const bindings: Array<{ threadId: ThreadId; team: string; role?: string; driver: string }> = [];
+  const refreshed: string[] = [];
   const delivery = {
+    refreshThread: (_id: ThreadId, configuration: string) =>
+      Effect.sync(() => {
+        refreshed.push(configuration);
+        binding.configuration = configuration;
+        return binding;
+      }),
     threadState: () =>
       Effect.succeed({
         binding: unbound ? null : binding,
@@ -111,7 +147,20 @@ function setup({
       }),
     bindThread: (input: { threadId: ThreadId; team: string; role?: string; driver: string }) => {
       bindings.push(input);
-      return Effect.succeed({ configuration: binding.configuration });
+      if (bindFailures.includes(input.role ?? ""))
+        return Effect.fail(
+          new DeliveryError({
+            reason: "invalid",
+            detail: "Engine cannot bind this role",
+            ...(bindStatus === undefined ? {} : { status: bindStatus }),
+          }),
+        );
+      return Effect.succeed({
+        configuration:
+          mismatchSeat === undefined || input.role === mismatchSeat
+            ? participantConfiguration
+            : binding.configuration,
+      });
     },
   } as unknown as DeliveryService.DeliveryService["Service"];
   const projections = {
@@ -122,9 +171,10 @@ function setup({
           projectId: ProjectId.make("project"),
           runtimeMode: threadAccess,
         },
-        runs: [run],
+        runs: missingRun ? [] : [run],
         messages: [message],
         subagents: tasks,
+        turnItems: notices,
       }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
   const threads = {
@@ -155,9 +205,9 @@ function setup({
         : Effect.succeed({ driver: instanceId === "claude-work" ? "claudeAgent" : "codex" }),
   } as unknown as ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"];
   const instances = {
-    getInstance: () =>
+    getInstance: (instanceId: ProviderInstanceId) =>
       Effect.succeed({
-        enabled: true,
+        enabled: !(disabled && instanceId === "codex-work") && !disabledSeats().has(instanceId),
         snapshot: {
           getSnapshot: Effect.succeed({
             installed: true,
@@ -178,7 +228,12 @@ function setup({
     message,
     tasks,
     admissions,
+    notices,
     bindings,
+    refreshed,
+    updateConfiguration: (configuration: string) => {
+      participantConfiguration = configuration;
+    },
     participants,
     lineup,
     service: NativeTeamChat.make.pipe(
@@ -186,10 +241,21 @@ function setup({
         attachmentsDir: "C:/state/attachments",
       } as unknown as ServerConfig["Service"]),
       Effect.provideService(ProjectStore.ProjectStoreV2, {
-        get: () => Effect.succeedSome({ workspaceRoot: "C:/project" }),
+        get: () =>
+          noWorkspace ? Effect.succeedNone : Effect.succeedSome({ workspaceRoot: "C:/project" }),
       } as unknown as ProjectStore.ProjectStoreV2["Service"]),
       Effect.provideService(DeliveryService.DeliveryService, delivery),
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+      Effect.provideService(EventSink.EventSinkV2, {
+        writeIfRunCurrent: ({
+          events,
+        }: Parameters<EventSink.EventSinkV2["Service"]["writeIfRunCurrent"]>[0]) =>
+          Effect.sync(() => {
+            for (const event of events)
+              if (event.type === "turn-item.updated") notices.push(event.payload);
+            return { committed: noticeCommitted, storedEvents: [] };
+          }),
+      } as unknown as EventSink.EventSinkV2["Service"]),
       Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
       Effect.provideService(ProviderAdapterRegistry.ProviderAdapterRegistryV2, adapters),
       Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, instances),
@@ -197,6 +263,106 @@ function setup({
     ),
   };
 }
+
+it.effect.each([{ bindFailures: ["researcher"] }, { bindFailures: ["researcher", "reviewer"] }])(
+  "skips binding failures $bindFailures without repeating notices",
+  ({ bindFailures }) =>
+    Effect.gen(function* () {
+      const fixture = setup({ third: true, bindFailures });
+      const service = yield* fixture.service;
+      const result = yield* service.prepareTurn({ threadId, runId });
+      expect(result.ready).toBe(bindFailures.length === 2);
+      expect(fixture.notices).toHaveLength(bindFailures.length);
+      expect(fixture.notices[0]).toMatchObject({
+        message: expect.stringContaining("Engine cannot bind this role"),
+      });
+      expect(fixture.bindings).toHaveLength(bindFailures.length === 2 ? 2 : 3);
+      expect(fixture.admissions.size).toBe(bindFailures.length === 2 ? 0 : 2);
+      yield* service.prepareTurn({ threadId, runId });
+      expect(fixture.notices).toHaveLength(bindFailures.length);
+    }),
+);
+
+it.effect.each(["workspace", "roster"] as const)(
+  "falls back for missing %s only after team tasks finish",
+  (problem) =>
+    Effect.gen(function* () {
+      const fixture = setup({ noWorkspace: problem === "workspace" });
+      if (problem === "roster") fixture.participants[1]!.seat = "researcher";
+      const service = yield* fixture.service;
+      fixture.tasks.push({
+        teamChat: { sourceRunId: runId, stage: "contribution", seat: "old" },
+        status: "running",
+        result: null,
+        providerInstanceId: ProviderInstanceId.make("codex-work"),
+        model: "codex-model",
+      });
+      expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+      fixture.tasks[0]!.status = "completed";
+      const result = yield* service.prepareTurn({ threadId, runId });
+      expect(result.ready).toBe(true);
+      expect(result.context).toContain("team discussion could not run");
+      expect(result.context).not.toContain("hand each piece to one participant");
+      expect(result.context).not.toContain("Participants:");
+      expect(result.context).toContain("Independent contributions:");
+      expect(result.context).toContain(problem === "workspace" ? "working folder" : "unique seats");
+      expect((yield* service.prepareTurn({ threadId, runId })).context).toBe(result.context);
+      expect(fixture.notices).toHaveLength(1);
+      expect(fixture.admissions.size).toBe(0);
+    }),
+);
+
+it.effect("fallback context does not tell a solo lead to delegate to nobody", () =>
+  Effect.gen(function* () {
+    const fixture = setup();
+    fixture.participants.splice(1);
+    const { context } = yield* (yield* fixture.service).prepareTurn({ threadId, runId });
+    expect(context).not.toContain("hand each piece to one participant");
+    expect(context).not.toContain("Participants:");
+    expect(context).not.toContain("Independent contributions:");
+  }),
+);
+
+it.effect("does not turn missing or obsolete state into a solo fallback", () =>
+  Effect.gen(function* () {
+    const missing = setup({ missingRun: true, noWorkspace: true });
+    const missingService = yield* missing.service;
+    expect((yield* missingService.prepareTurn({ threadId, runId }).pipe(Effect.flip)).reason).toBe(
+      "state",
+    );
+    expect(missing.notices).toHaveLength(0);
+    const obsolete = setup({ noWorkspace: true });
+    obsolete.run.status = "interrupted";
+    const obsoleteService = yield* obsolete.service;
+    expect((yield* obsoleteService.prepareTurn({ threadId, runId })).ready).toBe(false);
+    expect(obsolete.notices).toHaveLength(0);
+  }),
+);
+
+it.effect.each([401, 403])(
+  "keeps binding access refusal %s retryable without bypassing it",
+  (bindStatus) =>
+    Effect.gen(function* () {
+      const fixture = setup({ bindFailures: ["researcher"], bindStatus });
+      const service = yield* fixture.service;
+      expect((yield* service.prepareTurn({ threadId, runId }).pipe(Effect.flip)).reason).toBe(
+        "dispatch",
+      );
+      expect(fixture.admissions.size).toBe(0);
+      expect(fixture.notices).toHaveLength(0);
+    }),
+);
+
+it.effect("does not fall back when its notice cannot commit", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ noWorkspace: true, noticeCommitted: false });
+    const service = yield* fixture.service;
+    expect((yield* service.prepareTurn({ threadId, runId }).pipe(Effect.flip)).reason).toBe(
+      "state",
+    );
+    expect(fixture.admissions.size).toBe(0);
+  }),
+);
 
 it.effect("recovers a lost dispatch receipt and shares independent results before synthesis", () =>
   Effect.gen(function* () {
@@ -235,6 +401,97 @@ it.effect("recovers a lost dispatch receipt and shares independent results befor
     expect(final.context).toContain("Preserve the audit log before migration.");
     expect(final.context).toContain("codex-work/codex-model, failed");
     expect(fixture.admissions.size).toBe(4);
+  }),
+);
+
+it.effect.each(["disabled", "mismatch"] as const)(
+  "skips one %s seat through both rounds and repeated preparation",
+  (problem) =>
+    Effect.gen(function* () {
+      const fixture = setup({
+        third: true,
+        disabled: problem === "disabled",
+        ...(problem === "mismatch"
+          ? { mismatchSeat: "reviewer", participantConfiguration: "research@4#def" }
+          : {}),
+      });
+      const service = yield* fixture.service;
+      expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+      const bindings = fixture.bindings.length;
+      yield* service.prepareTurn({ threadId, runId });
+      expect(fixture.bindings).toHaveLength(bindings);
+      expect(fixture.tasks).toHaveLength(2);
+      expect(fixture.notices).toHaveLength(1);
+      expect(fixture.notices[0]).toMatchObject({
+        type: "system_notice",
+        status: "failed",
+        message: expect.stringContaining(
+          problem === "disabled"
+            ? "critic: provider is disabled"
+            : "critic: the team setup changed",
+        ),
+      });
+      for (const task of fixture.tasks) task.status = "completed";
+      expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+      expect(fixture.tasks).toHaveLength(4);
+      for (const task of fixture.tasks) task.status = "completed";
+      const final = yield* service.prepareTurn({ threadId, runId });
+      expect(final.ready).toBe(true);
+      expect(final.context).toContain("critic");
+      expect(final.context).toContain(problem === "disabled" ? "disabled" : "team setup changed");
+      expect(final.context).toContain("Critiques:");
+      expect(final.context).toContain("stop and ask");
+      expect(fixture.tasks.every((task) => task.teamChat?.seat !== "critic")).toBe(true);
+      yield* (yield* fixture.service).prepareTurn({ threadId, runId });
+      expect(fixture.tasks).toHaveLength(4);
+      expect(fixture.notices).toHaveLength(1);
+    }),
+);
+
+it.effect("preserves contributions when a provider cannot join the critique round", () =>
+  Effect.gen(function* () {
+    const disabled = new Set<string>();
+    const fixture = setup({ disabledSeats: () => disabled });
+    const service = yield* fixture.service;
+    expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+    for (const task of fixture.tasks) {
+      task.status = "completed";
+      task.result = `Finding from ${task.teamChat?.seat}`;
+    }
+    disabled.add("codex-work");
+    const result = yield* service.prepareTurn({ threadId, runId });
+    expect(result.ready).toBe(true);
+    expect(result.context).not.toContain("discussion did not run");
+    expect(result.context).not.toContain("Answer alone");
+    expect(result.context).toContain(
+      "contribution round completed but the critique round could not run",
+    );
+    expect(result.context).toContain(
+      "critic (reviewer) contributed but could not join the critique round",
+    );
+    expect(result.context).toContain("provider is disabled");
+    expect(result.context).toContain("Synthesize their evidence");
+    expect(result.context).toContain("Finding from critic");
+    expect(result.context).toContain("Finding from researcher");
+    expect(result.context).not.toContain("providerInstanceId codex-work");
+    expect(fixture.admissions.size).toBe(2);
+    expect(fixture.bindings).toHaveLength(2);
+    expect((yield* service.prepareTurn({ threadId, runId })).context).toBe(result.context);
+  }),
+);
+
+it.effect("does not bind a lone survivor after provider preflight", () =>
+  Effect.gen(function* () {
+    const fixture = setup({
+      third: true,
+      disabledSeats: () => new Set(["claude-work", "codex-work"]),
+    });
+    const result = yield* (yield* fixture.service).prepareTurn({ threadId, runId });
+    expect(result.ready).toBe(true);
+    expect(result.context).toContain("discussion did not run");
+    expect(fixture.admissions.size).toBe(0);
+    expect(fixture.notices).toHaveLength(2);
+    expect(fixture.bindings).toHaveLength(0);
   }),
 );
 
@@ -286,6 +543,56 @@ it.effect("critiques on the first message only unless the conversation asks othe
   }),
 );
 
+it.effect("continues the same thread when all participants use an updated team setup", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ participantConfiguration: "research@4#def" });
+    const earlier = {
+      teamChat: {
+        sourceRunId: RunId.make("earlier-turn"),
+        stage: "contribution" as const,
+        seat: "researcher",
+      },
+      status: "completed",
+      result: "Keep this earlier finding.",
+      providerInstanceId: ProviderInstanceId.make("claude-work"),
+      model: "claude-model",
+    };
+    fixture.tasks.push(earlier);
+    const service = yield* fixture.service;
+    const result = yield* service.prepareTurn({ threadId, runId });
+    expect(result.ready).toBe(false);
+    expect(fixture.admissions.size).toBe(2);
+    expect(fixture.refreshed).toEqual(["research@4#def"]);
+    expect(fixture.tasks[0]).toBe(earlier);
+    for (const command of fixture.admissions.values()) {
+      expect(command.parentThreadId).toBe(threadId);
+    }
+    yield* service.prepareTurn({ threadId, runId });
+    expect(fixture.bindings).toHaveLength(2);
+    expect(fixture.notices).toHaveLength(0);
+    expect(fixture.admissions.size).toBe(2);
+  }),
+);
+
+it.effect("keeps the setup of a discussion that has already received contributions", () =>
+  Effect.gen(function* () {
+    const fixture = setup({ critique: "always" });
+    const service = yield* fixture.service;
+    yield* service.prepareTurn({ threadId, runId });
+    for (const task of fixture.tasks) {
+      task.status = "completed";
+      task.result = "Finding from the original setup.";
+    }
+    fixture.updateConfiguration("research@4#def");
+    const result = yield* service.prepareTurn({ threadId, runId });
+    expect(result.ready).toBe(true);
+    expect(result.context).toContain("Finding from the original setup.");
+    expect(result.context).toContain("next turn");
+    expect(fixture.refreshed).toEqual([]);
+    expect(fixture.admissions.size).toBe(2);
+  }),
+);
+
 it.effect("holds participants to read-only unless the conversation gives them more", () =>
   Effect.gen(function* () {
     // Whatever the conversation's own access is, a participant asks before it changes anything.
@@ -330,18 +637,14 @@ it.effect("holds participants to read-only unless the conversation gives them mo
     expect(handed).toMatch(/- critic \(.*read-only: questions and reviews only/);
 
     const unheld = setup({ fullAccessOnly: true });
-    const unheldError = yield* (yield* unheld.service)
-      .prepareTurn({ threadId, runId })
-      .pipe(Effect.flip);
-    expect(unheldError.message).toContain("researcher cannot be held to read-only");
-    expect(unheldError.message).toContain("It cannot ask.");
+    const unheldError = yield* (yield* unheld.service).prepareTurn({ threadId, runId });
+    expect(unheldError.context).toContain("researcher cannot be held to read-only");
+    expect(unheldError.context).toContain("It cannot ask.");
     expect(unheld.admissions.size).toBe(0);
 
     const refused = setup({ access: "approval-required", fullAccessOnly: true });
-    const error = yield* (yield* refused.service)
-      .prepareTurn({ threadId, runId })
-      .pipe(Effect.flip);
-    expect(error.message).toContain("researcher cannot join with approval-required access");
+    const error = yield* (yield* refused.service).prepareTurn({ threadId, runId });
+    expect(error.context).toContain("researcher cannot join with approval-required access");
     expect(refused.admissions.size).toBe(0);
   }),
 );
@@ -367,9 +670,15 @@ it.effect("refuses an unavailable selected provider before launching any partici
   Effect.gen(function* () {
     const fixture = setup({ unavailable: true });
     const service = yield* fixture.service;
-    yield* service.prepareTurn({ threadId, runId }).pipe(Effect.flip);
+    const result = yield* service.prepareTurn({ threadId, runId });
+    expect(result.ready).toBe(true);
+    expect(result.context).toContain("discussion did not run");
+    expect(result.context).toContain("critic");
+    const bindings = fixture.bindings.length;
+    yield* service.prepareTurn({ threadId, runId });
+    expect(fixture.bindings).toHaveLength(bindings);
+    expect(fixture.notices).toHaveLength(1);
     expect(fixture.admissions.size).toBe(0);
-    expect(fixture.bindings).toEqual([]);
   }),
 );
 it.effect("joins without a team, calls one in, and survives a lineup changed mid-round", () =>
@@ -416,6 +725,83 @@ it.effect("joins without a team, calls one in, and survives a lineup changed mid
     const final = yield* service.prepareTurn({ threadId, runId });
     expect(final.ready).toBe(true);
     expect(changed.admissions.size).toBe(3);
+  }),
+);
+
+it.effect.each([
+  { name: "running contributions", critique: "first", settleBeforeChange: false },
+  { name: "running contributions without critique", critique: "never", settleBeforeChange: false },
+  {
+    name: "completed contributions with contribution-stage skips",
+    critique: "first",
+    settleBeforeChange: true,
+  },
+  { name: "running critiques", critique: "always", settleBeforeChange: false },
+] as const)("waits and preserves results for $name after losing seats", (scenario) =>
+  Effect.gen(function* () {
+    const disabled = new Set<string>();
+    const fixture = setup({
+      third: true,
+      disabledSeats: () => disabled,
+      critique: scenario.critique,
+    });
+    const service = yield* fixture.service;
+    expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+    expect(fixture.tasks.every((task) => task.status === "running")).toBe(true);
+    if (scenario.settleBeforeChange || scenario.critique === "always") {
+      for (const task of fixture.tasks) {
+        task.status = "completed";
+        task.result = "Original contribution.";
+      }
+    }
+    if (scenario.critique === "always") {
+      expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+      expect(fixture.tasks).toHaveLength(6);
+    }
+    disabled.add("codex-work");
+    disabled.add("builder-work");
+    fixture.lineup.current = {
+      ...fixture.lineup.current!,
+      participants: [
+        fixture.participants[0]!,
+        {
+          seat: "custom-1",
+          role: "reviewer",
+          modelSelection: createModelSelection(ProviderInstanceId.make("codex-work"), "other"),
+        },
+        {
+          seat: "custom-2",
+          role: "developer",
+          modelSelection: createModelSelection(ProviderInstanceId.make("builder-work"), "other"),
+        },
+      ],
+    };
+    if (!scenario.settleBeforeChange) {
+      expect(yield* service.prepareTurn({ threadId, runId })).toEqual({
+        ready: false,
+        context: "",
+      });
+      for (const task of fixture.tasks.slice(0, -1)) {
+        task.status = "completed";
+        task.result = "Preserved result.";
+      }
+      expect((yield* service.prepareTurn({ threadId, runId })).ready).toBe(false);
+    }
+    for (const task of fixture.tasks) {
+      task.status = "completed";
+      task.result = "Preserved result.";
+    }
+    const final = yield* service.prepareTurn({ threadId, runId });
+    expect(final.ready).toBe(true);
+    expect(final.context).toContain("Preserved result.");
+    expect(final.context).toContain(
+      "discussion stopped after the contributions below because fewer than two seats could continue",
+    );
+    expect(final.context).not.toContain("critique round could not run");
+    expect(final.context).not.toContain("No contribution was returned");
+    expect(final.context).not.toContain("custom-1 (reviewer) contributed");
+    if (scenario.critique === "always") expect(final.context).toContain("Critiques:");
+    expect(fixture.tasks).toHaveLength(scenario.critique === "always" ? 6 : 3);
   }),
 );
 
