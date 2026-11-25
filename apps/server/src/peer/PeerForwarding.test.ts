@@ -1,3 +1,4 @@
+import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -5,11 +6,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
-  OrchestratorMcpFailure,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type SourceControlCloneRepositoryInput,
   ProjectId,
+  OrchestratorMcpFailure,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -25,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
+import type { ProjectionTimelinePageOptions } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
@@ -49,99 +51,122 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-it.effect.each(["local", "unpaired", "links-off", "linked", "old", "denied"] as const)(
-  "delivery reads keep scoped auth and sanitize %s routing",
-  (mode) => {
-    const local = EnvironmentId.make("local");
-    const remote = EnvironmentId.make("remote");
-    const callerId = ThreadId.make("ordinary");
-    const scope: McpInvocationContext.McpInvocationScope = {
-      environmentId: local,
-      capabilities: new Set(["orchestration"]),
-      issuedAt: 1,
-      requestNamespace: "fixture",
-      client: undefined,
-      linkedEnvironments: mode !== "links-off",
-      thread: {
-        threadId: callerId,
-        providerSessionId: "fixture",
-        providerInstanceId: ProviderInstanceId.make("pi"),
-      },
-    };
-    const input = { folder: "/workspace/repo" };
-    const remoteSnapshot = emptyDiscovery(
+it.effect.each([
+  "local",
+  "unpaired",
+  "links-off",
+  "linked",
+  "old",
+  "old-without-cards",
+  "denied",
+] as const)("delivery reads keep scoped auth and sanitize %s routing", (mode) => {
+  const local = EnvironmentId.make("local");
+  const remote = EnvironmentId.make("remote");
+  const callerId = ThreadId.make("ordinary");
+  const scope: McpInvocationContext.McpInvocationScope = {
+    environmentId: local,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+    requestNamespace: "fixture",
+    client: undefined,
+    linkedEnvironments: mode !== "links-off",
+    thread: {
+      threadId: callerId,
+      providerSessionId: "fixture",
+      providerInstanceId: ProviderInstanceId.make("pi"),
+    },
+  };
+  const input = { folder: "/workspace/repo", board: "work", cards: true };
+  const remoteSnapshot = emptyDiscovery(
+    input,
+    { environmentId: remote },
+    "remote-config",
+    "2026-11-16T00:00:00Z",
+    "remote-profile",
+  );
+  const card = {
+    id: "card",
+    number: 1,
+    title: "Draft",
+    lane: "inbox",
+    state: "draft",
+    boardThread: null,
+    fromThisThread: true,
+  };
+  const calls: string[] = [];
+  return Effect.gen(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const result = yield* forwarding.readDelivery(
+      scope,
       input,
-      { environmentId: remote },
-      "remote-config",
-      "2026-11-16T00:00:00Z",
-      "remote-profile",
+      mode === "local" ? undefined : remote,
     );
-    const calls: string[] = [];
-    return Effect.gen(function* () {
-      const forwarding = yield* PeerForwarding.PeerForwarding;
-      const result = yield* forwarding.readDelivery(
-        scope,
-        input,
-        mode === "local" ? undefined : remote,
-      );
-      expect(result.environmentId).toBe(mode === "local" ? local : remote);
-      expect(result.diagnostics).toEqual(
-        mode === "local"
-          ? ["disabled"]
-          : mode === "unpaired" || mode === "links-off"
-            ? ["remote-unpaired"]
-            : mode === "old"
-              ? ["unsupported-server"]
-              : mode === "denied"
-                ? ["unauthorized"]
-                : [],
-      );
-      expect(calls).toEqual(
-        ["local", "unpaired", "links-off"].includes(mode) ? [] : ["delivery_read"],
-      );
-      expect(JSON.stringify(result)).not.toContain("private-fixture");
-    }).pipe(
-      Effect.provide([
-        PeerForwarding.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              NodeCrypto.layer,
-              Layer.mock(PeerLinks.PeerLinks)({
-                enabled: Effect.succeed(true),
-                get: () =>
-                  mode === "local"
-                    ? Effect.die("Local scoped reads must never request a peer link")
-                    : Effect.succeed(
-                        mode === "unpaired"
-                          ? Option.none()
-                          : Option.some({ environmentId: remote } as never),
-                      ),
-              }),
-              Layer.mock(PeerMcpClient.PeerMcpClient)({
-                call: (request) => {
-                  calls.push(request.tool);
-                  return mode === "old" || mode === "denied"
-                    ? Effect.fail(
-                        new OrchestratorMcpFailure({
-                          code: mode === "old" ? "invalid_request" : "capability_denied",
-                          message: "Bearer private-fixture",
-                        }),
-                      )
-                    : Effect.succeed(remoteSnapshot as never);
-                },
-              }),
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getThreadShell: () =>
-                  Effect.succeed(liveThreadShell(callerId, { runtimeMode: "full-access" })),
-              }),
-            ),
+    expect(result.environmentId).toBe(mode === "local" ? local : remote);
+    expect(result.diagnostics).toEqual(
+      mode === "local"
+        ? ["disabled"]
+        : mode === "unpaired" || mode === "links-off"
+          ? ["remote-unpaired"]
+          : mode === "old" || mode === "old-without-cards"
+            ? ["unsupported-server"]
+            : mode === "denied"
+              ? ["unauthorized"]
+              : [],
+    );
+    expect(calls).toEqual(
+      ["local", "unpaired", "links-off"].includes(mode) ? [] : ["delivery_read"],
+    );
+    expect(result.cards).toEqual(mode === "linked" ? [card] : []);
+    expect(JSON.stringify(result)).not.toContain("private-fixture");
+  }).pipe(
+    Effect.provide([
+      PeerForwarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.mock(PeerLinks.PeerLinks)({
+              enabled: Effect.succeed(true),
+              get: () =>
+                mode === "local"
+                  ? Effect.die("Local scoped reads must never request a peer link")
+                  : Effect.succeed(
+                      mode === "unpaired"
+                        ? Option.none()
+                        : Option.some({ environmentId: remote } as never),
+                    ),
+            }),
+            Layer.mock(PeerMcpClient.PeerMcpClient)({
+              call: (request) => {
+                calls.push(request.tool);
+                expect(request.arguments).toEqual(input);
+                expect(request.sender).toMatchObject({
+                  environmentId: local,
+                  threadId: callerId,
+                });
+                return mode === "old" || mode === "denied"
+                  ? Effect.fail(
+                      new OrchestratorMcpFailure({
+                        code: mode === "old" ? "invalid_request" : "capability_denied",
+                        message: "Bearer private-fixture",
+                      }),
+                    )
+                  : Effect.succeed({
+                      ...remoteSnapshot,
+                      cards: mode === "old-without-cards" ? null : [card],
+                    } as never);
+              },
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: () =>
+                Effect.succeed(liveThreadShell(callerId, { runtimeMode: "full-access" })),
+            }),
           ),
         ),
-        DeliveryService.layerTest,
-      ]),
-    );
-  },
-);
+      ),
+      DeliveryService.layerTest,
+    ]),
+  );
+});
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
@@ -153,6 +178,7 @@ const boxRun = RunId.make("run:box-auto");
 interface Seen {
   readonly sends: ReadonlyArray<ThreadManagement.ThreadManagementSendInput>;
   readonly waits: ReadonlyArray<ThreadManagement.ThreadManagementWaitInput>;
+  readonly reads: ReadonlyArray<ProjectionTimelinePageOptions>;
   readonly launches: ReadonlyArray<ThreadLaunch.ThreadLaunchInput>;
   readonly projects: ReadonlyArray<ProjectService.ProjectCreateInput>;
   readonly clones: ReadonlyArray<SourceControlCloneRepositoryInput>;
@@ -162,6 +188,7 @@ interface Seen {
 const nothingSeen: Seen = {
   sends: [],
   waits: [],
+  reads: [],
   launches: [],
   projects: [],
   clones: [],
@@ -183,17 +210,33 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
   );
   const users = { ...liveThreadShell(usersThread, { runtimeMode: "auto" }), projectId: boxProject };
   const run = (status: OrchestrationV2Run["status"]) =>
-    ({ id: boxRun, status }) as unknown as OrchestrationV2Run;
+    ({
+      id: boxRun,
+      ordinal: 1,
+      status,
+      modelSelection: base.modelSelection,
+      requestedAt: base.createdAt,
+      startedAt: null,
+      completedAt: null,
+    }) as unknown as OrchestrationV2Run;
   const shellOf = (threadId: ThreadId): Effect.Effect<OrchestrationV2ThreadShell | null> =>
     threadId === boxThread ? linked : Effect.succeed(threadId === usersThread ? users : null);
   const projectionOf = (threadId: ThreadId) =>
     shellOf(threadId).pipe(
-      Effect.map((thread) => ({ thread, runs: [run("running")], runtimeRequests: [] }) as never),
+      Effect.map(
+        (thread) =>
+          ({ thread, runs: [run("running")], runtimeRequests: [], providerTurns: [] }) as never,
+      ),
     );
   return Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: shellOf,
     getProjectThreadRecords: (input) => projectionOf(input.threadId),
     getThreadRecords: (threadId) => projectionOf(threadId),
+    getRunCount: () => Effect.succeed(1),
+    getTimelinePage: (_threadId, options) =>
+      Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
+        Effect.as({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+      ),
     listProjectThreads: () => linked.pipe(Effect.map((shell) => [shell] as never)),
     getShellSnapshot: () => linked.pipe(Effect.map((shell) => ({ threads: [shell] }) as never)),
     sendToThread: (input) =>
@@ -317,7 +360,10 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
   servePeer(
     box,
     Layer.mergeAll(
-      McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(DeliveryService.layerTest)),
+      McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.provide(Layer.mock(BoardThreadTasks.BoardThreadTasks)({})),
+        Layer.provide(DeliveryService.layerTest),
+      ),
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerThreadToolkit,
     ).pipe(
@@ -372,7 +418,10 @@ const mcpClient = McpSchema.McpServerClient.of({
 const makeLaptop = Effect.gen(function* () {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const layerHere = Layer.mergeAll(
-    McpHttpServer.layerOrchestratorToolkit.pipe(Layer.provide(DeliveryService.layerTest)),
+    McpHttpServer.layerOrchestratorToolkit.pipe(
+      Layer.provide(Layer.mock(BoardThreadTasks.BoardThreadTasks)({})),
+      Layer.provide(DeliveryService.layerTest),
+    ),
     McpHttpServer.layerProjectRegistration,
     McpHttpServer.layerThreadToolkit,
   ).pipe(
@@ -691,7 +740,11 @@ it.effect("brings a repository to a linked environment, only through full access
           environmentId: box.environmentId,
           ...args,
         });
-        expect(failureOf(refused), name).toMatchObject({ code: "capability_denied" });
+        const failure = failureOf(refused);
+        expect(failure, name).toMatchObject({ code: "capability_denied" });
+        // The agent's thread is full access; what holds it is the link's access.
+        expect(failure.message, name).toContain("linked environment");
+        expect(failure.message, name).not.toContain("calling thread");
       }
       expect((yield* Ref.get(seen)).clones).toHaveLength(1);
       expect((yield* Ref.get(seen)).projects).toHaveLength(1);
@@ -721,6 +774,15 @@ it.effect("runs any tool that takes a linked environment there", () =>
       });
       expect(archived.isError).toBe(false);
       expect((yield* Ref.get(seen)).stops).toEqual([`thread.archive ${boxThread}`]);
+      // A cursorless read from an agent here gets the newest page there, as it does locally.
+      const read = yield* a.call("thread:laptop-full", "t3_thread_read", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+      });
+      expect(read.isError).toBe(false);
+      expect((yield* Ref.get(seen)).reads).toEqual([
+        { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
+      ]);
 
       // This environment's own id keeps the call here.
       const own = yield* a.call("thread:laptop-full", "t3_thread_configure", {
@@ -837,4 +899,53 @@ it.effect("refuses a launch there above the link's access, naming the link", () 
       expect(failureOf(yield* launchAboveLink).message).toContain("expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const refusedRead = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const beforePositionRefusal = refusedRead(
+  `Invalid parameters for tool 't3_thread_read': Unknown argument "beforePosition". Accepted arguments: limit, view.`,
+);
+
+it("recognizes only a validation refusal of beforePosition", () => {
+  const cases: Array<[OrchestratorMcpFailure, boolean]> = [
+    [beforePositionRefusal, true],
+    [
+      refusedRead(
+        `Invalid parameters for tool 't3_thread_read': Unknown arguments "runLimit", "beforePosition". Accepted arguments: limit.`,
+      ),
+      true,
+    ],
+    [refusedRead(`Invalid parameters for tool 't3_thread_read': Unknown argument "limit".`), false],
+    // A thread id can carry the same words; only the refusal's code and prefix count.
+    [
+      new OrchestratorMcpFailure({
+        code: "thread_not_found",
+        message: `Thread Unknown argument "beforePosition". Accepted arguments: x. is no longer available.`,
+      }),
+      false,
+    ],
+  ];
+  for (const [failure, expected] of cases) {
+    expect(PeerForwarding.refusesBeforePosition(failure)).toBe(expected);
+  }
+});
+
+it.effect("retries a newest-page read without its cursor when the peer refuses the cursor", () =>
+  Effect.gen(function* () {
+    const sent: Array<unknown> = [];
+    const olderPeer = (args: unknown): Effect.Effect<string, OrchestratorMcpFailure> => {
+      sent.push(args);
+      return "beforePosition" in (args as object)
+        ? Effect.fail(beforePositionRefusal)
+        : Effect.succeed("forward page");
+    };
+    const params = { threadId: "thread:box-auto", limit: 35 };
+    const newest = { ...params, beforePosition: Number.MAX_SAFE_INTEGER };
+
+    const page = yield* PeerForwarding.readNewestOrRetry(olderPeer, newest, params);
+
+    expect(page).toBe("forward page");
+    expect(sent).toEqual([newest, params]);
+  }),
 );

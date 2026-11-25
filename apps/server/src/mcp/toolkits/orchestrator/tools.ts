@@ -1,9 +1,15 @@
 import {
   EnvironmentId,
+  BoardTaskDraft,
+  BoardTaskOutcome,
   DeliveryDiscoveryInput,
   DeliveryDiscoverySnapshot,
   DeliveryNativeBuildStepInput,
   DeliveryNativeBuildStepResult,
+  DeliveryQaReceiptInput,
+  DeliveryQaReceiptResult,
+  DeliverySeatHandoffInput,
+  DeliverySeatHandoffResult,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -56,6 +62,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import { DeliveryService } from "../../../delivery/DeliveryService.ts";
+import { BoardThreadTasks } from "../../../delivery/BoardThreadTasks.ts";
+import { SeatHandoffs } from "../../../delivery/SeatHandoffs.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -151,7 +159,7 @@ const WorkflowStopTool = Tool.make("t3_workflow_stop", {
 
 const BackgroundWaitTool = Tool.make("t3_background_wait", {
   description:
-    "Keep this thread in Working while background work runs. Pass its task ID once started. Not for work left running (dev server, watcher). `waiting=false` clears. Doesn't stop tasks. Claude/OpenCode only.",
+    "Keep this thread in Working while background work runs. Pass its task ID once started. Not for work left running (dev server, watcher). `waiting=false` clears. Doesn't stop tasks.",
   parameters: Schema.Struct({
     taskIds: Schema.Array(TrimmedNonEmptyString).check(
       Schema.isMinLength(1),
@@ -171,7 +179,7 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
   // Only marks which tasks keep the thread Working; Claude Plan mode blocks tools without this.
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
@@ -214,7 +222,7 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
 
 const RequestSecretTool = Tool.make("request_secret", {
   description:
-    'Ask for one secret per single-line card; never combine values. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
+    'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
   parameters: OrchestratorMcpRequestSecretInput,
   success: OrchestratorMcpRequestSecretResult,
   failure: OrchestratorMcpFailure,
@@ -356,7 +364,7 @@ const EnvironmentLinkTool = Tool.make("t3_environment_link", {
 
 const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   description:
-    "Forget a linked environment. That machine's Connections list its session until revoked there.",
+    "Forget a linked environment. Its session on that machine ends too when the machine answers.",
   parameters: OrchestratorMcpEnvironmentUnlinkInput,
   success: OrchestratorMcpEnvironmentUnlinkResult,
   failure: OrchestratorMcpFailure,
@@ -369,7 +377,7 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 const DeliveryReadTool = Tool.make("delivery_read", {
   description:
-    "Read Operation-PaperClip board and deployment observations for a folder: repository, boards, teams, routes, deployments, linked tasks. Read-only; never repairs setup. `fresh` bypasses the cache; `preflight` reports delivery readiness.",
+    "Read Operation-PaperClip board and deployment observations for a folder: repository, boards, teams, routes, deployments, linked tasks. Read-only; never repairs setup. `fresh` bypasses the cache; `preflight` reports delivery readiness. `cards: true` returns summaries for one named custom board.",
   // PeerForwarding.readDelivery also sanitizes remote failures into discovery diagnostics.
   parameters: Schema.Struct({
     ...DeliveryDiscoveryInput.fields,
@@ -391,7 +399,7 @@ const DeliveryReadTool = Tool.make("delivery_read", {
 
 const NativeBuildStepTool = Tool.make("delivery_native_build_step", {
   description:
-    "Step an opted-in build from its exact engine worktree. Retries reuse one native child; the server reads its result. Step after completion or engine cancellation. Read-only flows stay legacy. No caller-supplied results.",
+    "Step an opted-in build from its exact engine worktree. Retries reuse one native child; the server reads its result. Step after completion or engine cancellation.",
   parameters: DeliveryNativeBuildStepInput,
   success: DeliveryNativeBuildStepResult,
   failure: OrchestratorMcpFailure,
@@ -402,9 +410,51 @@ const NativeBuildStepTool = Tool.make("delivery_native_build_step", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileDeliveryOff);
 
+const FileBoardTaskTool = Tool.make("delivery_file_task", {
+  description:
+    "Only when the person asks, file a draft task on a named custom board from this thread: they see the exact draft and optional quoted context. Wait for File or Decline.",
+  parameters: BoardTaskDraft,
+  success: BoardTaskOutcome,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, BoardThreadTasks],
+})
+  .annotate(Tool.Title, "File a task from this thread")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileDeliveryOff);
+
+const QaReceiptTool = Tool.make("delivery_qa_receipt", {
+  description:
+    "From a QA seat thread, file one acceptance item's verdict and evidence refs. The server fills in task, seat and hash.",
+  parameters: DeliveryQaReceiptInput,
+  success: DeliveryQaReceiptResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, SeatHandoffs],
+})
+  .annotate(Tool.Title, "File a QA receipt")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileDeliveryOff);
+
+const SeatHandoffTool = Tool.make("delivery_seat_handoff", {
+  description:
+    "From a board lead thread, hand QA to a gate seat. Call again after its completion wake to settle.",
+  parameters: DeliverySeatHandoffInput,
+  success: DeliverySeatHandoffResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, SeatHandoffs],
+})
+  .annotate(Tool.Title, "Hand off QA to a team seat")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileDeliveryOff);
+
 export const OrchestratorToolkit = Toolkit.make(
   DeliveryReadTool,
   NativeBuildStepTool,
+  FileBoardTaskTool,
+  QaReceiptTool,
+  SeatHandoffTool,
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   TaskStatusTool,

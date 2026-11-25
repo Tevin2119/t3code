@@ -31,7 +31,11 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
-import { emptyDiscovery } from "../delivery/deliveryDiscovery.ts";
+import {
+  emptyDiscovery,
+  invalidDiscoveryCards,
+  threadOrigin,
+} from "../delivery/deliveryDiscovery.ts";
 
 // Match local waits: return before MCP client timeouts and T3 Connect's ~100 s idle drop.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -104,6 +108,23 @@ const linkStorageFailure = (error: PeerLinkError) =>
 /** The linked environment a call names, or nothing when it names this one. */
 export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefined) =>
   environmentId === scope.environmentId ? undefined : environmentId;
+
+// Older peers reject beforePosition during parameter validation.
+const BEFORE_POSITION_REFUSAL =
+  /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
+export const refusesBeforePosition = (failure: {
+  readonly code: string;
+  readonly message: string;
+}) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
+
+/** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
+export const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
+  read: (args: unknown) => Effect.Effect<A, OrchestratorMcpFailure>,
+  newest: unknown,
+  params: unknown,
+) {
+  return yield* read(newest).pipe(Effect.catchIf(refusesBeforePosition, () => read(params)));
+});
 
 const make = Effect.gen(function* () {
   const peers = yield* PeerMcpClient.PeerMcpClient;
@@ -207,6 +228,7 @@ const make = Effect.gen(function* () {
     environmentId?: EnvironmentId,
   ): Effect.fn.Return<DeliveryDiscoverySnapshot, never, DeliveryService.DeliveryService> {
     const target = remoteTarget(scope, environmentId);
+    const sender = scope.client?.senderThread;
     const caller = {
       environmentId: target ?? scope.environmentId,
       authorized: scope.capabilities.has("orchestration"),
@@ -214,6 +236,9 @@ const make = Effect.gen(function* () {
         ? {}
         : { threadId: scope.thread.threadId, providerInstanceId: scope.thread.providerInstanceId }),
       toolsSupported: true,
+      ...(sender === undefined
+        ? {}
+        : { cardOrigin: threadOrigin(sender.environmentId, sender.threadId) }),
     };
     if (target === undefined) {
       const delivery = yield* DeliveryService.DeliveryService;
@@ -227,6 +252,7 @@ const make = Effect.gen(function* () {
       null,
     );
     if (!caller.authorized) return { ...empty, diagnostics: ["unauthorized"] };
+    if (invalidDiscoveryCards(input)) return { ...empty, diagnostics: ["invalid-request"] };
     if (scope.linkedEnvironments === false) return { ...empty, diagnostics: ["remote-unpaired"] };
     const result = yield* Effect.gen(function* () {
       yield* forwardingCaller(scope);
@@ -241,9 +267,11 @@ const make = Effect.gen(function* () {
         target,
         input,
       );
-      return snapshot.environmentId === target
-        ? snapshot
-        : { ...empty, diagnostics: ["environment-mismatch" as const] };
+      if (snapshot.environmentId !== target)
+        return { ...empty, diagnostics: ["environment-mismatch" as const] };
+      if (input.cards && snapshot.cards === null)
+        return { ...empty, diagnostics: ["unsupported-server" as const] };
+      return snapshot;
     }).pipe(Effect.timeout("15 seconds"), Effect.result);
     if (result._tag === "Success") return result.success;
     const error = result.failure;
@@ -305,7 +333,21 @@ const make = Effect.gen(function* () {
     Effect.flatMap((enabled) => (enabled ? Effect.void : Effect.fail(linkedEnvironmentsOff))),
   );
 
+  // A peer pages a client's cursorless read forward; an agent's gets the newest page, as it does here.
+  const newestPageForAgent = (scope: Scope, toolName: string, params: unknown) => {
+    if (toolName !== "t3_thread_read" || scope.thread === undefined) return undefined;
+    const input = params as OrchestratorMcpThreadReadInput;
+    return input.afterPosition === undefined && input.beforePosition === undefined
+      ? { ...input, beforePosition: Number.MAX_SAFE_INTEGER }
+      : undefined;
+  };
+
   const call: PeerForwarding["Service"]["call"] = (scope, tool, environmentId, params) => {
+    const forwardTool = (
+      args: unknown,
+    ): Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure> =>
+      forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, args);
+    const newest = newestPageForAgent(scope, tool.name, params);
     const forwarded: Effect.Effect<
       Tool.Success<typeof tool>,
       OrchestratorMcpFailure
@@ -315,7 +357,9 @@ const make = Effect.gen(function* () {
           environmentId,
           params as OrchestratorMcpThreadWaitInput,
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
-      : forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, params);
+      : newest === undefined
+        ? forwardTool(params)
+        : readNewestOrRetry(forwardTool, newest, params);
     return Effect.andThen(requireEnabled, forwarded);
   };
 

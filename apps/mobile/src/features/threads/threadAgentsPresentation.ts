@@ -10,12 +10,7 @@ import {
   type SubagentWorkflowGroup,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
-import type {
-  EnvironmentId,
-  OrchestrationV2Subagent,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { OrchestrationV2Subagent, ServerProvider } from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { msg } from "gt-react-native";
 
@@ -34,25 +29,6 @@ export interface SubagentRowPresentation {
   readonly canOpenThread: boolean;
   /** The linked environment the task runs in, when it runs in one. */
   readonly runsOn: string | null;
-}
-
-/**
- * Where an agent's thread opens: here, or in the linked environment that runs
- * it. Null when there is no thread, or this app is not connected to that
- * environment.
- */
-export function subagentThreadTarget(
-  subagent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">,
-  environmentId: EnvironmentId,
-  isKnownEnvironment: (environmentId: EnvironmentId) => boolean,
-): { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null {
-  if (subagent.childThreadId !== null) {
-    return { environmentId, threadId: subagent.childThreadId };
-  }
-  const remote = subagent.remoteChild;
-  return remote !== undefined && isKnownEnvironment(remote.environmentId)
-    ? { environmentId: remote.environmentId, threadId: remote.threadId }
-    : null;
 }
 
 function rowTitle(
@@ -200,7 +176,8 @@ export function workflowMemberMetadata(
   const effortChoice = provider?.models
     .find((candidate) => candidate.slug === slug)
     ?.capabilities?.optionDescriptors?.flatMap((descriptor) =>
-      descriptor.type === "select" && REASONING_EFFORT_OPTION_IDS.includes(descriptor.id)
+      descriptor.type === "select" &&
+      (descriptor.role === "reasoning" || REASONING_EFFORT_OPTION_IDS.includes(descriptor.id))
         ? descriptor.options
         : [],
     )

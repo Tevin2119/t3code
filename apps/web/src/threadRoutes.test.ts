@@ -10,6 +10,7 @@ import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/th
 import { ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { linkedThreadRouteParams } from "./linkedThreadSurface";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 
 import {
@@ -68,6 +69,17 @@ describe("threadRoutes", () => {
     expect(isThreadRoutePathname(router.state.location.pathname, ref)).toBe(true);
     await router.navigate({ to: "/new" });
     expect(isThreadRoutePathname(router.state.location.pathname, ref)).toBe(false);
+  });
+
+  it("does not take a linked environment's thread route for a thread this client can open", () => {
+    // The layout reads every match's params untyped, as here.
+    const params: Record<string, string> = linkedThreadRouteParams({
+      viaEnvironmentId: "env-1" as never,
+      environmentId: "env-2" as never,
+      threadId: ThreadId.make("thread-there"),
+    });
+
+    expect(resolveThreadRouteTarget(params)).toBeNull();
   });
 
   it("resolves the backing thread while a draft route is being promoted", () => {
@@ -231,6 +243,30 @@ describe("threadRoutes", () => {
       ).toBe("missing");
     },
   );
+
+  it("opens an archived board task's thread, which no archive list can restore", () => {
+    const projection = makeThreadProjectionFixture();
+    const archivedAt = DateTime.makeUnsafe("2026-01-02T00:00:00Z");
+    const boardTask = {
+      ...projection.thread,
+      archivedAt,
+      lineage: { ...projection.thread.lineage, engineIntake: "board-task:board-1:task-7" },
+    };
+    const stateOf = (thread: typeof boardTask) =>
+      resolveThreadRouteRenderState({
+        bootstrapComplete: true,
+        serverThreadExists: false,
+        serverThreadDeleted: false,
+        draftThreadExists: false,
+        unlistedThreadDetail: {
+          ...EMPTY_ENVIRONMENT_THREAD_STATE,
+          status: "live",
+          data: Option.some({ ...projection, thread }),
+        },
+      });
+    expect(stateOf(boardTask)).toBe("ready");
+    expect(stateOf({ ...boardTask, deletedAt: archivedAt })).toBe("missing");
+  });
 
   it("waits for the live shell before redirecting a deleted thread", () => {
     expect(

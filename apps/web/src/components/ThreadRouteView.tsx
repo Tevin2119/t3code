@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { isServerOwnedThreadLineage, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -31,7 +31,7 @@ import {
  * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
  * rows until the route leaves it, so every reader of its shell row finds it.
  */
-function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: boolean) {
+export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: boolean) {
   const key = threadRef === null ? null : scopedThreadKey(threadRef);
   // Sticks to the route thread, so the row the family brings in does not release it.
   const [mountedKey, setMountedKey] = useState<string | null>(null);
@@ -120,12 +120,20 @@ export function ThreadRouteView({
   );
   const hidingAnywhere = useAnyEnvironmentHiding();
   const draftRedirectShell = useQuietThreadShell(draftRedirect ?? null);
-  const hiddenByTagFilter = serverThreadRef !== null && hiddenKeys.has(threadKey(serverThreadRef));
+  // Server-owned work, such as a board task's conversation, has no parent and no row in any list,
+  // so its lineage alone opens it, whatever its tags: the shell never sends it, its id is the only
+  // way in, and the tag filter hides rows of lists it is not in. Opening one brings its row in.
+  const serverOwned =
+    (serverThreadShell !== null && isServerOwnedThreadLineage(serverThreadShell.lineage)) ||
+    (unlistedThread !== null && isServerOwnedThreadLineage(unlistedThread.lineage));
+  const hiddenByTagFilter =
+    serverThreadRef !== null && !serverOwned && hiddenKeys.has(threadKey(serverThreadRef));
   // Cached detail can predate a tag or an archive, so while hiding an off-shell thread opens only
   // as the child of a loaded, visible parent (lineage never changes); anything else stays closed.
   const offShellBlocked =
     hidingAnywhere &&
     unlistedThreadRef !== null &&
+    !serverOwned &&
     !(
       unlistedParentKey !== null &&
       unlistedParentShell !== null &&

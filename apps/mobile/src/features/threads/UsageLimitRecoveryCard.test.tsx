@@ -34,6 +34,11 @@ vi.mock("../../components/ui/Button", () => ({
   ),
 }));
 vi.mock("../../state/threads", () => ({ threadEnvironment: { updateMetadata: {} } }));
+const testState = vi.hoisted(() => ({ handedOn: false }));
+vi.mock("../../state/delivery", () => ({
+  deliveryEnvironment: { limitedLeadHandedOn: () => ({}) },
+}));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => testState.handedOn }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
@@ -68,6 +73,8 @@ describe("UsageLimitRecoveryCard", () => {
       ["Manage usage", "Resume at reset", "Snooze until reset"],
     ],
   ])("shows one ChatGPT notice for %s (%s, reset %s)", (code, errorClass, resetAt, actions) => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
     const container = document.createElement("div");
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
@@ -84,6 +91,26 @@ describe("UsageLimitRecoveryCard", () => {
     expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual(
       actions,
     );
+  });
+
+  it("offers no resume or snooze once the run continues in a linked thread", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
+    testState.handedOn = true;
+    using _handedOn = { [Symbol.dispose]: () => void (testState.handedOn = false) };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={failedThread(new Date(DAY_MS).toISOString())}
+          environmentId={"env-1" as EnvironmentId}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Usage limit reached");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("drops a failed copy's error once a retry copies the request", async () => {
@@ -150,9 +177,19 @@ describe("UsageLimitRecoveryCard", () => {
         (button) => button.textContent === "Snooze until reset",
       );
     expect(snooze()?.disabled).toBe(false);
+    expect(container.textContent).toContain("Usage limit reached. Resets ");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Resume at reset",
+      "Snooze until reset",
+    ]);
 
     act(() => vi.advanceTimersByTime(30 * DAY_MS));
 
     expect(snooze()?.disabled).toBe(true);
+    expect(container.textContent).toContain("Usage limit reached. Reset ");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Resume now",
+      "Snooze until reset",
+    ]);
   });
 });

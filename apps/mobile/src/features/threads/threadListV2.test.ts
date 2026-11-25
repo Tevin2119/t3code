@@ -887,6 +887,9 @@ describe("buildThreadListV2ListItems", () => {
               : "settled-shelf",
       ),
     ).toEqual(["unsent", "queued-1", "queued-2", "active", "settled-shelf", "settled"]);
+    expect(threadJumpTarget(items, "thread.jump.1")).toMatchObject({
+      pendingTask: { draftKey: "new-task:unsent" },
+    });
     expect(
       items.flatMap((item) => (item.type === "v2-pending" ? [item.showPendingDivider] : [])),
     ).toEqual([true, false, false]);
@@ -935,9 +938,17 @@ describe("buildThreadListV2ListItems", () => {
       "v2-settled-shelf",
       "v2-thread",
     ]);
-    expect(threadJumpTarget(items, "thread.jump.1")?.id).toBe("active");
-    expect(threadJumpTarget(items, "thread.jump.2")?.id).toBe("settled");
-    expect(threadJumpTarget(items, "thread.jump.3")).toBeNull();
+    expect(threadJumpTarget(items, "thread.jump.1")).toMatchObject({
+      type: "v2-pending",
+      pendingTask: { key: "pending-task:queued" },
+    });
+    expect(threadJumpTarget(items, "thread.jump.2")).toMatchObject({
+      item: { thread: { id: "active" } },
+    });
+    expect(threadJumpTarget(items, "thread.jump.3")).toMatchObject({
+      item: { thread: { id: "settled" } },
+    });
+    expect(threadJumpTarget(items, "thread.jump.4")).toBeNull();
   });
 });
 
@@ -1351,6 +1362,34 @@ it("excludes subagents from navigation, search and ordering while retaining user
       (thread) => thread.id,
     ),
   ).toEqual([fork.id, root.id]);
+});
+
+it("leaves a board task's thread out of the list, its search and its ordering", () => {
+  const listed = makeThread({ id: ThreadId.make("listed"), title: "Listed" });
+  const boardTask = makeThread({
+    id: ThreadId.make("board-task"),
+    title: "Board task",
+    lineage: {
+      parentThreadId: null,
+      rootThreadId: ThreadId.make("board-task"),
+      relationshipToParent: null,
+      engineIntake: "board-task:board-1:task-7",
+    },
+  });
+  const threads = [listed, boardTask];
+  expect(
+    buildThreadListV2Items({ threads, environmentId: null, searchQuery: "", now: NOW }).items.map(
+      (item) => item.thread.id,
+    ),
+  ).toEqual([listed.id]);
+  expect(
+    buildThreadListV2Items({ threads, environmentId: null, searchQuery: "Board", now: NOW }).items,
+  ).toEqual([]);
+  expect(
+    getThreadListV2OrderedSection({ threads, section: "active", now: NOW }).map(
+      (thread) => thread.id,
+    ),
+  ).toEqual([listed.id]);
 });
 
 const BASE_MS = Date.parse(NOW);

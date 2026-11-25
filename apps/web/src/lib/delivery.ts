@@ -7,15 +7,18 @@
 import {
   DELIVERY_DEFAULT_TEAM,
   DELIVERY_HARNESS_BY_DRIVER,
+  DeliveryLimitedSeatPolicy,
   type DeliveryThreadBinding,
   type BoardDeploymentLink,
   type MergePermissionView,
   type TaskDeployment,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { parseSuggestedBoard, type SuggestedBoard } from "./deliveryMove";
 import { parseBoardDeployment, parseMergePermission, parseTaskDeployment } from "./boardDelivery";
 
 type Json = Record<string, unknown>;
+const isLimitedSeatPolicy = Schema.is(DeliveryLimitedSeatPolicy);
 const isRecord = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, fallback = ""): string =>
@@ -81,6 +84,8 @@ export interface DeliveryTeam {
     readonly defined: Readonly<Record<string, number>>;
   };
   readonly qaGate: { readonly seats: ReadonlyArray<string>; readonly minimum: number } | null;
+  /** What the team's profile says a new conversation does when a seat is limited, if it says. */
+  readonly whenSeatLimited: DeliveryLimitedSeatPolicy | null;
 }
 
 export interface DeliveryRole {
@@ -495,6 +500,7 @@ const parseTeam = (team: Json): DeliveryTeam => {
     },
     workload: { build: shares(workload.build), defined: shares(workload.defined) },
     qaGate: qa ? { seats: strings(qa.seats), minimum: count(qa.minimumPassingProviders) } : null,
+    whenSeatLimited: isLimitedSeatPolicy(team.whenSeatLimited) ? team.whenSeatLimited : null,
   };
 };
 
@@ -929,6 +935,76 @@ export const waitingWords = (reason: string | null): string =>
         ? `waits for ${reason}`
         : "is working";
 
+/**
+ * The engine's link from a task to the conversation its lead runs it in (`boardThread`, engine
+ * spec 6a). The names are the engine's. Only `lib/taskConversation` reads it.
+ */
+export interface BoardThreadLink {
+  readonly environmentId: string;
+  readonly threadId: string;
+  /** The T3 environment that wrote the link, never a person. */
+  readonly setBy: string;
+  readonly setAt: string;
+}
+
+export function parseBoardThread(value: unknown): BoardThreadLink | null {
+  if (!isRecord(value)) return null;
+  const environmentId = text(value.environmentId).trim();
+  const threadId = text(value.threadId).trim();
+  return environmentId && threadId
+    ? { environmentId, threadId, setBy: text(value.setBy), setAt: text(value.setAt) }
+    : null;
+}
+
+/** The engine's bounded mirror of a task's conversation (spec 6a, slice 5). */
+export interface ConversationMirror {
+  /** Conversation events mirrored, not the transcript's length. */
+  readonly count: number;
+  readonly lastAt: string | null;
+  /** `message`, `steer` or `summary`. */
+  readonly lastKind: string | null;
+  /** The last summary line. A steer carries none, so a person's words stay off the card. */
+  readonly lastExcerpt: string | null;
+}
+
+const parseConversationMirror = (value: unknown): ConversationMirror | null =>
+  isRecord(value)
+    ? {
+        count: count(value.count),
+        lastAt: textOrNull(value.lastAt),
+        lastKind: textOrNull(value.lastKind),
+        lastExcerpt: textOrNull(value.lastExcerpt),
+      }
+    : null;
+
+/** Steers queued for a task's conversation, by state. A card carries no steer's text. */
+export interface SteerCounts {
+  readonly pending: number;
+  readonly delivered: number;
+  readonly failed: number;
+}
+
+const parseSteerCounts = (value: unknown): SteerCounts | null =>
+  isRecord(value)
+    ? {
+        pending: count(value.pending),
+        delivered: count(value.delivered),
+        failed: count(value.failed),
+      }
+    : null;
+
+/** One steer of the task's queue, as the task detail serves it, newest first. */
+export interface TaskSteer {
+  readonly id: number;
+  readonly author: string;
+  readonly text: string;
+  readonly created: string;
+  /** `pending`, `delivered` or `failed`. */
+  readonly state: string;
+  readonly deliveredAt: string | null;
+  readonly failure: string | null;
+}
+
 export interface DeliveryCard {
   readonly id: string;
   /** The number a person says and searches by, e.g. 1001. */
@@ -983,6 +1059,12 @@ export interface DeliveryCard {
     }>;
     readonly needed: number | null;
   } | null;
+  readonly qaReceipts: {
+    readonly count: number;
+    readonly pass: number;
+    readonly fail: number;
+    readonly blocked: number;
+  } | null;
   readonly findings: { readonly open: number; readonly all: number };
   readonly approvals: ReadonlyArray<{
     readonly actor: string;
@@ -1024,6 +1106,24 @@ export interface DeliveryCard {
   readonly actions: ReadonlyArray<string>;
   /** Put first by a person for the next free slots (Do next). */
   readonly first: boolean;
+  /** The engine's order among tasks, lowest first. The queue lane is ordered by it. */
+  readonly rank: number;
+  /** The engine's own answer to whether this task waits on a person (a question, a plan, a sign-off). */
+  readonly waitsOnPerson: boolean;
+  /** The conversation the board's lead runs this task in, or null when the engine links none. */
+  readonly boardThread: BoardThreadLink | null;
+  /** Whether an approval of this task still stands. */
+  readonly approveStands: boolean;
+  /**
+   * Where a queued task stands for a free slot and who holds the slots, as the engine reports it.
+   * Null until the engine sends it (proposed in BOARD-REVAMP-UI-SPEC section 9, build slice 1).
+   */
+  readonly queue: DeliveryQueueFact | null;
+  /** Rework rounds so far, when the engine counts them; null when it does not send a count. */
+  readonly reworkRounds: number | null;
+  /** The conversation's mirror; null with nothing mirrored, or on an engine before slice 5. */
+  readonly conversation: ConversationMirror | null;
+  readonly steers: SteerCounts | null;
   /** The board triage thinks it belongs on; it waits on a person to move it. Older engines omit it. */
   readonly suggestedBoard?: SuggestedBoard | null;
 }
@@ -1040,11 +1140,28 @@ export interface DeliveryPublication {
   readonly pullRequest: { readonly number: number; readonly url: string } | null;
   readonly error: string | null;
   readonly attempts: number;
+  /** The merge commit the repository host reported, once it did. Older engines omit it. */
+  readonly mergeCommit: string | null;
+  /** The engine's guarded merge, when an executor is attached; null otherwise. */
+  readonly mergeExecution: DeliveryMergeExecution | null;
+}
+
+/**
+ * The durable state of the engine's own merge of a pull request (MERGE-EXECUTION.md): one of
+ * not-evaluated, blocked, queued, intent, uncertain, merged or observed, with its reason.
+ */
+export interface DeliveryMergeExecution {
+  readonly state: string;
+  readonly reason: string | null;
+  readonly mergeCommit: string | null;
+  readonly landedCommit: string | null;
+  readonly updated: string | null;
 }
 
 const parsePublication = (value: unknown): DeliveryPublication | null => {
   if (!isRecord(value)) return null;
   const pull = isRecord(value.pullRequest) ? value.pullRequest : null;
+  const execution = isRecord(value.mergeExecution) ? value.mergeExecution : null;
   return {
     run: textOrNull(value.run),
     state: text(value.state),
@@ -1053,8 +1170,34 @@ const parsePublication = (value: unknown): DeliveryPublication | null => {
     pullRequest: pull ? { number: count(pull.number), url: text(pull.url) } : null,
     error: textOrNull(value.error),
     attempts: count(value.attempts),
+    mergeCommit: textOrNull(value.mergeCommit),
+    mergeExecution:
+      execution && text(execution.state)
+        ? {
+            state: text(execution.state),
+            reason: textOrNull(execution.reason),
+            mergeCommit: textOrNull(execution.mergeCommit),
+            landedCommit: textOrNull(execution.landedCommit),
+            updated: textOrNull(execution.updated),
+          }
+        : null,
   };
 };
+
+/** A queued card's place in line and the tasks that hold the slots. Nothing here is estimated. */
+export interface DeliveryQueueFact {
+  /** 1 is next. */
+  readonly position: number;
+  /** How many tasks may run at once. */
+  readonly cap: number;
+  /** How many of those slots are in use. */
+  readonly busy: number;
+  readonly holders: ReadonlyArray<{
+    readonly id: string;
+    readonly number: number;
+    readonly title: string;
+  }>;
+}
 
 export interface DeliveryLane {
   readonly lane: string;
@@ -1098,6 +1241,24 @@ export interface DeliveryBoard {
   }>;
   readonly note: string | null;
 }
+
+const parseQueueFact = (value: unknown): DeliveryQueueFact | null => {
+  if (!isRecord(value)) return null;
+  const { position, cap, busy } = value;
+  if (typeof position !== "number" || typeof cap !== "number" || typeof busy !== "number") {
+    return null;
+  }
+  return {
+    position,
+    cap,
+    busy,
+    holders: records(value.holders).map((holder) => ({
+      id: text(holder.id),
+      number: count(holder.number),
+      title: text(holder.title),
+    })),
+  };
+};
 
 export const parseCard = (value: Json): DeliveryCard => {
   const run = isRecord(value.run) ? value.run : null;
@@ -1167,6 +1328,14 @@ export const parseCard = (value: Json): DeliveryCard => {
           needed: typeof qa.needed === "number" ? qa.needed : null,
         }
       : null,
+    qaReceipts: isRecord(value.qaReceipts)
+      ? {
+          count: count(value.qaReceipts.count),
+          pass: count(value.qaReceipts.pass),
+          fail: count(value.qaReceipts.fail),
+          blocked: count(value.qaReceipts.blocked),
+        }
+      : null,
     findings: { open: count(findings.open), all: count(findings.all) },
     approvals: records(value.approvals).map((approval) => ({
       actor: text(approval.actor),
@@ -1206,6 +1375,17 @@ export const parseCard = (value: Json): DeliveryCard => {
     mergePermission: parseMergePermission(value.mergePermission),
     actions: strings(value.actions),
     first: flag(value.first),
+    rank: typeof value.rank === "number" && Number.isFinite(value.rank) ? value.rank : 0,
+    waitsOnPerson: flag(value.waitsOnPerson),
+    boardThread: parseBoardThread(value.boardThread),
+    approveStands: flag(value.approveStands),
+    queue: parseQueueFact(value.queue),
+    reworkRounds:
+      typeof value.reworkRounds === "number" && Number.isFinite(value.reworkRounds)
+        ? value.reworkRounds
+        : null,
+    conversation: parseConversationMirror(value.conversation),
+    steers: parseSteerCounts(value.steers),
     suggestedBoard: parseSuggestedBoard(value.suggestedBoard),
   };
 };
@@ -1264,6 +1444,7 @@ export interface CouncilSeat {
   readonly required: boolean;
   readonly requestedModel: string | null;
   readonly actualModel: string | null;
+  readonly attestedModel?: { readonly model: string; readonly harness: string | null } | null;
   readonly reasoning: string | null;
   readonly access: string | null;
   readonly activity: string;
@@ -1275,6 +1456,25 @@ export interface CouncilSeat {
   readonly attempts: number;
   /** What it is doing now, from its own output, while it works; null otherwise. */
   readonly live: SeatLive | null;
+  readonly threadId: string | null;
+  readonly seatThread?: Pick<BoardThreadLink, "environmentId" | "threadId"> | null;
+}
+
+export interface TaskSeatHandoff {
+  readonly stage: "build" | "review" | "qa";
+  readonly seat: string;
+  readonly state: "handed" | "delivered" | "fallen-back";
+  readonly reason: string | null;
+}
+
+export interface TaskQaReceipt {
+  readonly seat: string;
+  readonly acceptance: { readonly index: number; readonly hash: string | null };
+  readonly verdict: "pass" | "fail" | "blocked";
+  readonly model: string | null;
+  readonly modelSource: "attested" | "picked" | "requested" | null;
+  readonly independenceChecked: boolean | null;
+  readonly evidence: ReadonlyArray<string>;
 }
 
 /** What a seat at work last did: the tools it called and what it said, newest last. */
@@ -1513,6 +1713,8 @@ export interface TaskView {
   readonly card: DeliveryCard;
   readonly actions: ReadonlyArray<string>;
   readonly timeline: ReadonlyArray<TimelineEntry>;
+  /** The steers queued for the task's conversation, newest first. */
+  readonly steers: ReadonlyArray<TaskSteer>;
   readonly questions: ReadonlyArray<{
     readonly seq: number;
     readonly at: string;
@@ -1596,6 +1798,8 @@ export interface TaskView {
     readonly whole: boolean;
   }>;
   readonly council: TaskCouncil | null;
+  readonly handoffs: ReadonlyArray<TaskSeatHandoff>;
+  readonly qaReceipts: ReadonlyArray<TaskQaReceipt> | null;
   readonly pendingFromPerson: number;
   /** Every publication of this task's approved runs, oldest first. */
   readonly publications: ReadonlyArray<DeliveryPublication>;
@@ -1612,7 +1816,13 @@ export interface TaskView {
   readonly target: DeliveryTarget | null;
   /** The board triage thinks it belongs on, as on its card. Older engines omit it. */
   readonly suggestedBoard?: SuggestedBoard | null;
-  /** The conversation this task was made from: `<environment>/<thread>`. */
+  /** The conversation the board's lead runs this task in. Read through `lib/taskConversation`. */
+  readonly boardThread: BoardThreadLink | null;
+  readonly conversationMirrorEnvironment?: string | null;
+  /**
+   * The conversation this task was filed from: `<environment>/<thread>`. A thread of its own, and
+   * never the task's conversation.
+   */
   readonly source: {
     readonly kind: "thread";
     readonly environmentId: string;
@@ -1637,6 +1847,66 @@ export function parseSeatLive(value: unknown): SeatLive | null {
   };
 }
 
+const parseSeatHandoffs = (value: unknown): ReadonlyArray<TaskSeatHandoff> => {
+  const handoffs = new Map<TaskSeatHandoff["stage"], TaskSeatHandoff>();
+  for (const { stage, seat, state, reason } of records(value)) {
+    if (
+      (stage === "build" || stage === "review" || stage === "qa") &&
+      (state === "handed" || state === "delivered" || state === "fallen-back") &&
+      typeof seat === "string" &&
+      seat &&
+      !handoffs.has(stage)
+    ) {
+      handoffs.set(stage, { stage, seat, state, reason: textOrNull(reason) });
+    }
+  }
+  return [...handoffs.values()];
+};
+
+const parseQaReceipts = (value: unknown): ReadonlyArray<TaskQaReceipt> | null => {
+  if (!Array.isArray(value)) return null;
+  const receipts: TaskQaReceipt[] = [];
+  const seen = new Set<string>();
+  for (const row of records(value)) {
+    const { verdict, modelSource } = row;
+    const acceptance = isRecord(row.acceptance) ? row.acceptance : null;
+    const seat = text(row.seat);
+    const index = acceptance?.index;
+    if (
+      !seat ||
+      typeof index !== "number" ||
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      (verdict !== "pass" && verdict !== "fail" && verdict !== "blocked")
+    )
+      continue;
+    // The engine serves receipts newest first.
+    const key = `${index}:${seat}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    receipts.push({
+      seat,
+      acceptance: { index, hash: textOrNull(acceptance?.hash) },
+      verdict,
+      model: textOrNull(row.model),
+      modelSource:
+        modelSource === "attested" || modelSource === "picked" || modelSource === "requested"
+          ? modelSource
+          : null,
+      independenceChecked:
+        typeof row.independenceChecked === "boolean" ? row.independenceChecked : null,
+      evidence: strings(row.evidence),
+    });
+  }
+  return receipts;
+};
+
+const parseAttestedModel = (value: unknown): NonNullable<CouncilSeat["attestedModel"]> | null => {
+  if (!isRecord(value) || value.source !== "attested") return null;
+  const model = text(value.model);
+  return model ? { model, harness: textOrNull(value.harness) } : null;
+};
+
 const parseCouncil = (council: Json): TaskCouncil => {
   const concurrency = isRecord(council.concurrency) ? council.concurrency : {};
   return {
@@ -1655,6 +1925,7 @@ const parseCouncil = (council: Json): TaskCouncil => {
       required: flag(seat.required),
       requestedModel: textOrNull(seat.requestedModel),
       actualModel: textOrNull(seat.actualModel),
+      attestedModel: parseAttestedModel(seat.currentModel),
       reasoning: textOrNull(seat.reasoning),
       access: textOrNull(seat.access),
       activity: text(seat.activity, "waiting"),
@@ -1664,6 +1935,9 @@ const parseCouncil = (council: Json): TaskCouncil => {
       verdict: textOrNull(seat.verdict),
       attempts: list(seat.attempts).length,
       live: parseSeatLive(seat.live),
+      // Blank is none: `ThreadId` refuses a blank id.
+      threadId: text(seat.threadId).trim() || null,
+      seatThread: parseBoardThread(seat.seatThread),
     })),
     documents: [...new Set(strings(council.documents))],
     steers: records(council.steers).map((steer) => ({
@@ -1726,6 +2000,15 @@ export function parseTask(body: unknown): TaskView | null {
     actions: strings(body.actions),
     brief: parseBriefing(body.brief),
     timeline: parseTimeline(body.timeline),
+    steers: records(body.steers).map((steer) => ({
+      id: count(steer.id),
+      author: text(steer.author),
+      text: text(steer.text),
+      created: text(steer.created),
+      state: text(steer.state),
+      deliveredAt: textOrNull(steer.deliveredAt),
+      failure: textOrNull(steer.failure),
+    })),
     questions: records(body.questions).map((question) => ({
       seq: count(question.seq),
       at: text(question.at),
@@ -1819,6 +2102,8 @@ export function parseTask(body: unknown): TaskView | null {
       whole: flag(child.whole),
     })),
     council: council ? parseCouncil(council) : null,
+    handoffs: parseSeatHandoffs(body.handoffs),
+    qaReceipts: parseQaReceipts(body.qaReceipts),
     pendingFromPerson: count(body.pendingFromPerson),
     publications: records(body.publications).flatMap((item) => parsePublication(item) ?? []),
     publishing: (() => {
@@ -1834,6 +2119,13 @@ export function parseTask(body: unknown): TaskView | null {
     })(),
     target: parseTarget(body.target),
     suggestedBoard: parseSuggestedBoard(body.suggestedBoard),
+    boardThread: parseBoardThread(body.boardThread),
+    // A source-scoped engine mirrors each environment separately, so no source stops being
+    // mirrored; only an older engine's single sequence makes the last source the only one.
+    conversationMirrorEnvironment:
+      isRecord(body.conversation) && body.conversation.sourceScoped !== true
+        ? textOrNull(records(body.conversation.latest)[0]?.setBy)
+        : null,
     source: (() => {
       const source = isRecord(body.source) ? body.source : null;
       const ref = source ? text(source.ref) : "";
@@ -2455,6 +2747,7 @@ export function readsRefreshedBy(path: string): ReadonlyArray<string> {
   if (/^\/api\/boards\/[\w-]+\/deployment$/.test(route)) return ["/api/boards", "/api/deployments"];
   if (route.endsWith("/merge-permission")) return [route, "/api/boards"];
   if (route.startsWith("/api/delivery/")) return ["/api/delivery"];
+  if (route.startsWith("/api/deployments/")) return ["/api/deployments", "/api/delivery"];
   if (route === "/api/boards" || route.startsWith("/api/boards/")) return ["/api/boards"];
   if (route === "/api/views" || route.startsWith("/api/views/")) return ["/api/views"];
   if (route === "/api/repositories" || route.startsWith("/api/repositories/")) {

@@ -1,9 +1,11 @@
 import {
   DELIVERY_HARNESS_BY_DRIVER,
+  deliveryLimitedSeatPolicy,
   type DeliveryOrchestrationConfig,
   type EnvironmentId,
   type ModelSelection,
   type ProviderDriverKind,
+  type ProjectId,
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -44,6 +46,8 @@ function valueOfLineup(
                 included: true,
                 modelSelection: joined.modelSelection,
                 ...(joined.access ? { access: joined.access } : {}),
+                ...(joined.picked ? { picked: true } : {}),
+                ...(joined.substitute ? { substitute: joined.substitute } : {}),
               }
             : { included: false },
         ];
@@ -56,9 +60,12 @@ function valueOfLineup(
         role: item.role,
         modelSelection: item.modelSelection,
         ...(item.access ? { access: item.access } : {}),
+        ...(item.substitute ? { substitute: item.substitute } : {}),
       })),
     ...(lineup.critique ? { critique: lineup.critique } : {}),
     ...(lineup.access ? { access: lineup.access } : {}),
+    // A started conversation keeps its own answer; the team's default is for new ones.
+    limitedSeat: deliveryLimitedSeatPolicy(lineup),
   };
 }
 
@@ -69,6 +76,8 @@ function valueOfLineup(
  */
 export function OrchestratorLineup(props: {
   readonly environmentId: EnvironmentId;
+  /** The project a thread that fixes a provider problem opens in. */
+  readonly projectId?: ProjectId | null | undefined;
   readonly threadId: ThreadId;
   readonly driver: ProviderDriverKind | null;
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
@@ -78,6 +87,8 @@ export function OrchestratorLineup(props: {
     readonly role: string;
     readonly modelSelection: ModelSelection;
   }) => void;
+  /** A board task's conversation, where the team's own setting decides for a limited seat. */
+  readonly boardOwned?: boolean | undefined;
   /** Leaves the team for ordinary chat; the composer remembers it server-side. */
   readonly onLeaveToSingle?: () => void;
 }) {
@@ -116,6 +127,7 @@ export function OrchestratorLineup(props: {
       entries: props.entries,
       critique: forValue.critique,
       access: forValue.access,
+      limitedSeat: forValue.limitedSeat,
       extras: forValue.extraParticipants,
       orchestrator: {
         harness:
@@ -217,12 +229,14 @@ export function OrchestratorLineup(props: {
       ) : null}
       <OrchestratorParticipants
         environmentId={props.environmentId}
+        projectId={props.projectId ?? null}
         team={team}
         value={value}
         onChange={(patch) => change(undefined, { ...value, ...patch })}
         roster={roster}
         entries={props.entries}
         models={props.models}
+        boardOwned={props.boardOwned}
         {...(props.onFocusChat ? { onFocus: props.onFocusChat } : {})}
         {...(binding ? { about: "A conversation keeps the team it started with." } : {})}
         {...(lineup && props.onLeaveToSingle

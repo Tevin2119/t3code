@@ -1,5 +1,6 @@
 import {
   DELIVERY_HARNESS_BY_DRIVER,
+  type DeliveryLimitedSeatPolicy,
   type DeliveryOrchestrationConfig,
   type ModelSelection,
 } from "@t3tools/contracts";
@@ -10,6 +11,7 @@ import {
   type ProviderInstanceEntry,
 } from "../providerInstances";
 import type { DeliveryTeam } from "./delivery";
+import type { ProviderProblem } from "./providerProblem";
 import { REASONING_OPTION_BY_DRIVER } from "./deliverySeats";
 
 export type OrchestratorParticipantAccess = NonNullable<
@@ -21,6 +23,10 @@ export interface OrchestratorParticipantChoice {
   readonly modelSelection?: ModelSelection;
   /** This seat's access for the conversation, over the team's and the conversation's. */
   readonly access?: OrchestratorParticipantAccess;
+  /** The model was chosen by hand here, so a limit never swaps it without asking. */
+  readonly picked?: boolean;
+  /** What the person agreed the seat runs on while its own model is limited. */
+  readonly substitute?: ModelSelection;
 }
 
 /** A participant added for one conversation: any provider and model, in one of the team's roles. */
@@ -29,10 +35,12 @@ export interface OrchestratorExtraParticipant {
   readonly role: string;
   readonly modelSelection?: ModelSelection;
   readonly access?: OrchestratorParticipantAccess;
+  readonly substitute?: ModelSelection;
 }
 
 export type OrchestratorCritique = NonNullable<DeliveryOrchestrationConfig["critique"]>;
 export type OrchestratorAccess = NonNullable<DeliveryOrchestrationConfig["access"]>;
+export type OrchestratorLimitedSeat = DeliveryLimitedSeatPolicy;
 
 export function resolveOrchestratorRoster(input: {
   readonly team: DeliveryTeam | null;
@@ -44,6 +52,8 @@ export function resolveOrchestratorRoster(input: {
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
   readonly critique?: OrchestratorCritique | undefined;
   readonly access?: OrchestratorAccess | undefined;
+  /** What a person chose for a limited seat; absent, the team's profile decides, else swap. */
+  readonly limitedSeat?: OrchestratorLimitedSeat | undefined;
   readonly extras?: ReadonlyArray<OrchestratorExtraParticipant> | undefined;
   /** The harness and role the orchestrator itself runs as, when known. */
   readonly orchestrator?: {
@@ -76,7 +86,7 @@ export function resolveOrchestratorRoster(input: {
           (mode) => mode.mode === "approval-required" && !mode.available,
         )
       : undefined;
-    return !entry
+    const unavailable = !entry
       ? `${title}'s provider is unavailable. ${wayOut}`
       : !entry.enabled || !entry.installed || !entry.isAvailable || entry.status !== "ready"
         ? `${title}'s provider is unavailable. ${
@@ -84,14 +94,34 @@ export function resolveOrchestratorRoster(input: {
               ? describeUnavailableProviderInstance(entry)
               : `${entry.displayName} is not installed.`
           } ${wayOut}`
-        : !DELIVERY_HARNESS_BY_DRIVER[entry.driverKind]
-          ? `${entry.displayName} does not support team seats.`
-          : !modelSelection.model.trim()
-            ? `Choose a model for ${title}.`
-            : cannotAsk
-              ? `${entry.displayName} cannot be held to read-only${cannotAsk.reason ? `: ${cannotAsk.reason}` : "."} Leave ${title} out, or give ${title} full access.`
-              : null;
+        : null;
+    if (unavailable) {
+      const providerProblem: ProviderProblem = {
+        provider: entry?.displayName ?? modelSelection.instanceId,
+        instanceId: modelSelection.instanceId,
+        version: entry?.snapshot.version,
+        message: unavailable,
+        blocks: title,
+      };
+      return { problem: unavailable, providerProblem };
+    }
+    const problem = !entry
+      ? null
+      : !DELIVERY_HARNESS_BY_DRIVER[entry.driverKind]
+        ? `${entry.displayName} does not support team seats.`
+        : !modelSelection.model.trim()
+          ? `Choose a model for ${title}.`
+          : cannotAsk
+            ? `${entry.displayName} cannot be held to read-only${cannotAsk.reason ? `: ${cannotAsk.reason}` : "."} Leave ${title} out, or give ${title} full access.`
+            : null;
+    return { problem, providerProblem: null };
   };
+  const dutyOf = (stages: ReadonlyArray<string>) =>
+    stages.includes("qa")
+      ? ("qa" as const)
+      : stages.includes("build")
+        ? ("build" as const)
+        : undefined;
   const teamRow = (seat: DeliveryTeam["seats"][number]) => {
     const settings = input.team?.settings.find((item) => item.seat === seat.seat);
     const choice = input.choices?.[seat.seat];
@@ -121,13 +151,24 @@ export function resolveOrchestratorRoster(input: {
               : undefined,
           )
         : null);
-    const problem = !modelSelection
-      ? candidates.length === 0
+    const noProvider =
+      !modelSelection && candidates.length === 0
         ? `No enabled provider runs ${harness}, which ${seat.title} is set to. Choose another provider for ${seat.title}, or leave it out.`
-        : candidates.length > 1
-          ? `More than one provider runs ${harness}. Choose the one ${seat.title} uses.`
-          : `Choose a model for ${seat.title}.`
-      : selectionProblem(seat.title, modelSelection, access);
+        : null;
+    const { problem, providerProblem } = modelSelection
+      ? selectionProblem(seat.title, modelSelection, access)
+      : noProvider
+        ? {
+            problem: noProvider,
+            providerProblem: { provider: harness, message: noProvider, blocks: seat.title },
+          }
+        : {
+            problem:
+              candidates.length > 1
+                ? `More than one provider runs ${harness}. Choose the one ${seat.title} uses.`
+                : `Choose a model for ${seat.title}.`,
+            providerProblem: null,
+          };
     return {
       seat: seat.seat,
       title: seat.title,
@@ -137,10 +178,15 @@ export function resolveOrchestratorRoster(input: {
       access,
       /** Set when the seat's access is its own and not the conversation's. */
       ownAccess: own,
+      picked: choice?.picked === true && choice.modelSelection !== undefined,
+      substitute: choice?.substitute,
+      duty: dutyOf(seat.stages),
       /** The seat the orchestrator itself holds. */
       orchestrator: seat.seat === ownSeat,
       extra: false,
       problem,
+      /** Set when the problem is the provider's own, so an agent can be asked to fix it. */
+      providerProblem,
     };
   };
   const teamRows = (input.team?.seats ?? []).map(teamRow);
@@ -148,6 +194,16 @@ export function resolveOrchestratorRoster(input: {
     ...teamRows,
     ...(input.extras ?? []).map((extra, index) => {
       const title = `Extra participant ${index + 1}`;
+      const { problem, providerProblem } =
+        input.team && !input.team.roles.some((role) => role.role === extra.role)
+          ? { problem: `Choose a role for ${title}.`, providerProblem: null }
+          : !extra.modelSelection
+            ? { problem: `Choose a provider and model for ${title}.`, providerProblem: null }
+            : selectionProblem(
+                title,
+                extra.modelSelection,
+                extra.access ?? input.access ?? "read-only",
+              );
       return {
         seat: extra.id,
         title,
@@ -156,18 +212,18 @@ export function resolveOrchestratorRoster(input: {
         modelSelection: extra.modelSelection ?? null,
         access: extra.access ?? input.access ?? ("read-only" as const),
         ownAccess: extra.access,
+        // An added participant's model is always a person's own choice.
+        picked: extra.modelSelection !== undefined,
+        substitute: extra.substitute,
+        duty: dutyOf(
+          (input.team?.seats ?? [])
+            .filter((seat) => seat.role === extra.role)
+            .flatMap((seat) => seat.stages),
+        ),
         orchestrator: false,
         extra: true,
-        problem:
-          input.team && !input.team.roles.some((role) => role.role === extra.role)
-            ? `Choose a role for ${title}.`
-            : !extra.modelSelection
-              ? `Choose a provider and model for ${title}.`
-              : selectionProblem(
-                  title,
-                  extra.modelSelection,
-                  extra.access ?? input.access ?? "read-only",
-                ),
+        problem,
+        providerProblem,
       };
     }),
   ];
@@ -183,10 +239,12 @@ export function resolveOrchestratorRoster(input: {
         : selected.length < 2 || selected.length > 12
           ? "Choose between 2 and 12 participants."
           : (selected.find((row) => row.problem)?.problem ?? null);
+  const limitedSeat = input.limitedSeat ?? input.team?.whenSeatLimited ?? "swap";
   const configuration: DeliveryOrchestrationConfig | null = problem
     ? null
     : {
         ...(input.critique && input.critique !== "first" ? { critique: input.critique } : {}),
+        ...(limitedSeat !== "swap" ? { limitedSeat } : {}),
         ...(input.access ? { access: input.access } : {}),
         ...(input.callsTeam ? { team: input.callsTeam } : {}),
         participants: selected.flatMap((row) =>
@@ -197,12 +255,15 @@ export function resolveOrchestratorRoster(input: {
                   role: row.role,
                   modelSelection: row.modelSelection,
                   ...(row.ownAccess ? { access: row.ownAccess } : {}),
+                  ...(row.picked ? { picked: true } : {}),
+                  ...(row.duty ? { duty: row.duty } : {}),
+                  ...(row.substitute ? { substitute: row.substitute } : {}),
                 },
               ]
             : [],
         ),
       };
-  return { rows, configuration, problem };
+  return { rows, configuration, problem, limitedSeat };
 }
 
 /**

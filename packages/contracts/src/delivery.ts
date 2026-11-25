@@ -1,8 +1,13 @@
 // Relay engine-owned payloads as JSON; type only the state T3 stores or acts on.
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { ModelSelection } from "./modelSelection.ts";
+
+/** What a conversation does when a seat's model has reached its usage limit. */
+export const DeliveryLimitedSeatPolicy = Schema.Literals(["swap", "ask", "skip"]);
+export type DeliveryLimitedSeatPolicy = typeof DeliveryLimitedSeatPolicy.Type;
 
 export const DeliveryOrchestrationConfig = Schema.Struct({
   participants: Schema.Array(
@@ -12,10 +17,18 @@ export const DeliveryOrchestrationConfig = Schema.Struct({
       modelSelection: ModelSelection,
       /** This participant's own access. Absent means the conversation's. */
       access: Schema.optional(Schema.Literals(["read-only", "approval-required", "full-access"])),
+      /** A person chose this seat's model by hand, so it is never swapped without asking. */
+      picked: Schema.optional(Schema.Boolean),
+      /** What the seat does in its team. A QA seat never stands in on a builder seat's model. */
+      duty: Schema.optional(Schema.Literals(["build", "qa"])),
+      /** What a person agreed the seat runs on while its own model is limited. */
+      substitute: Schema.optional(ModelSelection),
     }),
   ).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
   /** When participants critique each other. Absent means the conversation's first message only. */
   critique: Schema.optional(Schema.Literals(["first", "always", "never"])),
+  /** When a seat is limited. Absent means swap automatically. Read at the start of each turn. */
+  limitedSeat: Schema.optional(DeliveryLimitedSeatPolicy),
   /** The access participants run with. Absent means read-only: what would change something is declined. */
   access: Schema.optional(Schema.Literals(["approval-required", "full-access"])),
   /** The team participants take their roles from, when the conversation itself is bound to none. */
@@ -28,6 +41,10 @@ export const deliveryParticipantAccess = (
   lineup: Pick<DeliveryOrchestrationConfig, "access" | "participants">,
   seat: string,
 ) => lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "read-only";
+
+export const deliveryLimitedSeatPolicy = (
+  lineup: Pick<DeliveryOrchestrationConfig, "limitedSeat">,
+): DeliveryLimitedSeatPolicy => lineup.limitedSeat ?? "swap";
 
 /**
  * The team a conversation was switched away from, so one click brings it back.
@@ -139,6 +156,84 @@ export const DeliveryNativeBuildStepResult = Schema.Struct({
   next: Schema.optional(Schema.String),
 });
 
+const DeliverySeatThread = Schema.Struct({
+  environmentId: Schema.optional(Schema.NullOr(Schema.String)),
+  threadId: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const DeliveryQaVerdict = Schema.Literals(["pass", "fail", "blocked"]);
+const DeliveryAcceptanceIndex = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+export const DeliveryQaReceipt = Schema.Struct({
+  id: Schema.optional(Schema.NullOr(Schema.Number)),
+  task: Schema.optional(Schema.NullOr(Schema.String)),
+  run: Schema.optional(Schema.NullOr(Schema.String)),
+  seat: Schema.optional(Schema.NullOr(Schema.String)),
+  seatThread: Schema.optional(Schema.NullOr(DeliverySeatThread)),
+  acceptance: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        index: Schema.optional(Schema.NullOr(DeliveryAcceptanceIndex)),
+        hash: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
+  verdict: Schema.optional(Schema.NullOr(DeliveryQaVerdict)),
+  evidence: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+  model: Schema.optional(Schema.NullOr(Schema.String)),
+  modelSource: Schema.optional(Schema.NullOr(Schema.Literals(["attested", "picked", "requested"]))),
+  independenceChecked: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  filedBy: Schema.optional(Schema.NullOr(Schema.String)),
+  filedAt: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+export const DeliverySeatHandoff = Schema.Struct({
+  id: Schema.optional(Schema.NullOr(Schema.Number)),
+  filing: Schema.optional(Schema.NullOr(Schema.Number)),
+  run: Schema.optional(Schema.NullOr(Schema.String)),
+  stage: Schema.optional(Schema.NullOr(Schema.Literals(["build", "review", "qa"]))),
+  seat: Schema.optional(Schema.NullOr(Schema.String)),
+  seatThread: Schema.optional(Schema.NullOr(DeliverySeatThread)),
+  state: Schema.optional(Schema.NullOr(Schema.Literals(["handed", "delivered", "fallen-back"]))),
+  reason: Schema.optional(Schema.NullOr(Schema.String)),
+  setBy: Schema.optional(Schema.NullOr(Schema.String)),
+  setAt: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+export const DeliverySeatAttestation = Schema.Struct({
+  ...DeliverySeatThread.fields,
+  run: Schema.optional(Schema.NullOr(Schema.String)),
+  seat: Schema.optional(Schema.NullOr(Schema.String)),
+  model: Schema.optional(Schema.NullOr(Schema.String)),
+  harness: Schema.optional(Schema.NullOr(Schema.String)),
+  setBy: Schema.optional(Schema.NullOr(Schema.String)),
+  setAt: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+export const DeliverySeatHandoffInput = Schema.Struct({
+  stage: Schema.Literal("qa"),
+  seat: Schema.optional(Schema.String),
+  again: Schema.optional(Schema.Boolean).annotate({ description: "Hand off a settled QA again." }),
+});
+export const DeliverySeatHandoffResult = Schema.Struct({
+  handoff: DeliverySeatHandoff,
+  state: Schema.Literals(["working", "delivered", "fallen-back"]),
+  next: Schema.optional(Schema.String),
+});
+
+export const DeliveryQaReceiptInput = Schema.Struct({
+  acceptanceIndex: DeliveryAcceptanceIndex.annotate({ description: "Zero-based." }),
+  verdict: DeliveryQaVerdict,
+  // The engine validates each ref and refuses a bad one by field.
+  evidence: Schema.Array(Schema.String),
+});
+export const DeliveryQaReceiptResult = Schema.Struct({
+  qaReceipt: DeliveryQaReceipt,
+  unchanged: Schema.optional(Schema.NullOr(Schema.Boolean)),
+});
+
 /**
  * What a thread was started with. Pinned at bind time: a thread keeps its
  * team, role and configuration revision even when the team is edited later.
@@ -220,6 +315,47 @@ export const DeliveryThreadState = Schema.Struct({
 });
 export type DeliveryThreadState = typeof DeliveryThreadState.Type;
 
+/**
+ * The archived conversations of board tasks. A task that ended (deleted, its project removed, or
+ * held by another conversation) leaves its thread archived, and no thread list shows it: this is
+ * how the board reaches them.
+ */
+export const DeliveryArchivedBoardThreads = Schema.Struct({
+  threads: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      projectId: ProjectId,
+      title: Schema.String,
+      archivedAt: Schema.String,
+      /** The board and the task the thread was made for. */
+      board: Schema.String,
+      taskId: Schema.String,
+      /**
+       * How the task stands in the engine. Only an `open` task can take the thread back, so only
+       * its thread is offered a restore: a restored thread of any other is archived again.
+       * `held` is a task another conversation holds or that moved to another machine; `unknown`
+       * is an engine that did not answer.
+       */
+      task: Schema.Literals(["open", "held", "deleted", "unknown"]),
+    }),
+  ),
+});
+export type DeliveryArchivedBoardThreads = typeof DeliveryArchivedBoardThreads.Type;
+
+/**
+ * A board task whose conversation is linked to a pull request or an issue. Its thread is in no
+ * list, so it is shown as the task and opens the task view: the row carries no thread id.
+ */
+export const LinkedBoardTask = Schema.Struct({
+  board: Schema.String,
+  taskId: Schema.String,
+  /** The engine's title, or the one the thread was made with when the engine has no such task. */
+  title: Schema.String,
+  /** The task ended (deleted, moved for good, its project removed): its conversation is archived. */
+  ended: Schema.Boolean,
+});
+export type LinkedBoardTask = typeof LinkedBoardTask.Type;
+
 /** Replaces who joins a conversation from its next message on; null makes it an ordinary one. */
 export const DeliverySetThreadLineupInput = Schema.Struct({
   threadId: ThreadId,
@@ -233,6 +369,48 @@ export const DeliverySetThreadLineupInput = Schema.Struct({
 export type DeliverySetThreadLineupInput = typeof DeliverySetThreadLineupInput.Type;
 
 export const DeliveryThreadBindingInput = Schema.Struct({ threadId: ThreadId });
+
+/** A seat, or the lead, whose model has reached its usage limit, and what could stand in. */
+export const DeliveryLimitedSeatNotice = Schema.Struct({
+  /** The seat's name; null for the conversation's lead. */
+  seat: Schema.NullOr(TrimmedNonEmptyString),
+  limited: Schema.Struct({
+    instanceId: ProviderInstanceId,
+    model: TrimmedNonEmptyString,
+    resetAt: Schema.NullOr(IsoDateTime),
+  }),
+  /**
+   * `offered`: one click swaps to `substitute`. `none-free`: no favorite is free, so the seat
+   * waits. `swapped`: `substitute` stands in, for a lead in the thread `continuedIn`.
+   */
+  state: Schema.Literals(["offered", "none-free", "swapped"]),
+  /** The first free favorite, or the model that stands in. Null when none is free. */
+  substitute: Schema.NullOr(ModelSelection),
+  /** The thread a limited lead was handed on to. */
+  continuedIn: Schema.optional(ThreadId),
+});
+export type DeliveryLimitedSeatNotice = typeof DeliveryLimitedSeatNotice.Type;
+
+export const DeliveryLimitedSeatStatus = Schema.Struct({
+  /** Null where this setting does not govern: an ordinary chat, or a board task's conversation. */
+  policy: Schema.NullOr(DeliveryLimitedSeatPolicy),
+  notices: Schema.Array(DeliveryLimitedSeatNotice),
+});
+export type DeliveryLimitedSeatStatus = typeof DeliveryLimitedSeatStatus.Type;
+
+/** Swaps a limited seat, or the lead when `seat` is null, to a favorite the status offered. */
+export const DeliveryLimitedSeatSwapInput = Schema.Struct({
+  threadId: ThreadId,
+  seat: Schema.NullOr(TrimmedNonEmptyString),
+  modelSelection: ModelSelection,
+});
+export type DeliveryLimitedSeatSwapInput = typeof DeliveryLimitedSeatSwapInput.Type;
+
+export const DeliveryLimitedSeatSwapResult = Schema.Struct({
+  /** The thread the conversation continues in, when its lead was handed on. */
+  continuedIn: Schema.NullOr(ThreadId),
+});
+export type DeliveryLimitedSeatSwapResult = typeof DeliveryLimitedSeatSwapResult.Type;
 export type DeliveryThreadBindingInput = typeof DeliveryThreadBindingInput.Type;
 
 export class DeliveryError extends Schema.TaggedError<DeliveryError>()("DeliveryError", {
@@ -260,6 +438,22 @@ export class DeliveryError extends Schema.TaggedError<DeliveryError>()("Delivery
     return `Delivery engine (${this.reason}): ${this.detail}`;
   }
 }
+
+export const DeliverySeatModels = Schema.optional(
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      model: Schema.String,
+      harness: Schema.String,
+      source: Schema.Literals(["profile", "fallback", "picked", "attested"]),
+      waiting: Schema.optional(Schema.Boolean),
+    }),
+  ),
+);
+
+export const DeliveryLeadPickResult = Schema.Struct({
+  leadPick: Schema.optional(Schema.Struct({ model: Schema.String, harness: Schema.String })),
+});
 
 /** T3 Code driver kind to the engine's harness name. A driver not listed has no team support. */
 export const DELIVERY_HARNESS_BY_DRIVER: Readonly<Record<string, string>> = {

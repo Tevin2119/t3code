@@ -5,6 +5,7 @@ import { useDeliveryAct, useDeliveryRead } from "../../state/delivery";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { TaskDisclosure } from "./TaskDisclosure";
 
 type SharedBoardProps = {
   environmentId: EnvironmentId | null;
@@ -236,59 +237,65 @@ function SharedBoardContent(props: SharedBoardProps) {
         Connected through {view.machine}
       </p>
       {board ? (
-        <details
-          className="rounded border p-2 text-xs"
-          onToggle={(event) => {
-            if (!event.currentTarget.open) setPolicyKey("");
-          }}
-        >
-          <summary className="cursor-pointer">Allocation policy</summary>
-          <p className="py-2">
-            {board.policy.automatic ? "Automatic allocation" : "Manual allocation"}. Arriving tasks{" "}
-            {board.policy.startOnArrival ? "can resume ready work" : "stay paused"}.
-          </p>
-          <Input
-            aria-label="Approval passphrase or terminal key for board policy"
-            placeholder="Approval passphrase or terminal key"
-            name="delivery-policy-approval"
-            type="password"
-            value={policyKey}
-            onChange={(e) => setPolicyKey(e.target.value)}
-            autoComplete="current-password"
-          />
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={busy || !policyKey}
-              onClick={() => {
-                void run(
-                  "/api/shared/boards",
-                  { ...board, policy: { ...board.policy, automatic: !board.policy.automatic } },
-                  "policy",
-                );
-              }}
-            >
-              Use {board.policy.automatic ? "manual" : "automatic"} allocation
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || !policyKey}
-              onClick={() => {
-                void run(
-                  "/api/shared/boards",
-                  {
-                    ...board,
-                    policy: { ...board.policy, startOnArrival: !board.policy.startOnArrival },
-                  },
-                  "policy",
-                );
-              }}
-            >
-              {board.policy.startOnArrival ? "Pause arrivals" : "Allow ready arrivals to resume"}
-            </Button>
-          </div>
-        </details>
+        <div className="rounded border p-2 text-xs">
+          <TaskDisclosure
+            title="Allocation policy"
+            defaultOpen={false}
+            onOpenChange={(open) => {
+              if (!open) setPolicyKey("");
+            }}
+          >
+            <div>
+              <p className="py-2">
+                {board.policy.automatic ? "Automatic allocation" : "Manual allocation"}. Arriving
+                tasks {board.policy.startOnArrival ? "can resume ready work" : "stay paused"}.
+              </p>
+              <Input
+                aria-label="Approval passphrase or terminal key for board policy"
+                placeholder="Approval passphrase or terminal key"
+                name="delivery-policy-approval"
+                type="password"
+                value={policyKey}
+                onChange={(e) => setPolicyKey(e.target.value)}
+                autoComplete="current-password"
+              />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || !policyKey}
+                  onClick={() => {
+                    void run(
+                      "/api/shared/boards",
+                      { ...board, policy: { ...board.policy, automatic: !board.policy.automatic } },
+                      "policy",
+                    );
+                  }}
+                >
+                  Use {board.policy.automatic ? "manual" : "automatic"} allocation
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !policyKey}
+                  onClick={() => {
+                    void run(
+                      "/api/shared/boards",
+                      {
+                        ...board,
+                        policy: { ...board.policy, startOnArrival: !board.policy.startOnArrival },
+                      },
+                      "policy",
+                    );
+                  }}
+                >
+                  {board.policy.startOnArrival
+                    ? "Pause arrivals"
+                    : "Allow ready arrivals to resume"}
+                </Button>
+              </div>
+            </div>
+          </TaskDisclosure>
+        </div>
       ) : null}
       <div className="flex min-h-0 gap-3 overflow-x-auto pb-2">
         {sharedLanes(tasks).map((lane) => (
@@ -356,39 +363,30 @@ function SharedBoardContent(props: SharedBoardProps) {
     </section>
   );
 }
+/** The task allocation dialog. The task view's header menu opens it. */
 function SharedTaskAllocationContent(props: {
   environmentId: EnvironmentId | null;
   taskId: string;
-  readonly open?: boolean;
-  readonly onOpenChange?: (open: boolean) => void;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
 }) {
-  const [localOpen, setLocalOpen] = useState(false);
-  const open = props.open ?? localOpen;
-  const setOpen = props.onOpenChange ?? setLocalOpen;
   return (
-    <>
-      <span className="hidden [@media(min-width:640px)_and_(min-height:600px)]:inline-flex">
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-          Allocate
-        </Button>
-      </span>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogPopup>
-          <DialogHeader>
-            <DialogTitle>Task allocation</DialogTitle>
-          </DialogHeader>
-          <DialogPanel>{open ? <SharedBoard {...props} /> : null}</DialogPanel>
-        </DialogPopup>
-      </Dialog>
-    </>
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>Task allocation</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>{props.open ? <SharedBoard {...props} /> : null}</DialogPanel>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
 export function SharedTaskAllocation(props: {
   environmentId: EnvironmentId | null;
   taskId: string;
-  readonly open?: boolean;
-  readonly onOpenChange?: (open: boolean) => void;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
 }) {
   return <SharedTaskAllocationContent key={`${props.environmentId}:${props.taskId}`} {...props} />;
 }

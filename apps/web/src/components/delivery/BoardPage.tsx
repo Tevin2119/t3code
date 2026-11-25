@@ -13,9 +13,12 @@ import {
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { ChevronsLeftRightIcon, EllipsisIcon, XIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
 import { memo, useEffect, useMemo, useState } from "react";
 
 import { isElectron } from "../../env";
+import { laneWaitCounts, queuePlaces, reworkOf, waitKindsOf } from "../../lib/boardLaneCards";
+import { BOARD_LANE, boardLaneOf, boardLaneTitle, regroupLanes } from "../../lib/boardLanes";
 import {
   deliveryEnvironmentChoice,
   parseBoard,
@@ -23,12 +26,13 @@ import {
   type DeliveryLane,
 } from "../../lib/delivery";
 import {
+  boardMoveIntent,
   boardSetOf,
+  dropTargetLane,
   filterLanes,
   FLOW_LABEL,
   groupCards,
   hasFilters,
-  moveIntent,
   type BoardGrouping,
   type DeliveryBoardSearch,
 } from "../../lib/deliveryBoard";
@@ -48,18 +52,22 @@ import {
 } from "../../state/delivery";
 import { BoardEngineNotice, BoardNotice, CloseNoticeButton } from "./BoardEngineNotice";
 import { EngineAttentionBar } from "./EnginePanel";
+import { ArchivedBoardThreads } from "./ArchivedBoardThreads";
 import { BoardToolbar } from "./BoardToolbar";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { actionLabel, useTaskActions } from "./taskActions";
+import { InWorkSections, QueueLine, ReworkCount, WaitKinds } from "./BoardLaneCards";
 import { TaskEditor } from "./TaskEditor";
 import {
   Age,
+  CardActivity,
   CardPeople,
   CardSigns,
   laneTone,
   PriorityPill,
+  QaReceiptCounts,
   QaVotes,
   TagList,
   WaitingOn,
@@ -74,18 +82,51 @@ import { unifiedBoardChoices } from "../../lib/deliveryBoardSelection";
 import { HowItFits } from "./HowItFits";
 import { SharedBoard } from "./SharedBoard";
 
-import { BoardDeploymentControls } from "./BoardDeploymentControls";
+import { BoardDeploymentControls, BoardDeploymentSummary } from "./BoardDeploymentControls";
 import { MergePermissionControls, MergePermissionSummary } from "./MergePermissionControls";
-import { DeploymentSnapshotStale, TaskDeploymentBadge } from "./TaskDeploymentStatus";
+import { DeploymentSnapshotStale } from "./TaskDeploymentStatus";
+import { CardDeliveryStatus } from "./CardDeliveryStatus";
+import { DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
+import { deliveryReadDiagnostic } from "../../lib/deliveryStates";
+import { TaskDisclosure } from "./TaskDisclosure";
+
+/**
+ * What the Waiting on you lane owes in all: its open questions and its sign-offs. A board task's
+ * conversation raises nothing in the sidebar or as a notification, so this lane is where a
+ * person sees that they are asked.
+ */
+function LaneWaitCounts(props: { readonly cards: ReadonlyArray<DeliveryCard> }) {
+  const { questions, signOffs } = laneWaitCounts(props.cards);
+  if (questions === 0 && signOffs === 0) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-3xs font-normal text-warning-foreground">
+      {questions > 0 ? (
+        <span data-lane-questions={questions}>
+          {questions} {questions === 1 ? "question" : "questions"}
+        </span>
+      ) : null}
+      {signOffs > 0 ? (
+        <span data-lane-sign-offs={signOffs}>
+          {signOffs} {signOffs === 1 ? "sign-off" : "sign-offs"}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 const CardFace = memo(function CardFace(props: {
   readonly card: DeliveryCard;
   readonly now: number;
   readonly onPickTag?: ((tag: string) => void) | undefined;
   readonly menu?: React.ReactNode;
+  /** In the queue lane: its place in line, or null when it is not in line. Undefined elsewhere. */
+  readonly queuePlace?: number | null | undefined;
 }) {
   const { card } = props;
   const waitsOnPerson = card.waitingOn === "person" && card.lane !== "draft";
+  const rework = reworkOf(card);
+  // The kinds of wait say what is owed; the plain "Waiting on you" stands only when none apply.
+  const showsKinds = waitsOnPerson && waitKindsOf(card).length > 0;
   return (
     <div
       className={cn(
@@ -113,6 +154,9 @@ const CardFace = memo(function CardFace(props: {
       </div>
       <p className="text-sm leading-snug font-medium break-words">{card.title}</p>
       <TagList tags={card.tags} onPick={props.onPickTag} />
+      {props.queuePlace !== undefined ? <QueueLine card={card} place={props.queuePlace} /> : null}
+      {rework ? <ReworkCount rounds={rework.rounds} /> : null}
+      {showsKinds ? <WaitKinds card={card} /> : null}
       {card.blocker ? (
         <p
           className={cn(
@@ -124,15 +168,17 @@ const CardFace = memo(function CardFace(props: {
           {card.blocker}
         </p>
       ) : null}
+      <CardActivity card={card} />
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <WaitingOn card={card} />
+          {showsKinds ? null : <WaitingOn card={card} />}
           <QaVotes qa={card.qa} />
+          <QaReceiptCounts receipts={card.qaReceipts} />
           <CardSigns card={card} />
         </span>
         <CardPeople card={card} />
       </div>
-      <TaskDeploymentBadge card={card} />
+      <CardDeliveryStatus card={card} variant="card" />
     </div>
   );
 });
@@ -146,6 +192,7 @@ function DraggableCard(props: {
   readonly onOpen: (card: DeliveryCard) => void;
   readonly onAction: (card: DeliveryCard, action: string) => void;
   readonly onPickTag: (tag: string) => void;
+  readonly queuePlace?: number | null | undefined;
 }) {
   const { card } = props;
   const drag = useDraggable({ id: `card:${card.id}`, data: { card } });
@@ -177,6 +224,7 @@ function DraggableCard(props: {
         card={card}
         now={props.now}
         onPickTag={props.onPickTag}
+        queuePlace={props.queuePlace}
         menu={
           card.actions.length > 0 ? (
             <Menu>
@@ -215,8 +263,22 @@ function DraggableCard(props: {
   );
 }
 
-function Lane(props: {
+/** Said once at the head of the queue while the engine does not send the slots and who holds them. */
+function QueueSlotsNote() {
+  const gt = useGT();
+  return (
+    <p className="px-1 text-3xs text-muted-foreground" data-queue-slots-note>
+      {gt("This engine does not report the slots or who holds them yet. The order is its own.")}
+    </p>
+  );
+}
+
+/** Exported for the width test, which renders the real lane at each width. */
+export function Lane(props: {
+  readonly environmentId: EnvironmentId | null;
   readonly lane: DeliveryLane;
+  /** Where each card of the queue stands in line, read over every card the lane holds. */
+  readonly places: ReadonlyMap<string, number>;
   readonly total: number;
   readonly grouping: BoardGrouping;
   readonly collapsed: boolean;
@@ -229,13 +291,15 @@ function Lane(props: {
   readonly onPickTag: (tag: string) => void;
 }) {
   const { lane } = props;
+  const m = useMessages();
+  const title = boardLaneTitle(lane.lane, m, lane.title);
   const tone = laneTone(lane.lane);
   const { isOver, setNodeRef } = useDroppable({
     id: `lane:${lane.lane}`,
     data: { lane: lane.lane, before: null },
   });
   // The same table as the drop and the task view's column choice: what this lane would do.
-  const intent = props.dragged ? moveIntent(props.dragged, lane.lane) : null;
+  const intent = props.dragged ? boardMoveIntent(props.dragged, lane.lane).intent : null;
   const offer =
     intent && props.dragged && intent.kind !== "refused"
       ? intent.kind === "action"
@@ -244,6 +308,21 @@ function Lane(props: {
       : null;
   const refused = intent?.kind === "refused";
   const groups = groupCards(lane.cards, props.grouping);
+  const inQueue = lane.lane === BOARD_LANE.queue;
+  const inWork = lane.lane === BOARD_LANE.inWork;
+  const card = (item: DeliveryCard) => (
+    <DraggableCard
+      key={item.id}
+      card={item}
+      accepts={!props.dragged || offer !== null}
+      now={props.now}
+      busy={props.busy}
+      onOpen={props.onOpen}
+      onAction={props.onAction}
+      onPickTag={props.onPickTag}
+      queuePlace={inQueue ? (props.places.get(item.id) ?? null) : undefined}
+    />
+  );
 
   if (props.collapsed) {
     return (
@@ -262,13 +341,13 @@ function Lane(props: {
         <button
           type="button"
           onClick={props.onToggle}
-          aria-label={`Open ${lane.title}`}
+          aria-label={`Open ${title}`}
           className="flex flex-1 cursor-pointer flex-col items-center gap-2 py-2 text-xs text-muted-foreground"
         >
           <span className="font-mono" data-lane-count>
             {lane.cards.length}
           </span>
-          <span className="[writing-mode:vertical-rl]">{lane.title}</span>
+          <span className="[writing-mode:vertical-rl]">{title}</span>
           {props.dragged && offer ? (
             <span className="text-3xs [writing-mode:vertical-rl]">{offer}</span>
           ) : null}
@@ -290,7 +369,7 @@ function Lane(props: {
     >
       <span className={cn("h-1 w-full shrink-0", tone.bar)} />
       <h2 className="flex shrink-0 items-center gap-2 px-2.5 py-2 text-xs font-medium">
-        <span className="min-w-0 truncate">{lane.title}</span>
+        <span className="min-w-0 truncate">{title}</span>
         <span
           className="rounded-full bg-background px-1.5 font-mono text-3xs text-muted-foreground"
           data-lane-count
@@ -298,19 +377,21 @@ function Lane(props: {
           {lane.cards.length}
           {lane.cards.length !== props.total ? ` of ${props.total}` : ""}
         </span>
+        {lane.lane === BOARD_LANE.needsDecision ? <LaneWaitCounts cards={lane.cards} /> : null}
         {props.dragged && offer ? (
           <span className="text-3xs font-normal text-muted-foreground">{offer}</span>
         ) : null}
         <button
           type="button"
           onClick={props.onToggle}
-          aria-label={`Fold ${lane.title}`}
+          aria-label={`Fold ${title}`}
           className="ml-auto flex size-4 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
         >
           <ChevronsLeftRightIcon className="size-3" />
         </button>
       </h2>
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-2">
+        {inQueue && lane.cards.some((item) => !item.queue) ? <QueueSlotsNote /> : null}
         {groups.map((group) => (
           <div key={group.key} className="flex flex-col gap-1.5">
             {group.title ? (
@@ -318,18 +399,15 @@ function Lane(props: {
                 {group.title} <span className="font-mono">{group.cards.length}</span>
               </h3>
             ) : null}
-            {group.cards.map((card) => (
-              <DraggableCard
-                key={card.id}
-                card={card}
-                accepts={!props.dragged || offer !== null}
-                now={props.now}
-                busy={props.busy}
-                onOpen={props.onOpen}
-                onAction={props.onAction}
-                onPickTag={props.onPickTag}
+            {inWork ? (
+              <InWorkSections
+                environmentId={props.environmentId}
+                cards={group.cards}
+                renderCard={card}
               />
-            ))}
+            ) : (
+              group.cards.map(card)
+            )}
           </div>
         ))}
       </div>
@@ -350,6 +428,8 @@ function BoardColumns(props: {
   const { grouping, laneFolds: folds } = useBoardPreferences(props.environmentId);
   const { foldLane, setFilters } = useBoardControls(props.environmentId);
   const [dragged, setDragged] = useState<DeliveryCard | null>(null);
+  const queued = props.all.find((lane) => lane.lane === BOARD_LANE.queue)?.cards;
+  const places = useMemo(() => queuePlaces(queued ?? []), [queued]);
   // A press that does not move is a click, which opens the card.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -368,8 +448,11 @@ function BoardColumns(props: {
     if (!card || !target?.lane) return;
     if (target.before === card.id) return;
     // Dropped on its own lane and not on a card, it stays where it is.
-    if (target.lane === card.lane && !target.before) return;
-    props.onMove(card, target.lane, target.before ?? null);
+    if (target.lane === boardLaneOf(card.lane) && !target.before) return;
+    // The engine lane the drop is asked of: on a lane, its move; on a card, a reorder when the
+    // card stands in the same board lane, and the board lane's move otherwise.
+    const to = dropTargetLane(card, target.lane, target.before ?? null);
+    props.onMove(card, to, target.before ?? null);
   };
 
   return (
@@ -384,7 +467,9 @@ function BoardColumns(props: {
         {props.lanes.map((lane) => (
           <Lane
             key={lane.lane}
+            environmentId={props.environmentId}
             lane={lane}
+            places={places}
             total={props.all.find((item) => item.lane === lane.lane)?.cards.length ?? 0}
             grouping={grouping}
             collapsed={isFolded(lane)}
@@ -486,18 +571,22 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
     setReadSets(parsed.sets);
     setKnownBoards(parsed.sets);
   }
-  const lanes = useMemo(() => filterLanes(parsed?.lanes ?? [], filters), [filters, parsed]);
-  // The columns as the engine names them, with what each holds before any filter.
+  const m = useMessages();
+  // The engine's lanes as the board's 11 (see lib/boardLanes.ts).
+  const boardLanes = useMemo(() => regroupLanes(parsed?.lanes ?? []), [parsed]);
+  const lanes = useMemo(() => filterLanes(boardLanes, filters), [filters, boardLanes]);
+  // The board's lanes, with what each holds before any filter.
   const laneChoices = useMemo(
     () =>
-      (parsed?.lanes ?? []).map((lane) => ({
+      boardLanes.map((lane) => ({
         lane: lane.lane,
-        title: lane.title,
+        title: boardLaneTitle(lane.lane, m, lane.title),
         count: lane.cards.length,
       })),
-    [parsed],
+    [boardLanes, m],
   );
-  const laneTitle = (lane: string) => laneChoices.find((item) => item.lane === lane)?.title ?? lane;
+  const laneTitle = (lane: string) =>
+    laneChoices.find((item) => item.lane === boardLaneOf(lane))?.title ?? lane;
   const stale = useStaleReading(board.readAt);
   const open = (task: string | null) =>
     void navigate({
@@ -673,7 +762,14 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 onEdit={(item) => setDialog({ kind: "view", editing: item })}
               />
             }
-            help={<HowItFits />}
+            help={
+              <>
+                {active && !shared ? (
+                  <ArchivedBoardThreads environmentId={active} board={boardSet} />
+                ) : null}
+                <HowItFits />
+              </>
+            }
             filters={filters}
             grouping={grouping}
             view={view}
@@ -733,11 +829,19 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
             onOpen={open}
           />
         ) : board.error ? (
-          <BoardEngineNotice
-            className="p-6 text-sm"
-            environmentId={environmentId}
-            message={`Delivery engine not reachable. ${board.error} Nothing shown here is current.`}
-          />
+          deliveryReadDiagnostic(board.failure) === "unreachable" ? (
+            <BoardEngineNotice
+              className="p-6 text-sm"
+              environmentId={environmentId}
+              message={`Delivery engine not reachable. ${board.error} Nothing shown here is current.`}
+            />
+          ) : (
+            <DeliveryDiagnosticNotice
+              className="min-w-0 space-y-1 p-6 text-sm"
+              code={deliveryReadDiagnostic(board.failure)}
+              problem={board.error}
+            />
+          )
         ) : (
           <>
             {actions.problem ? (
@@ -814,39 +918,47 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
               />
             ) : null}
             {chosenBoard?.kind === "own" ? (
-              <details
+              <div
                 key={chosenBoard.id}
                 className="mx-4 mt-2 shrink-0 rounded-lg border border-border p-3"
               >
-                <summary className="cursor-pointer text-xs">
-                  Board delivery settings · {chosenBoard.deployment?.state ?? "link unknown"}
-                  {chosenBoard.deployment?.problem ? `: ${chosenBoard.deployment.problem}` : ""}
-                </summary>
-                <div className="mt-3 grid max-h-80 min-w-0 gap-4 overflow-y-auto md:grid-cols-2">
-                  <BoardDeploymentControls
-                    environmentId={environmentId}
-                    board={chosenBoard.id}
-                    target={chosenBoard.target}
-                    link={chosenBoard.deployment}
-                    stale={stale}
-                    onDone={board.refresh}
-                  />
-                  <MergePermissionControls
-                    environmentId={environmentId}
-                    path={`/api/boards/${chosenBoard.id}/merge-permission`}
-                    policy={chosenBoard.mergePermission}
-                    stale={stale}
-                    onDone={board.refresh}
-                  />
-                </div>
-              </details>
+                <TaskDisclosure
+                  title={
+                    <>
+                      Board delivery settings ·{" "}
+                      <BoardDeploymentSummary link={chosenBoard.deployment} />
+                    </>
+                  }
+                  defaultOpen={false}
+                >
+                  <div className="mt-3 grid max-h-80 min-w-0 gap-4 overflow-y-auto md:grid-cols-2">
+                    <BoardDeploymentControls
+                      environmentId={environmentId}
+                      board={chosenBoard.id}
+                      target={chosenBoard.target}
+                      link={chosenBoard.deployment}
+                      stale={stale}
+                      onDone={board.refresh}
+                    />
+                    <MergePermissionControls
+                      environmentId={environmentId}
+                      path={`/api/boards/${chosenBoard.id}/merge-permission`}
+                      policy={chosenBoard.mergePermission}
+                      stale={stale}
+                      onDone={board.refresh}
+                    />
+                  </div>
+                </TaskDisclosure>
+              </div>
             ) : chosenBoard?.mergePermission ? (
-              <details className="mx-4 mt-2 shrink-0 text-xs">
-                <summary className="cursor-pointer">
-                  Automatic merge permission (read-only board)
-                </summary>
-                <MergePermissionSummary policy={chosenBoard.mergePermission} />
-              </details>
+              <div className="mx-4 mt-2 shrink-0 text-xs">
+                <TaskDisclosure
+                  title="Automatic merge permission (read-only board)"
+                  defaultOpen={false}
+                >
+                  <MergePermissionSummary policy={chosenBoard.mergePermission} />
+                </TaskDisclosure>
+              </div>
             ) : null}
             <EngineAttentionBar environmentId={environmentId} />
             {parsed?.note ? (
@@ -872,7 +984,7 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
               <BoardColumns
                 environmentId={environmentId}
                 lanes={lanes}
-                all={parsed?.lanes ?? []}
+                all={boardLanes}
                 busy={actions.busy}
                 onOpen={(card) => open(card.id)}
                 onAction={actions.run}

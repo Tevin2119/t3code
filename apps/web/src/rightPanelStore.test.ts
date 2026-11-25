@@ -1,18 +1,22 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { linkedThreadTitle } from "./linkedThreadSurface";
 import { reopenClosedView } from "./reopenClosedView";
 import {
   hostRightPanel,
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
+  savedMoveIndex,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadPanelVisibility,
   selectThreadRightPanelState,
+  shownRightPanelState,
+  taskPanelRef,
   useRightPanelStore,
 } from "./rightPanelStore";
 
@@ -515,6 +519,121 @@ describe("rightPanelStore", () => {
       },
     });
     expect(selectThreadRightPanelState(migrated.byThreadKey, refA).maximized).toBe(true);
+  });
+
+  it("opens a linked thread once per thread and environment it is read through", () => {
+    const store = useRightPanelStore.getState();
+    const target = {
+      viaEnvironmentId: EnvironmentId.make("env-1"),
+      environmentId: EnvironmentId.make("env:b"),
+      threadId: ThreadId.make("there"),
+      label: "fs-17",
+      title: null,
+    };
+    store.openLinkedThread(refA, target);
+    store.open(refA, "diff");
+    store.openLinkedThread(refA, { ...target, label: "renamed", title: "Fix the build" });
+    store.openLinkedThread(refA, { ...target, title: null });
+    store.openLinkedThread(refA, { ...target, viaEnvironmentId: EnvironmentId.make("env-2") });
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual([
+      "linked-thread:env-1:env%3Ab:there",
+      "diff",
+      "linked-thread:env-2:env%3Ab:there",
+    ]);
+    // A click that knows no title keeps the one an earlier click or read gave.
+    expect(panel.surfaces[0]).toMatchObject({ label: "fs-17", title: "Fix the build" });
+    store.setLinkedThreadTitle(refA, "linked-thread:env-1:env%3Ab:there", "Fix flaky test");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces[0],
+    ).toMatchObject({ title: "Fix flaky test" });
+    // The tab is named for the thread once its title is known, else for where it is.
+    expect(linkedThreadTitle({ title: "Fix flaky test" }, "Thread on fs-17")).toBe(
+      "Fix flaky test",
+    );
+    expect(linkedThreadTitle({ title: " " }, "Thread on fs-17")).toBe("Thread on fs-17");
+    expect(linkedThreadTitle({ title: null }, "Thread on fs-17")).toBe("Thread on fs-17");
+  });
+
+  it("keeps saved linked threads it can show and drops surfaces it cannot", () => {
+    const linked = {
+      id: "linked-thread:stale-id",
+      kind: "linked-thread",
+      viaEnvironmentId: "env-1",
+      environmentId: "env-b",
+      threadId: "there",
+      label: "fs-17",
+    };
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "linked-thread:stale-id",
+          surfaces: [
+            linked,
+            { ...linked, id: "linked-thread:no-thread", threadId: undefined },
+            { id: "hologram:1", kind: "hologram" },
+            null,
+            { id: "diff", kind: "diff" },
+          ],
+        },
+      },
+    });
+    expect(selectThreadRightPanelState(migrated.byThreadKey, refA)).toEqual({
+      isOpen: true,
+      // The saved id no longer names a surface, so the first one left is shown.
+      activeSurfaceId: "linked-thread:env-1:env-b:there",
+      surfaces: [
+        {
+          id: "linked-thread:env-1:env-b:there",
+          kind: "linked-thread",
+          viaEnvironmentId: "env-1",
+          environmentId: "env-b",
+          threadId: "there",
+          label: "fs-17",
+          title: null,
+        },
+        { id: "diff", kind: "diff" },
+      ],
+    });
+  });
+
+  it("opens a side chat or subagent once per thread, and never the panel's own thread", () => {
+    const store = useRightPanelStore.getState();
+    const child = ThreadId.make("child");
+    store.openThread(refA, child);
+    store.open(refA, "diff");
+    store.openThread(refA, child);
+    store.openThread(refA, refA.threadId);
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual(["thread:child", "diff"]);
+    expect(panel.activeSurfaceId).toBe("thread:child");
+  });
+
+  it("keeps side chat tabs saved before they became thread surfaces", () => {
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "side-chat:side",
+          surfaces: [
+            { id: "diff", kind: "diff" },
+            { id: "side-chat:side", kind: "side-chat", threadId: "side" },
+            { id: "side-chat:gone", kind: "side-chat" },
+            { id: "thread:stale", kind: "thread", threadId: "sub" },
+          ],
+        },
+      },
+    });
+    expect(selectThreadRightPanelState(migrated.byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "thread:side",
+      surfaces: [
+        { id: "diff", kind: "diff" },
+        { id: "thread:side", kind: "thread", threadId: "side" },
+        { id: "thread:sub", kind: "thread", threadId: "sub" },
+      ],
+    });
   });
 
   it("drops the legacy singleton terminal surface during migration", () => {
@@ -1276,5 +1395,77 @@ describe("rightPanelStore", () => {
     store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
     expect(surfaceIds()).toEqual(["browser:tab-a", "terminal:term-1", "diff", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+});
+
+describe("task panels", () => {
+  const owner = JSON.stringify(["board-env", "task-1"]);
+
+  it("owns a task's tabs under a ref no thread can have, one per task", () => {
+    const ref = taskPanelRef(owner);
+    expect(ref.environmentId).toBe("task-panel");
+    expect(taskPanelRef(JSON.stringify(["board-env", "task-2"]))).not.toEqual(ref);
+    const store = useRightPanelStore.getState();
+    store.open(ref, "task-evidence");
+    store.open(ref, "task-deployments");
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "task-deployments",
+      surfaces: [
+        { id: "task-evidence", kind: "task-evidence" },
+        { id: "task-deployments", kind: "task-deployments" },
+      ],
+    });
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+  });
+
+  it("keeps task panels out of storage and out of closed-view history", async () => {
+    const ref = taskPanelRef(owner);
+    const store = useRightPanelStore.getState();
+    store.open(refA, "diff");
+    store.open(ref, "task-evidence");
+    store.open(ref, "task-deployments");
+    store.closeSurface(ref, "task-deployments");
+    expect(useClosedViewStore.getState().entries).toEqual([]);
+    const { storage, name } = useRightPanelStore.persist.getOptions();
+    const persisted = (await storage!.getItem(name!)) as {
+      state: { byThreadKey: Record<string, unknown> };
+    } | null;
+    expect(Object.keys(persisted!.state.byThreadKey)).toEqual(["env-1:thread-A"]);
+    expect(
+      migratePersistedRightPanelState({
+        byThreadKey: {
+          [`task-panel:${ref.threadId}`]: {
+            isOpen: true,
+            activeSurfaceId: "task-evidence",
+            surfaces: [{ id: "task-evidence", kind: "task-evidence" }],
+          },
+        },
+      }).byThreadKey,
+    ).toEqual({});
+  });
+
+  it("leaves a task's tabs out of its thread's view away from the task, where moves keep their places", () => {
+    const store = useRightPanelStore.getState();
+    const kinds = ["diff", "task-evidence", "files", "task-deployments", "pull-requests"] as const;
+    for (const kind of kinds) store.open(refA, kind);
+    const saved = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    const ids = (surfaces: readonly { id: string }[]) => surfaces.map(({ id }) => id);
+    const shown = shownRightPanelState(saved(), false);
+    expect(ids(shown.surfaces)).toEqual(["diff", "files", "pull-requests"]);
+    expect(shownRightPanelState(saved(), false)).toBe(shown);
+    expect(shownRightPanelState(saved(), true)).toBe(saved());
+    // The diff tab dropped on the last shown place lands after it among the saved tabs.
+    store.moveSurface(refA, "diff", savedMoveIndex(saved().surfaces, shown.surfaces, 2));
+    expect(ids(saved().surfaces)).toEqual([
+      "task-evidence",
+      "files",
+      "task-deployments",
+      "pull-requests",
+      "diff",
+    ]);
+    store.activateSurface(refA, "task-evidence");
+    expect(shownRightPanelState(saved(), false).activeSurfaceId).toBe("diff");
   });
 });

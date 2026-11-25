@@ -19,6 +19,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { deliveryFailureDiagnostic } from "@t3tools/shared/deliveryDiagnostics";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
@@ -126,6 +127,28 @@ const decodeDeliveryRequest = Schema.decodeUnknownEffect(
   }),
 );
 
+/** The engine writes for a board task's conversation; only the server makes them. */
+const BOARD_THREAD_LINK = /^\/api\/tasks\/[\w-]+\/board-thread$/;
+/** The engine's approval key for server-owned board writes. */
+export const BOARD_THREAD_KEY_VARIABLE = "T3_DELIVERY_BOARD_THREAD_KEY";
+export const BoardThreadLink = Schema.Struct({
+  environmentId: Schema.String,
+  threadId: Schema.String,
+  setBy: Schema.String,
+  setAt: Schema.String,
+});
+const BOARD_THREAD_CLAIM = /^\/api\/orchestration\/tasks\/[\w-]+\/(claim|ack|release)$/;
+// The conversation's mirror and the steer handshake (spec 6a, slice 5).
+const BOARD_THREAD_CONVERSATION =
+  /^\/api\/tasks\/[\w-]+\/(activity|steers\/\d+\/(delivered|failed))$/;
+const BOARD_SEAT_POST =
+  /^\/api\/(?:tasks\/[\w-]+\/(?:qa-receipts|lead-pick)|runs\/[\w-]+\/(?:seat-attestations|handoffs(?:\/qa\/(?:delivered|fallback))?))$/;
+const BOARD_TASK_POST = /^\/api\/boards\/[^/]+\/tasks$/;
+const BOARD_THREAD_POST = new RegExp(
+  `${BOARD_THREAD_CLAIM.source}|${BOARD_THREAD_CONVERSATION.source}|${BOARD_SEAT_POST.source}|${BOARD_TASK_POST.source}`,
+);
+const BOARD_THREAD_WRITE = new RegExp(`${BOARD_THREAD_LINK.source}|${BOARD_THREAD_POST.source}`);
+
 /** Two spellings of one folder compare equal: slashes, case on Windows, a trailing slash. */
 const normalFolder = (value: string, platform: NodeJS.Platform) => {
   const slashed = value.replaceAll("\\", "/").replace(/\/+$/, "");
@@ -161,6 +184,16 @@ export class DeliveryService extends Context.Service<
     readonly nativeBuildAct: (
       input: DeliveryActInput,
     ) => Effect.Effect<DeliveryResponse, DeliveryError>;
+    readonly boardThreadConfiguration: Effect.Effect<string>;
+    /**
+     * Server-owned board writes. The generic `act` relay refuses them.
+     */
+    readonly boardThreadAct: (input: {
+      readonly method: "PUT" | "DELETE" | "POST";
+      readonly configuration?: string;
+      readonly path: string;
+      readonly body: unknown;
+    }) => Effect.Effect<DeliveryResponse, DeliveryError>;
     readonly nativeIntakeAct: (
       input: DeliveryActInput,
     ) => Effect.Effect<DeliveryResponse, DeliveryError>;
@@ -217,6 +250,8 @@ export const layerTest = Layer.succeed(
     act: disabled,
     nativeBuildAct: disabled,
     nativeIntakeAct: disabled,
+    boardThreadConfiguration: Effect.succeed("test"),
+    boardThreadAct: disabled,
     bindThread: disabled,
     refreshThread: disabled,
     threadState: Effect.fn("DeliveryService.threadState")(() =>
@@ -246,6 +281,8 @@ const make = Effect.fn("DeliveryService.make")(function* (
   const lineups = new Map<string, DeliveryOrchestrationConfig | null>();
   const rememberedLineups = new Map<string, DeliveryRememberedLineup>();
   const writeLock = yield* Semaphore.make(1);
+  const boardSeatWrites = yield* Semaphore.make(1);
+  const boardLinkWrites = yield* Semaphore.make(1);
 
   // Only a file that is not there means that no thread is bound. A file that
   // is there and cannot be read or understood holds bindings this service
@@ -436,7 +473,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
   });
   const request = Effect.fn("DeliveryService.request")(
     function* (
-      method: "GET" | "POST",
+      method: "GET" | "POST" | "PUT" | "DELETE",
       enginePath: string,
       body?: unknown,
       bounded = false,
@@ -446,7 +483,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
     ) {
       if (expectedConfiguration !== undefined) yield* assertConfiguration(expectedConfiguration);
       const settings = yield* delivery;
-      if (method === "POST") invalidateDiscovery();
+      if (method !== "GET") invalidateDiscovery();
       const hostEnvironment = yield* HostProcess.Environment;
       if (!settings.enabled) {
         return yield* new DeliveryError({
@@ -554,7 +591,14 @@ const make = Effect.fn("DeliveryService.make")(function* (
       if (bounded && method === "GET" && enginePath === "/api/health") {
         return yield* readHealth(settings.engineUrl, true);
       }
-      const base = method === "GET" ? HttpClientRequest.get(url) : HttpClientRequest.post(url);
+      const base =
+        method === "GET"
+          ? HttpClientRequest.get(url)
+          : method === "PUT"
+            ? HttpClientRequest.put(url)
+            : method === "DELETE"
+              ? HttpClientRequest.delete(url)
+              : HttpClientRequest.post(url);
       const prepared =
         method === "GET" ? base : base.pipe(HttpClientRequest.bodyJsonUnsafe(body ?? {}));
       if (expectedConfiguration !== undefined) yield* assertConfiguration(expectedConfiguration);
@@ -582,6 +626,13 @@ const make = Effect.fn("DeliveryService.make")(function* (
           status: 413,
           detail: "Discovery response exceeds its size limit.",
         });
+      }
+      // The engine answers a clear with 204 and no body.
+      if (response.status === 204) {
+        return {
+          readAt: DateTime.formatIso(yield* DateTime.now),
+          body: null,
+        } satisfies DeliveryResponse;
       }
       const parsed = yield* (
         bounded
@@ -617,7 +668,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
       return { readAt, body: parsed } satisfies DeliveryResponse;
     },
     (effect, method) =>
-      method === "POST" ? effect.pipe(Effect.ensuring(Effect.sync(invalidateDiscovery))) : effect,
+      method === "GET" ? effect : effect.pipe(Effect.ensuring(Effect.sync(invalidateDiscovery))),
   );
 
   /** The root of the repository a folder is in, or the folder itself when it is in none. */
@@ -1056,18 +1107,26 @@ const make = Effect.fn("DeliveryService.make")(function* (
         ),
         diagnostics: ["unauthorized"],
       };
-    if (valid._tag === "Failure") return { ...snapshot, diagnostics: ["invalid-request"] };
+    if (valid._tag === "Failure" || Discovery.invalidDiscoveryCards(input))
+      return { ...snapshot, diagnostics: ["invalid-request"] };
     if (!settings.enabled) return { ...snapshot, diagnostics: ["disabled"] };
     if (input.fresh || input.preflight) discoveryCache.clear();
     const readTimes: string[] = [];
+    const endpointFailure = (path: string) => (error: DeliveryError) => ({
+      _tag: "DiscoveryEndpointError" as const,
+      path,
+      error,
+    });
     let observedHealth: { engineUrl: string; response: DeliveryResponse } | undefined;
     const read = Effect.fn("DeliveryService.discoveryEndpoint")(function* <A>(
       enginePath: string,
       schema: Schema.Decoder<A>,
     ) {
-      const response = yield* input.preflight && enginePath === "/api/repositories?discovery=1"
-        ? request("GET", enginePath, undefined, true, observedHealth)
-        : discoveryRead(configuration, enginePath, observedHealth);
+      const operation =
+        input.preflight && enginePath === "/api/repositories?discovery=1"
+          ? request("GET", enginePath, undefined, true, observedHealth)
+          : discoveryRead(configuration, enginePath, observedHealth);
+      const response = yield* operation.pipe(Effect.mapError(endpointFailure(enginePath)));
       if (enginePath === "/api/health")
         observedHealth = { engineUrl: settings.engineUrl, response };
       readTimes.push(response.readAt);
@@ -1084,7 +1143,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
     const result = yield* Effect.gen(function* () {
       const health = yield* read("/api/health", Discovery.DiscoveryHealth);
       if (!health.ok) return { ...snapshot, diagnostics: ["unreachable" as const] };
-      const [[repository, repositories, data, link], teams] = yield* Effect.all(
+      const [[repository, repositories, data], teams, lanes] = yield* Effect.all(
         [
           Effect.gen(function* () {
             const [repository, registrations, delivery] = yield* Effect.all(
@@ -1103,106 +1162,97 @@ const make = Effect.fn("DeliveryService.make")(function* (
               ],
               { concurrency: 3 },
             );
-            const candidates = input.preflight
-              ? registrations.filter(
-                  (row) =>
-                    row.kind === "own" &&
-                    repository.readable &&
-                    repository.root !== undefined &&
-                    sameFolder(row.path, repository.root, hostPlatform),
-                )
-              : registrations;
-            const registered =
-              input.preflight && candidates.length === 1 ? candidates[0]! : undefined;
-            // The targeted check runs beside the board link read so preflight keeps three rounds.
+            const target = Discovery.discoveryTarget(
+              registrations,
+              delivery,
+              repository.readable && repository.identityProblem === null
+                ? (repository.canonicalPath ?? null)
+                : null,
+              input.board,
+            );
+            const registered = input.preflight ? target.repository : undefined;
+            // Target validation and the scoped snapshot share the final observation round.
             const [checked, link] = yield* Effect.all(
               [
                 registered === undefined
                   ? Effect.succeed(false)
-                  : checkRepository(registered, observedHealth),
-                Effect.gen(function* () {
-                  const matching = delivery.boards.filter((board) =>
-                    candidates.some(
-                      (repo) =>
-                        repo.id === board.repository &&
-                        repository.root !== undefined &&
-                        sameFolder(repo.path, repository.root, hostPlatform),
+                  : checkRepository(registered, observedHealth).pipe(
+                      Effect.mapError(
+                        endpointFailure(
+                          `/api/repositories/${encodeURIComponent(registered.id)}/discovery-check`,
+                        ),
+                      ),
                     ),
+                Effect.gen(function* () {
+                  const selected = target.selected;
+                  if (!selected) return { selected, data: delivery };
+                  const query = new URLSearchParams({ board: selected.id });
+                  if (input.route) query.set("route", input.route);
+                  const taskRequests = delivery.tracking.filter(
+                    (row) =>
+                      input.task !== undefined &&
+                      row.task !== null &&
+                      row.request !== null &&
+                      row.task.id === input.task &&
+                      row.request?.task === input.task &&
+                      row.task.repository === selected.repository &&
+                      row.task.base === selected.base &&
+                      delivery.routes.some(
+                        (route) => route.id === row.request?.route && route.board === selected.id,
+                      ),
                   );
-                  const selected = input.board
-                    ? matching.find((board) => board.id === input.board)
-                    : matching.length === 1
-                      ? matching[0]
-                      : undefined;
-                  let boardDeployment = snapshot.boardDeployment;
-                  const linkDiagnostics: DeliveryDiscoveryDiagnostic[] = [];
-                  if (selected && /^[A-Za-z0-9_-]{1,100}$/.test(selected.id)) {
-                    const deployment = yield* read(
-                      `/api/boards/${selected.id}/deployment`,
-                      Discovery.DiscoveryBoardDeployment,
-                    ).pipe(Effect.result);
-                    if (
-                      deployment._tag === "Failure" &&
-                      (deployment.failure.status === 401 || deployment.failure.status === 403)
-                    )
-                      linkDiagnostics.push("unauthorized");
-                    boardDeployment =
-                      deployment._tag === "Success"
-                        ? {
-                            capability: "available",
-                            board: Discovery.observationText(selected.id),
-                            projectId:
-                              deployment.success.deploymentProjectId === null
-                                ? null
-                                : Discovery.observationText(deployment.success.deploymentProjectId),
-                            state: deployment.success.state,
-                          }
+                  const scopedTask = input.task !== undefined && taskRequests.length === 1;
+                  if (scopedTask) query.set("task", input.task!);
+                  const data = yield* read(`/api/delivery?${query}`, Discovery.DiscoveryDelivery);
+                  return {
+                    selected,
+                    data:
+                      scopedTask || !input.task
+                        ? data
                         : {
-                            capability:
-                              deployment.failure.reason === "invalid" ||
-                              deployment.failure.status === 404
-                                ? "unsupported"
-                                : "unavailable",
-                            board: Discovery.observationText(selected.id),
-                            projectId: null,
-                            state: null,
-                          };
-                  }
-                  return { selected, boardDeployment, linkDiagnostics };
+                            ...data,
+                            tracking: [
+                              ...data.tracking.filter((row) => row.task?.id !== input.task),
+                              ...delivery.tracking.filter((row) => row.task?.id === input.task),
+                            ],
+                          },
+                  };
                 }),
               ],
               { concurrency: 2 },
             );
             return [
               repository,
-              input.preflight
-                ? registered !== undefined && checked
-                  ? [registered]
-                  : []
-                : registrations,
-              delivery,
-              link,
+              input.preflight && registered !== undefined && !checked ? [] : registrations,
+              link.data,
             ] as const;
           }),
           read("/api/teams", Discovery.DiscoveryTeams),
+          input.cards && input.board !== undefined
+            ? read(
+                `/api/lanes?${new URLSearchParams({ set: input.board })}`,
+                Discovery.DiscoveryLanes,
+              )
+            : Effect.undefined,
         ],
-        { concurrency: 2 },
+        { concurrency: 3 },
       );
-      const selected = repositories.length > 0 ? link.selected : undefined;
+
       const current = yield* delivery;
       if (
         generation !== discoveryGeneration ||
         key !== configurationKey(current.enabled, current.engineUrl, environment)
       )
         return { ...snapshot, diagnostics: ["configuration-changed" as const] };
+      if (lanes !== undefined && lanes.set !== input.board)
+        return { ...snapshot, diagnostics: ["invalid-request" as const] };
       const readAt = readTimes.toSorted()[0]!;
       return Discovery.projectDiscovery(
         input,
         caller,
         {
           ...snapshot,
-          diagnostics: selected === undefined ? [] : link.linkDiagnostics,
-          boardDeployment: selected === undefined ? snapshot.boardDeployment : link.boardDeployment,
+          diagnostics: [],
           profile:
             snapshot.profile ??
             (health.profile === null ? null : Discovery.observationText(health.profile)),
@@ -1210,32 +1260,35 @@ const make = Effect.fn("DeliveryService.make")(function* (
           expiresAt: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(readAt), { seconds: 10 })),
         },
         {
-          root: repository.readable ? (repository.root ?? null) : null,
+          root:
+            repository.readable && repository.identityProblem === null
+              ? (repository.canonicalPath ?? null)
+              : null,
           repositories,
           teams,
           delivery: data,
-          sameFolder: (a, b) => sameFolder(a, b, hostPlatform),
+          lanes,
         },
       );
     }).pipe(Effect.timeout("10 seconds"), Effect.result);
     if (result._tag === "Success") return result.success;
-    const error = result.failure;
-    const code: DeliveryDiscoveryDiagnostic =
-      error._tag === "DeliveryError"
-        ? error.status === 401 || error.status === 403
-          ? "unauthorized"
-          : error.status === 413
-            ? "response-too-large"
-            : error.reason === "disabled"
-              ? "disabled"
-              : error.reason === "mismatch"
-                ? "profile-mismatch"
-                : error.reason === "unreachable"
-                  ? "unreachable"
-                  : "unsupported-server"
-        : error._tag === "TimeoutError"
-          ? "unreachable"
-          : "unsupported-server";
+    // A read that fails because the settings changed under it is a discarded observation.
+    const latest = yield* delivery;
+    if (
+      generation !== discoveryGeneration ||
+      key !== configurationKey(latest.enabled, latest.engineUrl, environment)
+    )
+      return { ...snapshot, diagnostics: ["configuration-changed" as const] };
+    const failure = result.failure;
+    const error = failure._tag === "DiscoveryEndpointError" ? failure.error : failure;
+    const failedEndpoint =
+      failure._tag === "DiscoveryEndpointError"
+        ? new URL(failure.path, "http://discovery.invalid")
+        : undefined;
+    const code = deliveryFailureDiagnostic(error, {
+      endpoint: failedEndpoint,
+      task: input.task,
+    });
     return { ...snapshot, diagnostics: [code] };
   });
 
@@ -1278,30 +1331,48 @@ const make = Effect.fn("DeliveryService.make")(function* (
           Effect.gen(function* () {
             const [data, registrations] = yield* Effect.all(
               [
-                read("/api/delivery", Discovery.DiscoveryDelivery),
+                read(
+                  `/api/delivery?route=${encodeURIComponent(input.route)}`,
+                  Discovery.DiscoveryDelivery,
+                ),
                 read("/api/repositories?discovery=1", Discovery.DiscoveryRegistrations),
               ],
               { concurrency: 2 },
             );
-            const route = data.routes.find((item) => item.id === input.route);
+            const routes = data.routes.filter((item) => item.id === input.route);
+            const route = routes.length === 1 ? routes[0] : undefined;
             if (!route) return yield* refuse("missing-target");
-            const board = data.boards.find((item) => item.id === route.board);
+            if (data.version !== 1 || !data.scope || !data.selection)
+              return yield* refuse("unsupported-server");
+            if (
+              data.scope.route !== input.route ||
+              data.scope.board !== route.board ||
+              data.selection.state !== "selected" ||
+              data.selection.problem !== null ||
+              data.selection.routeId !== route.id ||
+              data.selection.projectId !== route.project ||
+              route.identityProblem !== null
+            )
+              return yield* refuse("missing-target");
+            const boards = data.boards.filter((item) => item.id === route.board);
+            const board = boards.length === 1 ? boards[0] : undefined;
             if (!board?.base || board.repository !== route.repository || board.base !== route.base)
               return yield* refuse("missing-target");
-            const project = data.projects.find((item) => item.id === route.project);
+            const projects = data.projects.filter((item) => item.id === route.project);
+            const project = projects.length === 1 ? projects[0] : undefined;
+            const registered = Discovery.registeredRepository(registrations, route.repository);
+            if (!registered) return yield* refuse("unregistered-repository");
             if (
               !project ||
-              project.repository !== route.repository ||
-              project.branch !== route.base
+              project.branch !== route.base ||
+              !Discovery.verifiedProjectRepository(
+                registrations,
+                project,
+                registered.canonicalPath!,
+              )
             )
               return yield* refuse("missing-deployment");
-            const matches = registrations.filter(
-              (item) => item.id === route.repository && item.kind === "own",
-            );
-            if (
-              matches.length !== 1 ||
-              !(yield* checkRepository(matches[0]!, observedHealth, configuration))
-            )
+            if (!(yield* checkRepository(registered, observedHealth, configuration)))
               return yield* refuse("unregistered-repository");
             return route;
           }),
@@ -1524,21 +1595,29 @@ const make = Effect.fn("DeliveryService.make")(function* (
                 "Native build receipts can only be written by the server's native coordinator.",
             }),
           )
-        : new URL(input.path, "http://delivery.invalid").pathname === "/api/delivery/requests"
-          ? preflightDeliveryRequest(input.body).pipe(
-              Effect.flatMap(({ configuration, observedHealth, dispatchDeadline }) =>
-                request(
-                  "POST",
-                  input.path,
-                  input.body,
-                  false,
-                  observedHealth,
-                  configuration,
-                  dispatchDeadline,
-                ),
-              ),
+        : BOARD_THREAD_WRITE.test(new URL(input.path, "http://delivery.invalid").pathname)
+          ? Effect.fail(
+              new DeliveryError({
+                reason: "refused",
+                detail:
+                  "Board filings, conversation and seat records can only be written by the server.",
+              }),
             )
-          : request("POST", input.path, input.body),
+          : new URL(input.path, "http://delivery.invalid").pathname === "/api/delivery/requests"
+            ? preflightDeliveryRequest(input.body).pipe(
+                Effect.flatMap(({ configuration, observedHealth, dispatchDeadline }) =>
+                  request(
+                    "POST",
+                    input.path,
+                    input.body,
+                    false,
+                    observedHealth,
+                    configuration,
+                    dispatchDeadline,
+                  ),
+                ),
+              )
+            : request("POST", input.path, input.body),
     ),
     nativeBuildAct: Effect.fn("DeliveryService.nativeBuildAct")((input) =>
       /^\/api\/native-builds\/att-[A-Za-z0-9-]+\/(claim|attach|complete)$/.test(input.path)
@@ -1550,6 +1629,27 @@ const make = Effect.fn("DeliveryService.make")(function* (
             }),
           ),
     ),
+    boardThreadConfiguration: readConfiguration(),
+    boardThreadAct: Effect.fn("DeliveryService.boardThreadAct")(function* (input) {
+      if (!(input.method === "POST" ? BOARD_THREAD_POST : BOARD_THREAD_LINK).test(input.path))
+        return yield* new DeliveryError({
+          reason: "invalid",
+          detail: "Invalid board thread mutation path.",
+        });
+      const write = request(
+        input.method,
+        input.path,
+        input.body,
+        false,
+        undefined,
+        input.configuration,
+      );
+      if (input.method !== "POST") return yield* boardLinkWrites.withPermit(write);
+      // Serialize keyed seat writes and filings so they share the engine’s approval throttle.
+      return yield* BOARD_SEAT_POST.test(input.path) || BOARD_TASK_POST.test(input.path)
+        ? boardSeatWrites.withPermit(write)
+        : write;
+    }),
     nativeIntakeAct: Effect.fn("DeliveryService.nativeIntakeAct")((input) =>
       /^\/api\/native-intakes\/intake-[a-f0-9]{64}\/(claim|attach|complete|abandon|cancel)$/.test(
         input.path,

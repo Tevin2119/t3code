@@ -1,18 +1,31 @@
 import {
+  CircleAlertIcon,
   CircleHelpIcon,
   ClockIcon,
   GitBranchIcon,
   HourglassIcon,
+  InfoIcon,
   MessageSquareIcon,
   PaperclipIcon,
+  SendIcon,
   UserIcon,
 } from "lucide-react";
+import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { nowLine, waitingWords, type DeliveryCard, type TaskPriority } from "../../lib/delivery";
+import {
+  nowLine,
+  waitingWords,
+  type DeliveryCard,
+  type TaskPriority,
+  type TaskView,
+} from "../../lib/delivery";
+import { cardActivityOf } from "../../lib/boardLaneCards";
 import { ageLabel, initialsOf, PRIORITY_LABEL } from "../../lib/deliveryBoard";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { relatedTaskGroups } from "./relatedTaskGroups";
 
@@ -39,21 +52,25 @@ export function PriorityPill(props: { readonly priority: TaskPriority; readonly 
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex" />}>{pill}</TooltipTrigger>
-      <TooltipPopup side="top">
-        {props.by === "person"
-          ? "Set by a person"
-          : props.by === "triage"
-            ? "Set by triage. A person may change it."
-            : "The default. Triage or a person may change it."}
-      </TooltipPopup>
+      <TooltipPopup side="top">{priorityByWords(props.by)}</TooltipPopup>
     </Tooltip>
   );
 }
+
+/** Who set a task's priority, as the engine reports it. */
+export const priorityByWords = (by: string) =>
+  by === "person"
+    ? "Set by a person"
+    : by === "triage"
+      ? "Set by triage. A person may change it."
+      : "The default. Triage or a person may change it.";
 
 /** Lanes are told apart by colour, as the columns of a board are. */
 const LANE_TONE: Record<string, { readonly bar: string; readonly tint: string }> = {
   draft: { bar: "bg-zinc-400", tint: "bg-zinc-500/5" },
   chat: { bar: "bg-lime-500", tint: "bg-lime-500/5" },
+  queue: { bar: "bg-sky-500", tint: "bg-sky-500/5" },
+  "in-work": { bar: "bg-blue-500", tint: "bg-blue-500/5" },
   intake: { bar: "bg-sky-500", tint: "bg-sky-500/5" },
   triage: { bar: "bg-violet-500", tint: "bg-violet-500/5" },
   "needs-decision": { bar: "bg-amber-500", tint: "bg-amber-500/8" },
@@ -231,6 +248,18 @@ export function CardSigns(props: { readonly card: DeliveryCard }) {
         label={`${plural(card.unanswered, "message", "messages")} of yours not yet taken up by the team`}
       />
       <Count
+        icon={<SendIcon />}
+        count={card.steers?.pending ?? 0}
+        label={`${plural(card.steers?.pending ?? 0, "steer waits", "steers wait")} for the conversation's next turn`}
+      />
+      {/* A steer that did not arrive marks the card, and raises no Waiting on you: nothing blocks. */}
+      <Count
+        icon={<CircleAlertIcon />}
+        count={card.steers?.failed ?? 0}
+        label={`${plural(card.steers?.failed ?? 0, "steer", "steers")} did not reach the conversation. Open the task to see why.`}
+        tone="text-warning"
+      />
+      <Count
         icon={<PaperclipIcon />}
         count={card.files}
         label={plural(card.files, "file", "files")}
@@ -273,6 +302,41 @@ export function QaVotes(props: { readonly qa: DeliveryCard["qa"] }) {
   );
 }
 
+export function QaReceiptCounts({ receipts }: { readonly receipts: DeliveryCard["qaReceipts"] }) {
+  const gt = useGT();
+  if (!receipts || receipts.count === 0) return null;
+  const { count, pass, fail, blocked } = receipts;
+  const summary = gt("QA receipts: {pass} pass, {fail} fail, {blocked} blocked", {
+    pass,
+    fail,
+    blocked,
+  });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            className="inline-flex items-center gap-1 text-3xs text-muted-foreground"
+            aria-label={summary}
+          />
+        }
+      >
+        <span>{gt("QA receipts ({count})", { count })}</span>
+        <span className="inline-flex items-center gap-0.5" aria-hidden>
+          <span className="size-2 rounded-full bg-success" />
+          {pass}
+          <span className="size-2 rounded-full bg-destructive" />
+          {fail}
+          <span className="size-2 rounded-full bg-warning" />
+          {blocked}
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup side="top">{summary}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 /** Who holds the task now: the seats working on it, or who it waits for. */
 export function CardPeople(props: { readonly card: DeliveryCard }) {
   const { card } = props;
@@ -293,6 +357,36 @@ export function CardPeople(props: { readonly card: DeliveryCard }) {
       ))}
       {card.owner ? <Avatar name={card.owner} detail={`Owner: ${card.owner}`} /> : null}
     </span>
+  );
+}
+
+/**
+ * What was said on a task, for its card: how much, how much of it is new, and the last line. The
+ * full text stays in the conversation. Every part is the engine's own count.
+ */
+export function CardActivity(props: { readonly card: DeliveryCard }) {
+  const activity = cardActivityOf(props.card);
+  if (activity === null) return null;
+  return (
+    <p
+      className="flex min-w-0 items-baseline gap-1.5 text-2xs text-muted-foreground"
+      data-card-activity
+    >
+      <span className="shrink-0 font-mono text-3xs" data-card-messages={activity.messages}>
+        {plural(activity.messages, "message", "messages")}
+      </span>
+      {activity.unread > 0 ? (
+        <span className="shrink-0 font-medium text-foreground" data-card-unread={activity.unread}>
+          {activity.unread} new
+        </span>
+      ) : null}
+      {activity.text ? (
+        <span className="min-w-0 truncate" data-card-last>
+          {activity.by ? `${activity.by}: ` : ""}
+          {activity.text}
+        </span>
+      ) : null}
+    </p>
   );
 }
 
@@ -336,5 +430,124 @@ export function Age(props: {
         {props.label} {props.at}
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+export function Row(props: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 text-xs">
+      <span className="shrink-0 text-muted-foreground">{props.label}</span>
+      <span className="min-w-0 text-right break-words">{props.children}</span>
+    </div>
+  );
+}
+
+/**
+ * What became of the approved change, told apart: awaiting your decision, approved and not
+ * published, a pull request open, merged, or a failed attempt with its reason. Approval is never
+ * shown as publication, nor publication as a merge.
+ */
+export function PublicationRows(props: { readonly task: TaskView }) {
+  const { task } = props;
+  const publication = task.publications.at(-1) ?? null;
+  const url = publication?.pullRequest?.url ?? null;
+  const external = url !== null && /^https?:\/\//.test(url);
+  const said =
+    publication === null
+      ? task.state === "approved"
+        ? task.publishing.enabled
+          ? `Approved, not published yet${task.publishing.blockers.length ? `: ${task.publishing.blockers.join("; ")}` : "."}`
+          : `Approved, not published. ${task.publishing.why ?? ""}`
+        : task.lane === "human-review"
+          ? `None yet. Approving records acceptance${task.publishing.enabled ? "; then the approved commit is pushed and one pull request opened" : `. ${task.publishing.why ?? ""}`}. Nothing is merged.`
+          : task.publishing.enabled
+            ? "None yet. One is opened when a person approves the tested commit."
+            : `None. ${task.publishing.why ?? ""}`
+      : publication.state === "failed"
+        ? `Publishing failed (attempt ${publication.attempts}): ${publication.error ?? "no reason given"}. Nothing was merged.`
+        : publication.state === "merged"
+          ? "Merged on the repository host."
+          : publication.state === "closed"
+            ? "Closed on the repository host without a merge."
+            : publication.state === "pr-open"
+              ? "Open for review. Merging is done on the repository host, not by the team."
+              : `${publication.state}.`;
+  return (
+    <>
+      <Row label="Pull request">
+        <span
+          className="flex flex-col items-end gap-0.5 text-right"
+          data-task-related-pr={publication?.state ?? "none"}
+        >
+          {url ? (
+            external ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary underline-offset-2 hover:underline"
+                data-task-related-pr-link
+              >
+                #{publication?.pullRequest?.number} on the repository host
+              </a>
+            ) : (
+              <span className="font-mono text-3xs" data-task-related-pr-link>
+                {url} (stand-in host)
+              </span>
+            )
+          ) : null}
+          <span>{said}</span>
+        </span>
+      </Row>
+      {publication ? (
+        <Row label="Branch">
+          <span className="font-mono text-3xs break-all" data-task-related-branch>
+            {publication.branch} · {publication.commit.slice(0, 10)}
+          </span>
+        </Row>
+      ) : null}
+    </>
+  );
+}
+
+export const time = (iso: string) => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime())
+    ? iso
+    : at.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+};
+
+// Expanded controls need both width and height: landscape phones still need room for history.
+export function MobileHelp(props: {
+  readonly label: string;
+  readonly children: React.ReactNode;
+  /** Shown on every screen, not only a small one. */
+  readonly always?: boolean;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className={
+              props.always ? undefined : "[@media(min-width:640px)_and_(min-height:600px)]:hidden"
+            }
+            aria-label={props.label}
+          />
+        }
+      >
+        <InfoIcon />
+      </PopoverTrigger>
+      <PopoverPopup side="top" className="max-w-[min(20rem,calc(100vw-2rem))]">
+        <div className="text-xs">{props.children}</div>
+      </PopoverPopup>
+    </Popover>
   );
 }
