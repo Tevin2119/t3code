@@ -11,6 +11,10 @@
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"
     },
+    "./boardTaskFinished": {
+      "types": "./src/boardTaskFinished.ts",
+      "import": "./src/boardTaskFinished.ts"
+    },
     "./deliveryDiagnostics": {
       "types": "./src/deliveryDiagnostics.ts",
       "import": "./src/deliveryDiagnostics.ts"
@@ -58,6 +62,10 @@
     "./projectFavicon": {
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"
+    },
+    "./projectMonogram": {
+      "types": "./src/projectMonogram.ts",
+      "import": "./src/projectMonogram.ts"
     },
     "./mobileSourceMaps": {
       "types": "./src/mobileSourceMaps.ts",
@@ -111,6 +119,14 @@
       "types": "./src/shell.ts",
       "import": "./src/shell.ts"
     },
+    "./appImageRuntimeEnv": {
+      "types": "./src/appImageRuntimeEnv.ts",
+      "import": "./src/appImageRuntimeEnv.ts"
+    },
+    "./windowsSystem": {
+      "types": "./src/windowsSystem.ts",
+      "import": "./src/windowsSystem.ts"
+    },
     "./envTrampoline": {
       "types": "./src/envTrampoline.ts",
       "import": "./src/envTrampoline.ts"
@@ -142,6 +158,10 @@
     "./schemaYaml": {
       "types": "./src/schemaYaml.ts",
       "import": "./src/schemaYaml.ts"
+    },
+    "./grepOutput": {
+      "types": "./src/grepOutput.ts",
+      "import": "./src/grepOutput.ts"
     },
     "./toolActivity": {
       "types": "./src/toolActivity.ts",
@@ -214,6 +234,10 @@
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",
       "import": "./src/desktopBootstrapToken.ts"
+    },
+    "./desktopReadinessProof": {
+      "types": "./src/desktopReadinessProof.ts",
+      "import": "./src/desktopReadinessProof.ts"
     },
     "./dpopCommon": {
       "types": "./src/dpopCommon.ts",

@@ -1078,7 +1078,14 @@ export interface DeliveryCard {
   readonly proposals: number;
   readonly waitsFor: ReadonlyArray<TaskBrief>;
   /** For a part of a split task: the task it is a part of. Its decision is made there. */
-  readonly partOf: { readonly id: string; readonly number: number; readonly title: string } | null;
+  readonly partOf: {
+    readonly id: string;
+    /** Null for a part that came from another engine without its parent's number or title. */
+    readonly number: number | null;
+    readonly title: string | null;
+    /** Its parent is on this engine and has not moved: only then is it reviewed as a part. */
+    readonly here: boolean;
+  } | null;
   /** For a part: who reviewed it as it stands. A review of a part does not approve the whole. */
   readonly reviewedBy: string | null;
   readonly messages: number;
@@ -1349,8 +1356,9 @@ export const parseCard = (value: Json): DeliveryCard => {
     partOf: isRecord(value.partOf)
       ? {
           id: text(value.partOf.id),
-          number: count(value.partOf.number),
-          title: text(value.partOf.title),
+          number: Number.isInteger(value.partOf.number) ? (value.partOf.number as number) : null,
+          title: textOrNull(value.partOf.title),
+          here: flag(value.partOf.here),
         }
       : null,
     reviewedBy: typeof value.reviewedBy === "string" && value.reviewedBy ? value.reviewedBy : null,
@@ -2257,6 +2265,8 @@ export type TeamSendDecision =
 export function decideTeamForSend(input: {
   readonly enabled: boolean;
   readonly isServerThread: boolean;
+  /** A board task's thread: its team is the board's, so a send never sets one up. */
+  readonly boardOwned?: boolean;
   readonly bound: boolean;
   readonly held: { readonly team: string; readonly role: string | null } | null;
   /** Set when the server could not say whether the thread belongs to a team. */
@@ -2270,7 +2280,7 @@ export function decideTeamForSend(input: {
   readonly teamsPending?: boolean;
   readonly driver: string | null;
 }): TeamSendDecision {
-  if (!input.enabled) return { action: "none" };
+  if (!input.enabled || input.boardOwned) return { action: "none" };
   if (input.stateError) {
     return {
       action: "blocked",

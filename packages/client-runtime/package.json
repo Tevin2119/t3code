@@ -107,6 +107,10 @@
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"
     },
+    "./board-task-in-play": {
+      "types": "./src/boardTaskInPlay.ts",
+      "default": "./src/boardTaskInPlay.ts"
+    },
     "./board-task-request": {
       "types": "./src/boardTaskRequest.ts",
       "default": "./src/boardTaskRequest.ts"
@@ -150,6 +154,10 @@
     "./authorization": {
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
+    },
+    "./connect-device-notices": {
+      "types": "./src/connectDeviceNotices.ts",
+      "default": "./src/connectDeviceNotices.ts"
     },
     "./environment": {
       "types": "./src/environment/index.ts",

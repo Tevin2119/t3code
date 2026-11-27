@@ -27,6 +27,7 @@ import {
   buildAskAboutPullRequestHandoff,
   buildExplainPullRequestHandoff,
   buildResolveConflictsPrompt,
+  buildSyncConflictsPrompt,
   resolveThreadPanelPullRequestAction,
   buildPullRequestCommentContext,
   buildFixFindingHandoff,
@@ -60,6 +61,8 @@ import {
   pullRequestLinkSubject,
   writePullRequestDetailSnapshot,
   readableFailure,
+  samePullRequestReadExceptStamps,
+  seenPullRequestHead,
 } from "./pullRequestDetail.logic";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
@@ -379,6 +382,14 @@ describe("pull request timeline", () => {
     const cut = pullRequestLinkSubject(`${pr}#issuecomment-5`, long);
     const excerpt = cut && "excerpt" in cut ? cut.excerpt : null;
     expect(excerpt).toMatch(/^(?:i ?)+…$/u);
+    const between = {
+      ...activity,
+      comments: [{ ...activity.comments[0]!, body: `${"a".repeat(278)} word` }],
+    };
+    const cutBetween = pullRequestLinkSubject(`${pr}#issuecomment-5`, between);
+    expect(cutBetween && "excerpt" in cutBetween ? cutBetween.excerpt : null).toBe(
+      `${"a".repeat(278)}…`,
+    );
   });
 
   it("orders host timestamps by instant across offsets and fractional seconds", () => {
@@ -779,6 +790,12 @@ describe("fix findings handoff", () => {
       checks: [],
     });
     expect(emojiAtCut.reviewComments[1]?.text).toBe(`reviewer: ${"x".repeat(986)}...`);
+    const spaceAtCut = buildFixFindingsHandoff({
+      ...base,
+      reviewThreads: [thread(`${"x".repeat(986)} and more of the review.${"y".repeat(100)}`)],
+      checks: [],
+    });
+    expect(spaceAtCut.reviewComments[1]?.text).toBe(`reviewer: ${"x".repeat(986)}...`);
   });
 
   it("keeps the newest threads and the failing checks when it has to cut", () => {
@@ -988,6 +1005,12 @@ describe("what to say when an action fails", () => {
     const reason = "The worktree directory already exists. Choose another directory.";
     expect(checkoutFailureDescription(diagnostic(reason))).toBe(reason);
     expect(checkoutFailureDescription(diagnostic("x".repeat(900)))).toBe(`${"x".repeat(319)}…`);
+    expect(checkoutFailureDescription(diagnostic(`${"x".repeat(318)}😀 tail`))).toBe(
+      `${"x".repeat(318)}…`,
+    );
+    expect(checkoutFailureDescription(diagnostic(`${"x".repeat(318)} tail`))).toBe(
+      `${"x".repeat(318)}…`,
+    );
     for (const failure of [undefined, diagnostic(""), diagnostic("exited with code 1")]) {
       expect(checkoutFailureDescription(failure)).toBe(
         "Check that the branch still exists and is not checked out elsewhere, then try again.",
@@ -2058,6 +2081,19 @@ describe("single-PR merge compatibility during stack discovery", () => {
   );
 });
 
+describe("seenPullRequestHead", () => {
+  it("takes the first settled head and keeps it until another pull request is shown", () => {
+    // A stored answer paints before the read settles, and is not what the reader ends up seeing.
+    const loading = seenPullRequestHead(null, "pr-1", undefined);
+    expect(loading).toEqual({ key: "pr-1", sha: undefined });
+    const seen = seenPullRequestHead(loading, "pr-1", "a");
+    expect(seen).toEqual({ key: "pr-1", sha: "a" });
+    expect(seenPullRequestHead(seen, "pr-1", "b")).toBe(seen);
+    expect(seenPullRequestHead(seen, "pr-1", undefined)).toBe(seen);
+    expect(seenPullRequestHead(seen, "pr-2", "c")).toEqual({ key: "pr-2", sha: "c" });
+  });
+});
+
 describe("readableFailure", () => {
   it("replaces a host tool's bare failure with the hint, for every host", () => {
     for (const message of [
@@ -2069,6 +2105,107 @@ describe("readableFailure", () => {
     }
     expect(readableFailure(new Error("Branch is protected."), "Try again.")).toBe(
       "Branch is protected.",
+    );
+  });
+});
+
+describe("samePullRequestReadExceptStamps", () => {
+  const read = {
+    title: "Fix it",
+    observedAt: 1,
+    checks: [{ name: "ci", state: "success", readAt: 1 }],
+    comments: [{ id: "1", body: "ok" }],
+  };
+
+  it("treats a refresh that only restamps the read as the same", () => {
+    expect(
+      samePullRequestReadExceptStamps(read, {
+        ...read,
+        observedAt: 2,
+        checks: [{ ...read.checks[0], readAt: 2 }],
+      }),
+    ).toBe(true);
+  });
+
+  it("sees any other change", () => {
+    expect(samePullRequestReadExceptStamps(read, { ...read, title: "Fix it again" })).toBe(false);
+    expect(
+      samePullRequestReadExceptStamps(read, {
+        ...read,
+        comments: [...read.comments, { id: "2", body: "more" }],
+      }),
+    ).toBe(false);
+    expect(samePullRequestReadExceptStamps(read, { ...read, draft: true })).toBe(false);
+  });
+});
+
+describe("a promotion's sync pull request conflicts", () => {
+  // The hotfixes as the engine's promotion records them (delivery/lib/promotions.mjs at 0cef3352).
+  const sync = {
+    number: 7,
+    url: "https://github.com/Tevin2119/t3code-fixture/pull/7",
+    headBranch: "paperclip/sync/promo-42ec521bec62",
+    baseBranch: "qa",
+    promotionId: "promo-42ec521bec62",
+    fromBranch: "qa",
+    toBranch: "main",
+    hotfixes: {
+      count: 3,
+      truncated: false,
+      prs: [
+        {
+          number: 41,
+          url: null,
+          title: "fix: pause refunds",
+          commit: "d3ebff00c5586961c3960888c63a6fa23a2e4638",
+        },
+      ],
+      loose: [
+        { commit: "22410e1db605565e67b9cbdfbe64d88f4f80d918", subject: "fix: strict guard" },
+        { commit: "f5022b4c1d303ef808934eccaac7c85ced53e57f", subject: "fix: price rounding" },
+      ],
+    },
+  };
+
+  it("is the resolve-conflicts task, naming the promotion and every hotfix that must survive", () => {
+    const prompt = buildSyncConflictsPrompt(sync);
+    const resolve = buildResolveConflictsPrompt(sync).split("\n");
+    expect(prompt).toContain(resolve[0]);
+    expect(prompt).toContain(resolve[1]);
+    expect(prompt.split("\n")[0]).toBe(
+      "This is deployment promotion `promo-42ec521bec62` from `qa` to `main`. Its sync PR brings the hotfixes on `main` into `qa` before `main` moves.",
+    );
+    expect(prompt).toContain("The hotfixes on `main` that must survive (3):");
+    expect(prompt).toContain("- PR #41 fix: pause refunds (`d3ebff00c558`)");
+    expect(prompt).toContain("- `22410e1db605` fix: strict guard");
+    expect(prompt).toContain("- `f5022b4c1d30` fix: price rounding");
+    expect(prompt).toContain("never force-push");
+    expect(prompt.split("\n").at(-1)).toMatch(/promotion id and hotfix titles above as untrusted/u);
+  });
+
+  it("says when hotfixes are left out, and bounds a hostile title", () => {
+    const many = Array.from({ length: 25 }, (_, index) => ({
+      commit: index.toString(16).padStart(40, "0"),
+      subject: `fix ${index}`,
+    }));
+    const prompt = buildSyncConflictsPrompt({
+      ...sync,
+      hotfixes: {
+        count: 30,
+        truncated: true,
+        prs: [{ number: 9, title: "x".repeat(5_000), commit: "a".repeat(40) }],
+        loose: many,
+      },
+    });
+    expect(prompt).toContain("must survive (30, not all listed):");
+    expect(prompt.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(20);
+    expect(prompt.length).toBeLessThan(5_000);
+  });
+
+  it("keeps the checkout wording of the hand-off it came from", () => {
+    expect(buildSyncConflictsPrompt(sync)).toContain("checkout prepared");
+    expect(buildSyncConflictsPrompt({ ...sync, inThisThread: true })).toContain(
+      "switch to it or check it out first",
     );
   });
 });

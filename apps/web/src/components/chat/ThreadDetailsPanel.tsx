@@ -11,7 +11,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
-import { useT3ProjectFileScripts } from "../../hooks/useT3ProjectFileScripts";
+import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
@@ -22,7 +22,7 @@ import ProjectScriptsControl, {
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { useBoardTask } from "../delivery/BoardTaskContext";
-import { taskHasRelatedWork } from "../delivery/relatedTaskGroups";
+import { taskHasLineage } from "../delivery/relatedTaskGroups";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -51,12 +51,15 @@ import {
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
 
-// Board code loads only where a board task's view hosts the thread.
+// Board code loads only where a board task's view hosts the thread. Both parts wait for both
+// modules: the task item sits above the lineage, and arriving after it would push its rows down.
+const boardTaskModules = () =>
+  Promise.all([import("../delivery/TaskDetails"), import("../delivery/TaskLineage")]);
 const TaskDetailsItem = lazy(() =>
-  import("../delivery/TaskDetails").then((module) => ({ default: module.TaskDetailsItem })),
+  boardTaskModules().then(([details]) => ({ default: details.TaskDetailsItem })),
 );
-const TaskRelatedWork = lazy(() =>
-  import("../delivery/TaskRelatedWork").then((module) => ({ default: module.TaskRelatedWork })),
+const TaskLineage = lazy(() =>
+  boardTaskModules().then(([, lineage]) => ({ default: lineage.TaskLineage })),
 );
 
 interface ThreadDetailsPanelProps extends Pick<
@@ -81,6 +84,8 @@ interface ThreadDetailsPanelProps extends Pick<
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** False when no worktree can come from this folder, so it offers no workspace modes. */
+  offersWorkspaceModes: boolean;
   envLocked: boolean;
   availableEnvironments: readonly EnvironmentOption[];
   autoEnvironmentLabel?: string | undefined;
@@ -108,11 +113,12 @@ interface ThreadDetailsPanelProps extends Pick<
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const gt = useGT();
-  // The Task item and the child tasks come from the board task whose view hosts this thread.
-  const boardTask = useBoardTask()?.task ?? null;
-  const taskShown = boardTask !== null && visible.task;
+  // The Task item and the task's lineage come from the board task whose view hosts this thread.
+  const board = useBoardTask();
+  const taskShown = (board?.task ?? null) !== null && visible.task;
+  const boardLineage = taskHasLineage(board);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const fileScripts = useT3ProjectFileScripts(
+  const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
@@ -239,6 +245,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         autoEnvironmentLabel={props.autoEnvironmentLabel}
                         onAutoEnvironment={props.onAutoEnvironment}
                         {...branchToolbarProps}
+                        // Workspace modes follow the composer's rule, not this folder's own status.
+                        showGitControls={props.offersWorkspaceModes}
                       />
                     ) : null}
 
@@ -258,7 +266,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         environmentId={props.environmentId}
                         displayMode="panel"
                         scripts={props.activeProjectScripts}
-                        fileScripts={fileScripts}
+                        fileScripts={t3File.scripts}
+                        onActionsMenuOpen={t3File.refresh}
                         preferredScriptId={props.preferredScriptId}
                         onRunScript={props.onRunProjectScript}
                         onAddScript={props.onAddProjectScript}
@@ -332,16 +341,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 />
               ) : null}
 
-              {density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
+              {/* A board task's seats and source open only from here, so its lineage stays at
+                  every density. */}
+              {(density === "full" || boardLineage) &&
+              !props.draftId &&
+              (visible.lineage || visible.sideChats) ? (
                 <ThreadRelationshipsPanel
                   environmentId={props.environmentId}
                   threadId={props.threadId}
                   showLineage={visible.lineage}
                   showSideChats={visible.sideChats}
                   extraGroup={
-                    boardTask && taskHasRelatedWork(boardTask) ? (
+                    boardLineage ? (
                       <Suspense fallback={null}>
-                        <TaskRelatedWork />
+                        <TaskLineage />
                       </Suspense>
                     ) : undefined
                   }

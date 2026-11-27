@@ -118,7 +118,7 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   return { calls, release, [Symbol.dispose]: () => answer[Symbol.dispose]() };
 }
 
-// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -165,7 +165,7 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
     url: "https://linear.app/example/issue/WEB-123/add-keyboard-support",
     source: "manual",
     linkedAt: "2026-01-01T00:00:00.000Z",
-    displayKey: issueRef.key,
+    displayKey: "#123",
     title: "Add keyboard support",
   };
   const completed = {
@@ -178,7 +178,22 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   const grouped = threadWithHistory("issue-grouped", 1);
   using _environment = installFakeEnvironment([
     first,
-    { ...linked, issues: [issue] },
+    {
+      ...linked,
+      issues: [issue],
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "pingdotgg/t3code",
+          number: 124,
+          url: "https://github.com/pingdotgg/t3code/pull/124",
+          source: "manual",
+          linkedAt: "2026-01-01T00:00:00.000Z",
+          snapshot: null,
+          stack: null,
+        },
+      ],
+    },
     { ...grouped, issues: [completed, issue] },
   ]);
   const liveTitle = "Add keyboard shortcuts to the sidebar";
@@ -245,10 +260,21 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
     name: `Issue ${issue.displayKey}: ${issue.title}, Open`,
   });
   await expect.element(badge).toBeVisible();
-  expect(badge.element().querySelector("svg")).toHaveClass(/text-emerald-600/);
+  expect(badge.element().querySelector("span")).toHaveClass(/text-emerald-600/);
+  expect(badge.element()).toHaveTextContent("123");
+  expect(badge.element()).not.toHaveTextContent("#");
+  const prBadge = page.getByRole("link", { name: "PR #124, status pending" });
+  await expect.element(prBadge).toHaveTextContent("124");
+  for (const control of [badge, prBadge]) {
+    expect(control.element().querySelector("span")).toHaveClass(
+      "contents",
+      "text-xs",
+      "tabular-nums",
+    );
+  }
   const groupedBadge = page.getByRole("button", { name: "2 linked issues" });
   await vi.waitFor(() =>
-    expect(groupedBadge.element().querySelector("svg")).toHaveClass(/text-emerald-600/),
+    expect(groupedBadge.element().querySelector("span")).toHaveClass(/text-emerald-600/),
   );
   await userEvent.hover(badge);
   const issueName = `Issue ${issue.displayKey}: ${liveTitle}`;
@@ -1098,8 +1124,111 @@ const boardTask = () => ({
   stale: false,
   refresh: () => {},
   openTask: () => {},
-  openThread: () => {},
-  seats: { thread: () => null, current: null, open: () => {} },
+  openTab: () => {},
+  decisions: null,
+  thread: null,
+  seats: { thread: () => null, rows: [] },
+});
+
+/**
+ * A board task's thread on its own route, with a source thread and one seat conversation. It only
+ * mounts: a case asserts after `await using`, so a failed wait never leaves the app mounted.
+ */
+async function renderBoardTaskLineage() {
+  await page.viewport(1400, 900);
+  const lead = threadWithHistory("task-lineage-lead", 1);
+  const seat = threadWithHistory("task-lineage-seat", 1);
+  const filedFrom = threadWithHistory("task-lineage-source", 1);
+  const environment = installFakeEnvironment([lead, seat, filedFrom]);
+  try {
+    // A plain click opens a side thread on the main screen, at its own route.
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      sideThreadOpenTarget: "main",
+    });
+    const leadRef = scopeThreadRef(ENVIRONMENT_ID, lead.id);
+    const seatRef = scopeThreadRef(ENVIRONMENT_ID, seat.id);
+    const task = parseTask({
+      id: "t7",
+      number: 7,
+      title: "Fix the sync",
+      body: "Make the sync stop dropping rows.",
+      state: "in-work",
+      lane: "implementation",
+      source: { kind: "thread", ref: `${ENVIRONMENT_ID}/${filedFrom.id}` },
+      council: {
+        seats: [{ seat: "qa", harness: "codex", activity: "waiting", blockedBy: "builder" }],
+      },
+      card: { id: "t7", number: 7, title: "Fix the sync", lane: "implementation" },
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${lead.id}`] }),
+    );
+    await router.load();
+    const screen = await render(
+      <BoardTaskContext
+        value={{
+          ...boardTask(),
+          task,
+          thread: leadRef,
+          seats: {
+            thread: () => seatRef,
+            rows: [{ seat: "qa", activity: "waiting", target: seatRef }],
+          },
+        }}
+      >
+        <ThreadPanelHostContext value={leadRef}>
+          <AppRoot router={router} />
+        </ThreadPanelHostContext>
+      </BoardTaskContext>,
+      {
+        // AppRoot brings its own router.
+        router: false,
+      },
+    );
+    useRightPanelStore.getState().setThreadPanelOpen(leadRef, "inline", true);
+    return {
+      router,
+      lineage: page.getByRole("region", { name: "Lineage" }),
+      seat,
+      filedFrom,
+      [Symbol.asyncDispose]: async () => {
+        await screen[Symbol.asyncDispose]();
+        environment[Symbol.dispose]();
+      },
+    };
+  } catch (error) {
+    environment[Symbol.dispose]();
+    throw error;
+  }
+}
+
+it("a board task's seat conversation is a lineage row that opens at its own route", async () => {
+  await using view = await renderBoardTaskLineage();
+  const row = view.lineage.getByRole("button", { name: /qa/ });
+  await expect.element(row).toBeVisible();
+  await row.click();
+  await expect
+    .poll(() => view.router.state.location.pathname)
+    .toBe(`/${ENVIRONMENT_ID}/${view.seat.id}`);
+});
+
+it("the thread a board task was filed from is a lineage row that opens at its own route", async () => {
+  await using view = await renderBoardTaskLineage();
+  // The row asks the thread's environment whether it still exists before it opens it.
+  using _titles = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, () =>
+    Effect.succeed({ [view.filedFrom.id]: view.filedFrom.title }),
+  );
+  // Named by the thread's title once the shell has it, else by what it is.
+  const row = view.lineage.getByRole("button", {
+    name: new RegExp(`${view.filedFrom.title}|The conversation it came from`),
+  });
+  await expect.element(row).toBeVisible();
+  await row.click();
+  await expect
+    .poll(() => view.router.state.location.pathname)
+    .toBe(`/${ENVIRONMENT_ID}/${view.filedFrom.id}`);
 });
 
 it("a thread a board task's view shows in its own thread's place keeps the task's panels", async () => {
@@ -1139,7 +1268,7 @@ it("a thread a board task's view shows in its own thread's place keeps the task'
     .toBeVisible();
   await expect.element(screen.getByText("Execution and checkpoints")).toBeVisible();
   // So are the details, whose Task item reads the board's task.
-  const taskItem = page.getByRole("region", { name: "Task", exact: true });
+  const taskItem = page.getByRole("region", { name: "Task #7", exact: true });
   await expect.element(taskItem.getByText("Make the sync stop dropping rows.")).toBeVisible();
 });
 
@@ -1411,4 +1540,45 @@ it("/side sends the draft's attachments and context, and keeps them when it does
       "/side what is this?",
     ]),
   );
+});
+
+it("opening Settings without a page event closes the composer model picker and permissions menu", async () => {
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-29219");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-29219"),
+    });
+
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(trigger);
+  const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).toBeVisible();
+
+  // The desktop menu's open-settings accelerator navigates with no key or pointer event in the page.
+  await act(() => router.navigate({ to: "/settings" }));
+  await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect.element(search).not.toBeInTheDocument();
+
+  await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
+  await page.getByRole("button", { name: /^Permissions: / }).click();
+  // The modal Settings dialog aria-hides everything outside it, so match text, not role.
+  const permissions = page.getByText("Allow commands and edits without prompts.").last();
+  await expect.element(permissions).toBeVisible();
+  await act(() => router.navigate({ to: "/settings" }));
+  await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect.element(permissions).not.toBeInTheDocument();
 });

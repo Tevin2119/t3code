@@ -18,6 +18,47 @@ const state = vi.hoisted(() => ({
   configLoaded: true,
 }));
 
+// The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
+const t3File = vi.hoisted(() => ({
+  disk: "",
+  cached: "",
+  listeners: new Set<() => void>(),
+}));
+
+vi.mock(import("~/components/files/projectFilesQueryState"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...actual,
+    useProjectFileQuery: ((_environmentId: unknown, _cwd: string, relativePath: string | null) => {
+      const contents = useSyncExternalStore(
+        (listener) => {
+          t3File.listeners.add(listener);
+          return () => t3File.listeners.delete(listener);
+        },
+        () => t3File.cached,
+      );
+      const refresh = () => {
+        t3File.cached = t3File.disk;
+        for (const listener of t3File.listeners) listener();
+      };
+      const data =
+        relativePath === "t3.json" && contents !== ""
+          ? { relativePath, contents, byteLength: contents.length, truncated: false }
+          : null;
+      return {
+        data,
+        error: null,
+        isPending: false,
+        readError: null,
+        isNotFile: false,
+        isFile: data !== null,
+        refresh,
+      };
+    }) as never,
+  };
+});
+
 vi.mock(import("~/state/entities"), async (importOriginal) => ({
   ...(await importOriginal()),
   useProject: ((ref: unknown) =>
@@ -127,7 +168,29 @@ function setup(input: {
   };
 }
 
-function Panel({ fixture }: { fixture: ReturnType<typeof setup> }) {
+const machines = (["This Mac", "Server"] as const).map((label, index) => ({
+  environmentId: EnvironmentId.make(index === 0 ? "environment" : "other"),
+  projectId: ProjectId.make("project"),
+  label,
+  isPrimary: index === 0,
+  machine: "server" as const,
+}));
+
+function Panel({
+  fixture,
+  draftEnvMode,
+  onMachines = false,
+  withScripts = false,
+  cardHeight = placement.height,
+}: {
+  fixture: ReturnType<typeof setup>;
+  /** Renders an unsent draft in this mode instead of a started thread. */
+  draftEnvMode?: "local" | "worktree";
+  onMachines?: boolean;
+  withScripts?: boolean;
+  /** The room the canvas gives the card; a short one drops it below full density. */
+  cardHeight?: number;
+}) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
   return (
@@ -140,8 +203,8 @@ function Panel({ fixture }: { fixture: ReturnType<typeof setup> }) {
         registerTimeline: noop,
         measureDetailsCard: noop,
         detailsCardTopInset: 0,
-        preferredDetailsCard: placement,
-        detailsCardPlacement: placement,
+        preferredDetailsCard: { ...placement, height: cardHeight },
+        detailsCardPlacement: { ...placement, height: cardHeight },
       }}
     >
       <ThreadDetailsPanel
@@ -151,10 +214,10 @@ function Panel({ fixture }: { fixture: ReturnType<typeof setup> }) {
         threadId={threadRef.threadId}
         projectId={ProjectId.make("project")}
         composerDraftTarget={threadRef}
-        worktreePath={state.folder}
-        isServerThread
+        worktreePath={draftEnvMode === undefined ? state.folder : null}
+        isServerThread={draftEnvMode === undefined}
         activeProjectName={state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain"}
-        activeProjectScripts={undefined}
+        activeProjectScripts={withScripts ? [] : undefined}
         preferredScriptId={null}
         keybindings={[]}
         availableEditors={[]}
@@ -163,10 +226,12 @@ function Panel({ fixture }: { fixture: ReturnType<typeof setup> }) {
         gitCwd={state.folder}
         workspaceMutationId={null}
         isGitRepo={false}
-        envLocked
-        availableEnvironments={[]}
+        offersWorkspaceModes={false}
+        envLocked={draftEnvMode === undefined}
+        availableEnvironments={onMachines ? machines : []}
+        {...(onMachines ? { onEnvironmentChange: noop } : {})}
         onEnvModeChange={noop}
-        envMode="local"
+        envMode={draftEnvMode ?? "local"}
         startFromOrigin={false}
         onStartFromOriginChange={noop}
         onComposerFocusRequest={noop}
@@ -193,6 +258,23 @@ it("offers no git controls in a No project thread, but shows its linked pull req
     .not.toBeInTheDocument();
 });
 
+it("shows Current checkout where no worktree can come from, even when New worktree is the default", async () => {
+  using fixture = setup({ workspaceRoot: SCRATCH_ROOT, folder: SCRATCH_ROOT });
+  await using _screen = await render(<Panel fixture={fixture} draftEnvMode="worktree" />);
+  await expect.element(page.getByLabelText("Run context: Current checkout")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Run context/ })).not.toBeInTheDocument();
+});
+
+it("offers only machines where no worktree can come from and several machines exist", async () => {
+  using fixture = setup({ workspaceRoot: SCRATCH_ROOT, folder: SCRATCH_ROOT });
+  await using _screen = await render(
+    <Panel fixture={fixture} draftEnvMode="worktree" onMachines />,
+  );
+  await page.getByRole("button", { name: "Run context: This Mac, Current checkout" }).click();
+  await expect.element(page.getByText("Run on")).toBeVisible();
+  await expect.element(page.getByText("New worktree")).not.toBeInTheDocument();
+});
+
 it("shows a linked pull request in a folder that is not a git repository", async () => {
   using fixture = setup({
     workspaceRoot: "/work/plain",
@@ -205,7 +287,7 @@ it("shows a linked pull request in a folder that is not a git repository", async
   await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
 });
 
-it("shows the Task item only where a board task's view hosts the thread, with the item on", async () => {
+it("shows the Task item only where a board task's view hosts the thread, with its number, decisions and lineage", async () => {
   using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
   await using screen = await render(<Panel fixture={fixture} />);
   await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
@@ -217,6 +299,7 @@ it("shows the Task item only where a board task's view hosts the thread, with th
     body: "Make the sync stop dropping rows.",
     state: "closed",
     lane: "completed",
+    source: { kind: "thread", ref: "env-elsewhere/filed-from" },
     card: { id: "t1", number: 12, title: "Fix the sync", lane: "completed" },
   });
   await screen.rerender(
@@ -228,15 +311,62 @@ it("shows the Task item only where a board task's view hosts the thread, with th
         stale: false,
         refresh: () => {},
         openTask: () => {},
-        openThread: () => {},
-        seats: { thread: () => null, current: null, open: () => {} },
+        openTab: () => {},
+        decisions: <p>Your decision</p>,
+        thread: null,
+        seats: { thread: () => null, rows: [] },
       }}
     >
       <Panel fixture={fixture} />
     </BoardTaskContext>,
   );
-  await expect.element(page.getByRole("region", { name: "Task" })).toBeVisible();
+  // The number is the Task item's, the card's title the thread's.
+  await expect.element(page.getByRole("region", { name: "Task #12" })).toBeVisible();
   await expect.element(page.getByText("Make the sync stop dropping rows.")).toBeVisible();
+  await expect.element(page.getByText("Your decision")).toBeVisible();
+  await expect.element(page.getByText("This is closed. What was said is kept.")).toBeVisible();
+  // The thread it was filed from is a row of the lineage, not a link in the Task item.
+  await expect
+    .element(page.getByRole("button", { name: /The conversation it came from/ }))
+    .toBeVisible();
+});
+
+it("keeps a board task's lineage, where its seats and source open, when the card leaves full density", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const task = parseTask({
+    id: "t1",
+    number: 12,
+    title: "Fix the sync",
+    body: "Make the sync stop dropping rows.",
+    state: "in-work",
+    lane: "implementation",
+    source: { kind: "thread", ref: "env-elsewhere/filed-from" },
+    card: { id: "t1", number: 12, title: "Fix the sync", lane: "implementation" },
+  });
+  await using _screen = await render(
+    <BoardTaskContext
+      value={{
+        environmentId: null,
+        taskId: "t1",
+        task,
+        stale: false,
+        refresh: () => {},
+        openTask: () => {},
+        openTab: () => {},
+        decisions: null,
+        thread: null,
+        seats: { thread: () => null, rows: [] },
+      }}
+    >
+      <Panel fixture={fixture} cardHeight={120} />
+    </BoardTaskContext>,
+  );
+  await expect
+    .poll(() => document.querySelector("[data-thread-details-panel]")?.getAttribute("data-density"))
+    .not.toBe("full");
+  await expect
+    .element(page.getByRole("button", { name: /The conversation it came from/ }))
+    .toBeInTheDocument();
 });
 
 it("offers no Initialize Git before the server config says where No project lives", async () => {
@@ -250,4 +380,25 @@ it("offers no Initialize Git before the server config says where No project live
   await expect
     .element(page.getByRole("button", { name: "Initialize Git" }))
     .not.toBeInTheDocument();
+});
+
+it("lists the t3.json actions on disk when the actions menu opens again after the file changed", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const t3Json = (name: string) =>
+    JSON.stringify({ scripts: [{ name, command: `npm run dev -- --port ${name.slice(-4)}` }] });
+  t3File.disk = t3Json("Dev 4100");
+  t3File.cached = t3File.disk;
+  await using _screen = await render(<Panel fixture={fixture} withScripts />);
+
+  const chooser = page.getByRole("button", { name: "Choose project action" });
+  await chooser.click();
+  await expect.element(page.getByRole("menuitem", { name: /Dev 4100/ })).toBeVisible();
+  await chooser.click();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+
+  // A setup hook rewrites this checkout's t3.json outside T3 Code.
+  t3File.disk = t3Json("Dev 4200");
+
+  await chooser.click();
+  await expect.element(page.getByRole("menuitem", { name: /Dev 4200/ })).toBeVisible();
 });

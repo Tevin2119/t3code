@@ -45,6 +45,8 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
+import { engineNotice } from "./BoardConversation.ts";
+import { boardTaskInWork } from "./boardTaskWork.ts";
 import { createBoardTaskThread, type BoardTask } from "./boardThreadMarker.ts";
 import * as BoardThreadRows from "./boardThreadRows.ts";
 import * as DeliveryService from "./DeliveryService.ts";
@@ -161,17 +163,19 @@ function leadLimit(shell: OrchestrationV2ThreadShell, now: number) {
 const selectionOf = (model: SeatModel): ModelSelection =>
   createModelSelection(model.instanceId, model.model);
 
+// Past the link, read as leniently as the board's lanes: a field this build cannot read is left
+// out of the hand-off, never a reason to stop it.
 const decodeBoardTaskDetail = Schema.decodeUnknownEffect(
   Schema.Struct({
     boardThread: Schema.optional(Schema.NullOr(DeliveryService.BoardThreadLink)),
-    title: Schema.String,
-    body: Schema.String,
-    acceptance: Schema.Array(Schema.String),
-    card: Schema.optional(
+    state: DeliveryService.readOrNull(Schema.String),
+    lane: DeliveryService.readOrNull(Schema.String),
+    title: DeliveryService.readOrNull(Schema.String),
+    body: DeliveryService.readOrNull(Schema.String),
+    acceptance: DeliveryService.readOrNull(Schema.Array(Schema.String)),
+    card: DeliveryService.readOrNull(
       Schema.Struct({
-        run: Schema.optional(
-          Schema.NullOr(Schema.Struct({ id: Schema.String, stage: Schema.String })),
-        ),
+        run: DeliveryService.readOrNull(Schema.Struct({ id: Schema.String, stage: Schema.String })),
       }),
     ),
   }),
@@ -403,6 +407,11 @@ const make = Effect.gen(function* () {
     const path = `/api/tasks/${task.id}`;
     const response = yield* delivery.read({ path });
     const detail = yield* decodeBoardTaskDetail(response.body);
+    // This read is the newest word on the task: one no longer in work is handed to no one.
+    if (detail.state != null && !boardTaskInWork({ state: detail.state, lane: detail.lane }))
+      return null;
+    const title = detail.title ?? shell.title;
+    const acceptance = detail.acceptance ?? [];
     const previous = detail.boardThread;
     if (previous?.environmentId !== environmentId) return null;
     const alreadyLinked = previous.threadId === target;
@@ -462,12 +471,16 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(`${identity}:thread`),
           threadId: target,
           projectId: shell.projectId,
-          title: detail.title,
+          title,
           modelSelection,
         }),
       );
     }
 
+    // The successor is the board's from its start, showing the team the board gave the lead: never
+    // a lineup a person set.
+    if ((yield* delivery.boardLineupOf(target)) === undefined)
+      yield* delivery.setBoardLineup(target, (yield* delivery.boardLineupOf(shell.id)) ?? null);
     const messageId = MessageId.make(`${identity}:continue`);
     const continuation =
       existing === null
@@ -491,22 +504,25 @@ const make = Effect.gen(function* () {
       const run = detail.card?.run;
       const summary = [
         "Continue this board task. The previous lead hit a usage limit.",
-        `# ${detail.title}`,
-        detail.body,
-        ...(detail.acceptance.length === 0
+        `# ${title}`,
+        ...(detail.body == null ? [] : [detail.body]),
+        ...(acceptance.length === 0
           ? []
-          : ["## Acceptance", detail.acceptance.map((item) => `- ${item}`).join("\n")]),
+          : ["## Acceptance", acceptance.map((item) => `- ${item}`).join("\n")]),
         run ? `Engine run ${run.id}, stage ${run.stage}.` : "No current engine run.",
       ];
+      const text = summary.join("\n\n");
       yield* threads.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`${identity}:continue`),
         messageId,
         threadId: target,
-        text: summary.join("\n\n"),
+        text,
+        notification: engineNotice("This board task continues after a usage limit", text),
         attachments: [],
         modelSelection,
-        dispatchMode: { type: "start_immediately" },
+        // A notice is queued; the new thread runs nothing else, so it starts at once.
+        dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",
       });

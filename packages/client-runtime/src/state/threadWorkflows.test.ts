@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { type OrchestrationV2ThreadProjection, RunId } from "@t3tools/contracts";
 
 import {
   canForkProjectedAssistantItem,
+  deriveEngineStageLabel,
   deriveTeamChatPhase,
   deriveThreadQueueWorkflowState,
   getUserQueuedThreadRuns,
@@ -36,33 +37,38 @@ const capabilities = (input?: {
 
 describe("thread workflows", () => {
   it.each([
-    ["queue only", { queued: true }, false, false],
-    ["session still attaching", undefined, false, true],
-    ["native steering", { steer: true }, false, true],
-    ["interrupt and restart", { interrupt: true, restartSteer: true }, false, true],
-    ["restart without interrupt", { restartSteer: true }, false, false],
-    ["explicit compaction", { steer: true }, true, false],
-  ] as const)("gates composer steering for %s", (_, turns, compactCommandIsActive, expected) => {
-    const projection = {
-      thread: { id: "thread", activeProviderThreadId: "provider-thread" },
-      runs: [{ id: "active", status: "running", providerThreadId: "provider-thread" }],
-      providerThreads: [{ id: "provider-thread", providerSessionId: "session" }],
-      providerSessions: [
-        ...(turns === undefined
-          ? []
-          : [{ id: "session", status: "running", capabilities: capabilities(turns) }]),
-        { id: "other", status: "ready", capabilities: capabilities({ steer: true }) },
-      ],
-      messages: [],
-    } as unknown as OrchestrationV2ThreadProjection;
-    expect(
-      threadCanSteer(projection, {
-        compactCommandIsActive,
-        compactionRunning: false,
-        activeRunId: projection.runs[0]!.id,
-      }),
-    ).toBe(expected);
-  });
+    ["queue only", { queued: true }, false, false, false],
+    ["session still attaching", undefined, false, false, true],
+    ["native steering", { steer: true }, false, false, true],
+    ["interrupt and restart", { interrupt: true, restartSteer: true }, false, false, true],
+    ["restart without interrupt", { restartSteer: true }, false, false, false],
+    ["explicit compaction", { steer: true }, true, false, false],
+    ["a run Stop has reached", { steer: true }, false, true, false],
+  ] as const)(
+    "gates composer steering for %s",
+    (_, turns, compactCommandIsActive, stopRequested, expected) => {
+      const projection = {
+        thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+        runs: [{ id: "active", status: "running", providerThreadId: "provider-thread" }],
+        providerThreads: [{ id: "provider-thread", providerSessionId: "session" }],
+        providerSessions: [
+          ...(turns === undefined
+            ? []
+            : [{ id: "session", status: "running", capabilities: capabilities(turns) }]),
+          { id: "other", status: "ready", capabilities: capabilities({ steer: true }) },
+        ],
+        messages: [],
+        turnItems: stopRequested ? [{ runId: "active", type: "run_interrupt_request" }] : [],
+      } as unknown as OrchestrationV2ThreadProjection;
+      expect(
+        threadCanSteer(projection, {
+          compactCommandIsActive,
+          compactionRunning: false,
+          activeRunId: projection.runs[0]!.id,
+        }),
+      ).toBe(expected);
+    },
+  );
 
   it("skips message history classification when no runs are queued", () => {
     let metadataReads = 0;
@@ -474,3 +480,32 @@ it.each(["contribution", "critique"] as const)(
     ).toBe("lead");
   },
 );
+
+it("labels an engine stage's seats by the stage, and leaves a team round's to the team", () => {
+  const notice = (stage: string) => ({
+    id: "stage-message",
+    notification: { source: { kind: "engine_stage", stage, seats: [] } },
+  });
+  const projection = (stage: "engine" | "contribution", messages: ReadonlyArray<unknown>) =>
+    ({
+      runs: [{ id: "stage", status: "starting", userMessageId: "stage-message" }],
+      subagents: [{ teamChat: { sourceRunId: "stage", stage, seat: "qa-1" }, status: "running" }],
+      messages,
+    }) as unknown as OrchestrationV2ThreadProjection;
+  expect(deriveEngineStageLabel(projection("engine", [notice("qa")]), RunId.make("stage"))).toBe(
+    "Engine: QA is running",
+  );
+  expect(deriveEngineStageLabel(projection("engine", [notice("build")]), RunId.make("stage"))).toBe(
+    "Engine: build is running",
+  );
+  // The notice is not loaded yet: still the engine's, never the team's.
+  expect(deriveEngineStageLabel(projection("engine", []), RunId.make("stage"))).toBe(
+    "Engine: a stage is running",
+  );
+  expect(
+    deriveEngineStageLabel(projection("contribution", [notice("qa")]), RunId.make("stage")),
+  ).toBeNull();
+  expect(
+    deriveEngineStageLabel(projection("engine", [notice("qa")]), RunId.make("other")),
+  ).toBeNull();
+});
