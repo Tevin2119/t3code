@@ -62,6 +62,7 @@ import type * as DeliveryEffective from "./DeliveryEffective.ts";
 import { boardTaskOfMarker } from "./boardThreadMarker.ts";
 import * as DeliveryThreadSession from "./DeliveryThreadSession.ts";
 import * as Discovery from "./deliveryDiscovery.ts";
+import { makeDeliveryPolledReads } from "./deliveryPolledReads.ts";
 import { linkedReturnPeer } from "./linkedReturn.ts";
 import { readBoundedBody } from "./readBoundedBody.ts";
 
@@ -111,6 +112,9 @@ const Identity = Schema.Struct({
   project: Schema.String,
 });
 const decodeOpened = Schema.decodeUnknownEffect(Schema.Struct({ identity: Identity }));
+const decodeGeneration = Schema.decodeUnknownEffect(
+  Schema.Struct({ generation: Schema.Number.check(Schema.isInt()) }),
+);
 const decodeBinding = Schema.decodeUnknownEffect(DeliveryThreadBinding);
 const decodePending = Schema.decodeUnknownEffect(DeliveryThreadPending);
 
@@ -353,6 +357,11 @@ export class DeliveryService extends Context.Service<
       input: typeof DeliverySetTaskLinkedHidden.Type,
     ) => Effect.Effect<typeof DeliveryTaskLinkedHidden.Type, DeliveryError>;
     readonly read: (input: DeliveryReadInput) => Effect.Effect<DeliveryResponse, DeliveryError>;
+    /**
+     * A client's read: identical reads in flight share one engine request, and a board or task
+     * read the store generation says is unchanged is served from the last one.
+     */
+    readonly pollRead: (input: DeliveryReadInput) => Effect.Effect<DeliveryResponse, DeliveryError>;
     readonly discover: (
       input: DeliveryDiscoveryInput,
       caller: Discovery.DiscoveryCaller,
@@ -456,6 +465,7 @@ export const layerTestWithThreadIndex = (overrides: Partial<TestThreadIndex>) =>
     DeliveryService,
     DeliveryService.of({
       read: disabled,
+      pollRead: disabled,
       readLinked: disabled,
       actLinked: disabled,
       peerHandoff: disabled,
@@ -692,14 +702,19 @@ const make = Effect.fn("DeliveryService.make")(function* (
   let ownerIndexGeneration = 0;
   let discoveryGeneration = 0;
   let discoveryConfiguration = "";
+  // Late-bound: the polled reads are made with `request`, which invalidates them on each write.
+  let invalidatePolledReads = () => {};
   const invalidateDiscovery = (includeOwnerIndex = true) => {
     discoveryGeneration++;
     discoveryCache.clear();
+    invalidatePolledReads();
     if (includeOwnerIndex) {
       ownerIndexGeneration++;
       ownerThreadCache.clear();
     }
   };
+  /** The store generation each engine answer was served at, from its `x-store-generation`. */
+  const storeGenerations = new WeakMap<DeliveryResponse, number>();
 
   const readOwnerIndexConfiguration = Effect.fn("DeliveryService.readOwnerIndexConfiguration")(
     function* () {
@@ -1132,11 +1147,36 @@ const make = Effect.fn("DeliveryService.make")(function* (
         });
       }
       const readAt = DateTime.formatIso(yield* DateTime.now);
-      return { readAt, body: parsed } satisfies DeliveryResponse;
+      const result = { readAt, body: parsed } satisfies DeliveryResponse;
+      const generation = Number(response.headers["x-store-generation"]);
+      if (method === "GET" && Number.isSafeInteger(generation)) {
+        storeGenerations.set(result, generation);
+      }
+      return result;
     },
     // The write stays in flight through response decoding.
     Effect.scoped,
   );
+
+  const polledReads = makeDeliveryPolledReads({
+    scope: yield* Effect.scope,
+    read: (path) =>
+      request("GET", path).pipe(
+        Effect.map((response) => ({
+          response,
+          generation: storeGenerations.get(response) ?? null,
+        })),
+      ),
+    generation: request("GET", "/api/generation", undefined, true).pipe(
+      Effect.flatMap((response) => decodeGeneration(response.body)),
+      Effect.map(({ generation }) => generation),
+      Effect.mapError(
+        () =>
+          new DeliveryError({ reason: "invalid", detail: "The engine generation is unreadable." }),
+      ),
+    ),
+  });
+  invalidatePolledReads = polledReads.invalidate;
 
   const linkedRequest = Effect.fn("DeliveryService.linkedRequest")(function* (
     method: "GET" | "POST",
@@ -2344,6 +2384,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
 
   return DeliveryService.of({
     read: Effect.fn("DeliveryService.read")((input) => request("GET", input.path)),
+    pollRead: Effect.fn("DeliveryService.pollRead")((input) => polledReads.read(input.path)),
     discover,
     readLinked: readLinked as DeliveryService["Service"]["readLinked"],
     actLinked: actLinked as DeliveryService["Service"]["actLinked"],

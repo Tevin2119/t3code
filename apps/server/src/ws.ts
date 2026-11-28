@@ -2066,7 +2066,7 @@ export const layerWsRpc = (
         linkedBoardTasks(
           link,
           Option.isSome(boardDelivery)
-            ? boardDelivery.value.read({ path: "/api/lanes?view=development&set=all" })
+            ? boardDelivery.value.pollRead({ path: "/api/lanes?view=development&set=all" })
             : null,
         ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -3878,7 +3878,7 @@ const layerForkWsRpc = (
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) => boardThreadTasks.fileThread(environmentId, input)),
           ),
-        [WS_METHODS.deliveryRead]: (input) => delivery.read(input),
+        [WS_METHODS.deliveryRead]: (input) => delivery.pollRead(input),
         [WS_METHODS.deliveryLinkedBring]: (input) =>
           linked
             .bringLinkedTask(input)
