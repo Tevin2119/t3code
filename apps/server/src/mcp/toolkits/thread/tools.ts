@@ -166,7 +166,7 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   }),
   success: Schema.Union([
     threadConfiguration,
-    Schema.Struct({ sequence: NonNegativeInt, runtimeMode: RuntimeMode }),
+    Schema.Struct({ sequence: NonNegativeInt, runtimeMode: Schema.optional(RuntimeMode) }),
   ]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
 }).annotate(Tool.Destructive, true);
