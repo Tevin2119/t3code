@@ -464,12 +464,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : runtimeMode;
         if (!replaying) {
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-          startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
-            modelSelection,
-            supportedRuntimeModes: providers.find(
-              (provider) => provider.instanceId === modelSelection.instanceId,
-            )?.supportedRuntimeModes,
-          });
+          const provider = providers.find(
+            (candidate) => candidate.instanceId === modelSelection.instanceId,
+          );
+          startedRuntimeMode = yield* resolveRuntimeMode(
+            startedRuntimeMode,
+            input.runtimeMode,
+            {
+              modelSelection,
+              supportedRuntimeModes: provider?.supportedRuntimeModes,
+              runtimeModes: provider?.runtimeModes,
+            },
+            runtimeMode,
+          );
         }
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,

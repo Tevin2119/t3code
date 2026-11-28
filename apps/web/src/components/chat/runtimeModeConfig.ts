@@ -2,11 +2,12 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-  ServerProvider,
+import {
+  type ManagedPolicySummary,
+  type ProviderRuntimeModeLimit,
+  type RuntimeMode,
+  type ServerProvider,
+  providerDefaultRuntimeMode,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -67,6 +68,21 @@ export function runtimeModeUnavailableReason(
   return entry && !entry.available
     ? (entry.reason ?? "This provider cannot run in this mode.")
     : undefined;
+}
+
+/**
+ * The mode a thread or single-model draft runs in: a provider that runs in one mode only is tied
+ * to it, so a mode left over from another provider or the last thread becomes that one. A
+ * multi-model draft keeps its mode, since its providers differ.
+ */
+export function providerThreadRuntimeMode(
+  mode: RuntimeMode,
+  provider: Pick<ServerProvider, "runtimeModes" | "supportedRuntimeModes"> | null | undefined,
+  multipleModelSelections: ReadonlyArray<unknown> | null,
+): RuntimeMode {
+  return multipleModelSelections !== null && multipleModelSelections.length > 0
+    ? mode
+    : providerDefaultRuntimeMode(mode, provider ?? undefined);
 }
 
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */

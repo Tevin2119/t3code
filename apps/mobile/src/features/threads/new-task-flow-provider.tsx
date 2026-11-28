@@ -17,6 +17,7 @@ import type {
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  providerDefaultRuntimeMode,
   MessageId,
   repositoryGroupingKeyOf,
   ThreadId,
@@ -449,7 +450,7 @@ export function NewTaskFlowProvider(
     isGitRepo && (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
   const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
-  const runtimeMode = resolveNewThreadRuntimeMode(
+  const chosenRuntimeMode = resolveNewThreadRuntimeMode(
     selectedProjectDraft.runtimeMode,
     defaultRuntimeMode,
     managedPolicy,
@@ -512,6 +513,11 @@ export function NewTaskFlowProvider(
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
+  // A provider that runs in one mode only is tied to it, as on web.
+  const runtimeMode = providerDefaultRuntimeMode(
+    chosenRuntimeMode,
+    selectedProviderStatus ?? undefined,
+  );
   const setSelectedModelKey = (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
@@ -822,10 +828,11 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
-      runtimeMode: resolveNewThreadRuntimeMode(
-        draft.runtimeMode,
-        defaultRuntimeMode,
-        managedPolicy,
+      runtimeMode: providerDefaultRuntimeMode(
+        resolveNewThreadRuntimeMode(draft.runtimeMode, defaultRuntimeMode, managedPolicy),
+        selectedEnvironmentServerConfig?.providers.find(
+          (provider) => provider.instanceId === draftModelSelection?.instanceId,
+        ),
       ),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       creation: {

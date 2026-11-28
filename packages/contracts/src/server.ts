@@ -360,6 +360,47 @@ export const ServerProvider = Schema.Struct({
 });
 export type ServerProvider = typeof ServerProvider.Type;
 
+type RuntimeModeReport = Pick<ServerProvider, "runtimeModes" | "supportedRuntimeModes">;
+
+/**
+ * Each access mode with whether this provider can run it. `supportedRuntimeModes` and
+ * `runtimeModes` both narrow the four; a provider that reports neither runs them all.
+ */
+export function providerRuntimeModeSupport(
+  provider: RuntimeModeReport | undefined,
+): ReadonlyArray<ServerProviderRuntimeModeSupport> {
+  const offered = provider?.supportedRuntimeModes;
+  return RuntimeMode.literals.map((mode) => {
+    const entry = provider?.runtimeModes?.find((item) => item.mode === mode);
+    if (entry?.available === false) return entry;
+    if (offered !== undefined && offered.length > 0 && !offered.includes(mode)) {
+      return { mode, available: false };
+    }
+    return entry ?? { mode, available: true };
+  });
+}
+
+/** The modes this provider can really run, narrowest first. */
+export const availableRuntimeModes = (
+  provider: RuntimeModeReport | undefined,
+): ReadonlyArray<RuntimeMode> =>
+  providerRuntimeModeSupport(provider)
+    .filter((item) => item.available)
+    .map((item) => item.mode);
+
+/**
+ * A provider that runs in one mode only is tied to it: a `mode` it cannot run becomes that one.
+ * Otherwise `mode` is kept, and a provider that cannot run it refuses it with its reason.
+ */
+export function providerDefaultRuntimeMode(
+  mode: RuntimeMode,
+  provider: RuntimeModeReport | undefined,
+): RuntimeMode {
+  const available = availableRuntimeModes(provider);
+  const [only] = available;
+  return available.length === 1 && only !== undefined ? only : mode;
+}
+
 /** A provider without the lists that equal the ones its reader already holds. */
 export const ServerProviderDelta = ServerProvider.mapFields((fields) => ({
   ...fields,

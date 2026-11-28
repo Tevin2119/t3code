@@ -68,6 +68,7 @@ import {
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
   type ServerProvider,
+  availableRuntimeModes,
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
@@ -185,6 +186,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly runtimeModes: ServerProvider["runtimeModes"];
 }
 
 type TerminalTaskStatus = Extract<
@@ -1891,6 +1893,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      runtimeModes: provider.runtimeModes,
     };
   });
 
@@ -2972,10 +2975,7 @@ const make = Effect.gen(function* () {
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
-            ...(provider.supportedRuntimeModes === undefined ||
-            provider.supportedRuntimeModes.length === 0
-              ? {}
-              : { runtimeModes: [...provider.supportedRuntimeModes] }),
+            runtimeModes: [...availableRuntimeModes(provider)],
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
