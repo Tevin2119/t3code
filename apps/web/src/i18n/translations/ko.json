@@ -13395,5 +13395,9 @@
   "b8591f901daf77a1": "Send reply",
   "2750acd6cf1c03c1": "Send message",
   "76d2be8ba55dd53e": "Give the instruction",
-  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended."
+  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
+  "70fe34f2a15ef652": "{count, plural, other {엔진 알림 {count}개}}",
+  "7da55961fff67c3c": "엔진 알림",
+  "960457d63e89057b": "같은 일이 다시 일어나면 엔진이 알림을 다시 표시합니다.",
+  "e4f757addabe005d": "{count, plural, other {{count}회 발생했습니다.}}"
 }

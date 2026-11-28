@@ -13398,5 +13398,9 @@
   "b8591f901daf77a1": "Send reply",
   "2750acd6cf1c03c1": "Send message",
   "76d2be8ba55dd53e": "Give the instruction",
-  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended."
+  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
+  "70fe34f2a15ef652": "{count, plural, other {エンジンの通知 {count} 件}}",
+  "7da55961fff67c3c": "エンジンの通知",
+  "960457d63e89057b": "同じことが再び起きると、エンジンは通知を再表示します。",
+  "e4f757addabe005d": "{count, plural, other {{count} 回発生しました。}}"
 }
