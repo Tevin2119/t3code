@@ -271,7 +271,10 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
+import { missingDeliveryScope } from "./delivery/deliveryAgentAccess.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
+import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as DeliveryService from "./delivery/DeliveryService.ts";
 import * as LimitedSeatSwap from "./delivery/LimitedSeatSwap.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
@@ -3846,12 +3849,16 @@ export const WS_RPC_SERVER_OPTIONS = {
 } as const;
 
 /** The fork's handlers. See `ForkWsRpcGroup` for why they are a layer of their own. */
-const layerForkWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+const layerForkWsRpc = (
+  currentSession: EnvironmentAuth.AuthenticatedSession,
+  linked: PeerForwarding.PeerForwarding["Service"],
+) =>
   ForkServerWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const checkoutUpdate = yield* CheckoutUpdate.CheckoutUpdate;
       const delivery = yield* DeliveryService.DeliveryService;
       const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
+      const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
       const limitedSeatSwap = yield* Effect.serviceOption(LimitedSeatSwap.LimitedSeatSwap);
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const sql = yield* SqlClient.SqlClient;
@@ -3872,6 +3879,71 @@ const layerForkWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
             Effect.flatMap((environmentId) => boardThreadTasks.fileThread(environmentId, input)),
           ),
         [WS_METHODS.deliveryRead]: (input) => delivery.pollRead(input),
+        [WS_METHODS.deliveryLinkedBring]: (input) =>
+          linked
+            .bringLinkedTask(input)
+            .pipe(Effect.provideService(DeliveryService.DeliveryService, delivery)),
+        [WS_METHODS.deliveryLinkedSend]: (input) =>
+          linked
+            .sendLinkedTask(input)
+            .pipe(
+              Effect.provideService(DeliveryService.DeliveryService, delivery),
+              Effect.provideService(ServerEnvironment.ServerEnvironment, serverEnvironment),
+            ),
+        [WS_METHODS.deliveryLinkedHandoffs]: (input) =>
+          linked
+            .listLinkedHandoffs(input)
+            .pipe(Effect.provideService(DeliveryService.DeliveryService, delivery)),
+        [WS_METHODS.deliveryLinkedHandoffRetry]: (input) =>
+          linked
+            .retryLinkedHandoff(input)
+            .pipe(Effect.provideService(DeliveryService.DeliveryService, delivery)),
+        [WS_METHODS.deliveryLinkedSendDestination]: ({ taskId }) =>
+          linked
+            .linkedSendDestination(taskId)
+            .pipe(
+              Effect.provideService(DeliveryService.DeliveryService, delivery),
+              Effect.provideService(ServerEnvironment.ServerEnvironment, serverEnvironment),
+            ),
+        [WS_METHODS.deliveryLinkedBoards]: (input) => linked.listLinkedBoards(input),
+        [WS_METHODS.deliveryLinkedBoard]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "board" }),
+        [WS_METHODS.deliveryLinkedSearch]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "search" }),
+        [WS_METHODS.deliveryLinkedTask]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "task" }),
+        [WS_METHODS.deliveryLinkedMessages]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "messages" }),
+        [WS_METHODS.deliveryLinkedTimeline]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "timeline" }),
+        [WS_METHODS.deliveryLinkedEvents]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "events" }),
+        [WS_METHODS.deliveryLinkedFile]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "file" }),
+        [WS_METHODS.deliveryLinkedAttached]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId, fresh }, { ...input, operation: "attached" }),
+        [WS_METHODS.deliveryLinkedAttachedFile]: ({ peerEnvironmentId, fresh, ...input }) =>
+          linked.linkedDelivery(
+            { peerEnvironmentId, fresh },
+            { ...input, operation: "attachedFile" },
+          ),
+        [WS_METHODS.deliveryLinkedComment]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "comment" }),
+        [WS_METHODS.deliveryLinkedAnswer]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "answer" }),
+        [WS_METHODS.deliveryLinkedControl]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "control" }),
+        [WS_METHODS.deliveryLinkedSteer]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "steer" }),
+        [WS_METHODS.deliveryLinkedTake]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "take" }),
+        [WS_METHODS.deliveryLinkedRenew]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "renew" }),
+        [WS_METHODS.deliveryLinkedRelease]: ({ peerEnvironmentId, ...input }) =>
+          linked.linkedDelivery({ peerEnvironmentId }, { ...input, operation: "release" }),
+        [WS_METHODS.deliverySetBoardLinkedVisibility]: (input) =>
+          delivery.setBoardLinkedVisibility(input),
+        [WS_METHODS.deliverySetTaskLinkedHidden]: (input) => delivery.setTaskLinkedHidden(input),
         // A request that reaches the workspace needs the file scope the engine would use.
         [WS_METHODS.deliveryAct]: (input) =>
           (input.path.endsWith("/from-chat") ||
@@ -3909,6 +3981,13 @@ const layerForkWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
         [WS_METHODS.deliveryBoardApprovalKey]: () => delivery.boardApprovalKeyStatus,
         [WS_METHODS.deliverySetBoardApprovalKey]: (input) =>
           delivery.setBoardApprovalKey(input.key),
+        // The same rule as the agent tools: the saved key is used only with maintain scope.
+        [WS_METHODS.deliveryEngineControl]: (input) => {
+          const missing = missingDeliveryScope(currentSession.scopes, "maintain");
+          return missing === null
+            ? boardAgentTools.engineControl(input)
+            : Effect.fail(rpcAuthorizationError(missing));
+        },
         [WS_METHODS.deliveryReleaseThread]: (input) => delivery.releaseThread(input.threadId),
         [WS_METHODS.deliverySetThreadLineup]: (input) =>
           refuseServerOwnedTeam(input.threadId, threadManagement.getThreadShell).pipe(
@@ -3946,8 +4025,10 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
+    const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
+    const linkedDelivery = yield* PeerForwarding.PeerForwarding;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4025,7 +4106,7 @@ export const layer = Layer.unwrap(
                 reportProfiles,
                 readSettingsClient(url.value),
               ),
-              layerForkWsRpc(session),
+              layerForkWsRpc(session, linkedDelivery),
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
@@ -4058,7 +4139,12 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(BoardThreadTasks.BoardThreadTasks, boardThreadTasks)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(BoardThreadTasks.BoardThreadTasks, boardThreadTasks),
+                  Layer.succeed(BoardAgentTools.BoardAgentTools, boardAgentTools),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(

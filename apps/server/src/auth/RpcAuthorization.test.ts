@@ -59,6 +59,18 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       WS_METHODS.agentFeedbackAnswerRequest,
       WS_METHODS.deliveryAnswerBoardTask,
+      WS_METHODS.deliveryLinkedComment,
+      WS_METHODS.deliveryLinkedAnswer,
+      WS_METHODS.deliveryLinkedControl,
+      WS_METHODS.deliveryLinkedSteer,
+      WS_METHODS.deliveryLinkedTake,
+      WS_METHODS.deliveryLinkedRenew,
+      WS_METHODS.deliveryLinkedRelease,
+      WS_METHODS.deliveryLinkedBring,
+      WS_METHODS.deliveryLinkedSend,
+      WS_METHODS.deliveryLinkedHandoffRetry,
+      WS_METHODS.deliverySetBoardLinkedVisibility,
+      WS_METHODS.deliverySetTaskLinkedHidden,
       WS_METHODS.deliveryFilePort,
       WS_METHODS.deliveryFileThreadTask,
     ]) {
@@ -66,10 +78,13 @@ describe("RPC authorization scopes", () => {
     }
   });
 
-  it("lets only an environment maintainer set the board approval key, and readers see if it is set", () => {
-    expect(requiredScopeForRpcMethod(WS_METHODS.deliverySetBoardApprovalKey)).toBe(
-      AuthEnvironmentMaintainScope,
-    );
+  it("lets only an environment maintainer set or use the board approval key, and readers see if it is set", () => {
+    for (const method of [
+      WS_METHODS.deliverySetBoardApprovalKey,
+      WS_METHODS.deliveryEngineControl,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthEnvironmentMaintainScope);
+    }
     expect(requiredScopeForRpcMethod(WS_METHODS.deliveryBoardApprovalKey)).toBe(
       AuthOrchestrationReadScope,
     );

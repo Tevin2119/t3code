@@ -1,3 +1,4 @@
+import * as BoardAgentTools from "../delivery/BoardAgentTools.ts";
 import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -119,6 +120,7 @@ const layerLaunches = Layer.effect(
 const layerTools = Layer.mergeAll(
   McpHttpServer.layerOrchestratorToolkit.pipe(
     Layer.provide(Layer.mock(BoardThreadTasks.BoardThreadTasks)({})),
+    Layer.provide(Layer.mock(BoardAgentTools.BoardAgentTools)({})),
     Layer.provide(DeliveryService.layerTest),
   ),
   McpHttpServer.layerThreadToolkit,
@@ -343,6 +345,33 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       // An ordinary outside agent's launch is not a link's.
       const plain = yield* launch(claudeCode, "Started by Claude Code");
       assert.equal((yield* projections.getThreadShell(plain))?.linkOrigin, undefined);
+
+      const ownerThread = (yield* ThreadManagement.ThreadManagementService.pipe(
+        Effect.flatMap((threads) => threads.getThreadProjection(plain)),
+      )).thread;
+      const linkedFork = yield* ThreadForkService.ThreadForkServiceV2.pipe(
+        Effect.flatMap((forks) =>
+          forks.plan({
+            sourceProjection: { thread: ownerThread },
+            sourceRun: { id: RunId.make("run:source"), status: "completed" } as OrchestrationV2Run,
+            sourceProviderThread: undefined,
+            canonicalSourcePoint: { threadId: plain },
+            transferId: ContextTransferId.make("transfer:owner-fork"),
+            targetThreadId: ThreadId.make("thread:owner-fork"),
+            createdBy: "agent",
+            creationSource: "mcp",
+            createdAt: ownerThread.createdAt,
+          }),
+        ),
+        Effect.provideService(ThreadForkService.ForkOrigin, {
+          launchedFromThreadId: launched,
+          linkOrigin: { sessionId: "laptop", label: "Laptop", access: "full-access" },
+        }),
+        Effect.provide(ThreadForkService.layer),
+      );
+      assert.equal(linkedFork.targetThread.linkOrigin?.sessionId, "laptop");
+      assert.equal(linkedFork.targetThread.lineage.parentThreadId, plain);
+      assert.equal(linkedFork.targetThread.lineage.launchedFromThreadId, launched);
 
       // A link's delegated task names its parent there; only a link's launch may.
       const delegatedFrom = {
