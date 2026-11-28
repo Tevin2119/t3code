@@ -180,6 +180,28 @@ const isShallowUpstreamCommit = Effect.fn("HermesMaintenance.isShallowUpstreamCo
 });
 
 /**
+ * The home that owns the checkout when the instance's own home only borrows it, else null.
+ * The official installer puts the checkout at `<home>/hermes-agent`. The updater pauses the
+ * gateways of the home it runs in, so under a borrowing home the owner's keep the venv locked.
+ */
+const findOwningHome = Effect.fn("HermesMaintenance.findOwningHome")(function* (
+  checkout: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const instanceHome = env.HERMES_HOME?.trim();
+  if (!instanceHome || path.basename(checkout).toLowerCase() !== "hermes-agent") return null;
+  const owner = path.dirname(checkout);
+  const fromOwner = path.relative(normalizeCommandPath(owner), normalizeCommandPath(instanceHome));
+  // The owner itself, or one of its profiles, already sees the owner's gateways.
+  if (!fromOwner.startsWith("..") && !path.isAbsolute(fromOwner)) return null;
+  return (yield* fs.exists(path.join(owner, "config.yaml")).pipe(Effect.orElseSucceed(() => false)))
+    ? owner
+    : null;
+});
+
+/**
  * `hermes update` pulls a git checkout and reinstalls its dependencies. Other installs
  * (pip, uv, Docker, Nix) are replaced by the tool that made them, so they stay manual.
  */
@@ -212,6 +234,7 @@ export const makeHermesMaintenance = (
         manualCommand: "hermes update",
       });
     }
+    const owningHome = yield* findOwningHome(checkout, context.env);
     return makeProviderMaintenanceCapabilities({
       provider: DRIVER,
       packageName: null,
@@ -220,7 +243,7 @@ export const makeHermesMaintenance = (
       updateArgs: ["update", "--yes"],
       updateLockKey: `hermes-git:${normalizeCommandPath(checkout)}`,
       platform: context.platform,
-      env: context.env,
+      env: owningHome === null ? context.env : { ...context.env, HERMES_HOME: owningHome },
     });
   }),
 });
