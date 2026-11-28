@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
+import { BellIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
 import { deliveryEnvironment, useDeliveryAct, usePersonName } from "../../state/delivery";
@@ -14,7 +15,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { Input } from "../ui/input";
 import { EngineDownNotice } from "./EnginePanel";
 
 export function BoardEngineNotice(props: ComponentProps<typeof EngineDownNotice>) {
@@ -90,91 +90,98 @@ export function BoardNotice({
 }
 
 /**
- * Closes one engine notice, with the approval passphrase. The engine opens it again by itself if
- * the problem comes back, so closing only clears what has stopped happening.
+ * The board's engine notices behind one button with their count, listed in a dialog. Closing
+ * needs no passphrase: the engine raises a notice again by itself if it happens again, so
+ * closing only clears what has stopped happening.
  */
-export function CloseNoticeButton({
+export function BoardNotices({
   environmentId,
-  notice,
+  notices,
   onClosed,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly notice: { readonly key: string; readonly text: string };
+  readonly notices: ReadonlyArray<{
+    readonly key: string;
+    readonly text: string;
+    readonly count: number;
+  }>;
   readonly onClosed: () => void;
 }) {
+  const gt = useGT();
   const act = useDeliveryAct(environmentId, "close engine notice");
   const person = usePersonName();
   const [open, setOpen] = useState(false);
-  const [approval, setApproval] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  if (notices.length === 0) return null;
 
-  const close = async () => {
+  const close = async (keys: ReadonlyArray<string>) => {
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    const result = await act("/api/notices/close", {
-      notice: notice.key,
-      key: approval,
-      why: person ? `closed by ${person}` : "closed by a person",
-    });
-    // The key is dropped after every use, whether it worked or not.
-    setApproval("");
-    setBusy(false);
-    if (!result.ok) {
-      setProblem(result.why);
-      return;
+    const why = person ? `closed by ${person}` : "closed by a person";
+    for (const key of keys) {
+      const result = await act("/api/notices/close", { notice: key, why });
+      if (!result.ok) {
+        setProblem(result.why);
+        break;
+      }
     }
-    setOpen(false);
+    setBusy(false);
     onClosed();
   };
 
+  const label = gt("{count, plural, one {{count} engine notice} other {{count} engine notices}}", {
+    count: notices.length,
+  });
   return (
     <>
-      <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
-        Close
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) {
-            setApproval("");
-            setProblem(null);
-          }
-        }}
-      >
+      <div className="shrink-0 px-4 pt-2">
+        <Button size="xs" variant="outline" onClick={() => setOpen(true)} data-board-notices>
+          <BellIcon aria-hidden="true" />
+          {label}
+        </Button>
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>Close engine notice</DialogTitle>
+            <DialogTitle>{gt("Engine notices")}</DialogTitle>
           </DialogHeader>
           <DialogPanel className="space-y-3">
-            <p className="text-sm">{notice.text}</p>
             <p className="text-xs text-muted-foreground">
-              The engine shows it again if this happens again. Use this environment's approval
-              passphrase, or its terminal key if no passphrase is set. T3 does not save it.
+              {gt("The engine shows a notice again if it happens again.")}
             </p>
-            <Input
-              type="password"
-              name="delivery-notice-approval"
-              autoComplete="current-password"
-              aria-label="Approval passphrase or terminal key"
-              placeholder="Approval passphrase or terminal key"
-              value={approval}
-              onChange={(event) => setApproval(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && approval) void close();
-              }}
-              disabled={busy}
-            />
+            <ul className="space-y-2">
+              {notices.map((notice) => (
+                <li key={notice.key} className="flex items-start gap-2">
+                  <p className="min-w-0 flex-1 text-sm">
+                    {notice.text}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      {gt("{count, plural, one {Seen once.} other {Seen {count} times.}}", {
+                        count: notice.count,
+                      })}
+                    </span>
+                  </p>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => void close([notice.key])}
+                  >
+                    {gt("Close")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
             {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
           </DialogPanel>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button onClick={() => void close()} disabled={busy || !approval}>
-              Close notice
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void close(notices.map((notice) => notice.key))}
+            >
+              {gt("Close all")}
             </Button>
           </DialogFooter>
         </DialogPopup>

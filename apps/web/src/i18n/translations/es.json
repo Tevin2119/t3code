@@ -13457,5 +13457,9 @@
   "b8591f901daf77a1": "Send reply",
   "2750acd6cf1c03c1": "Send message",
   "76d2be8ba55dd53e": "Give the instruction",
-  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended."
+  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
+  "70fe34f2a15ef652": "{count, plural, one {{count} aviso del motor} other {{count} avisos del motor}}",
+  "7da55961fff67c3c": "Avisos del motor",
+  "960457d63e89057b": "El motor vuelve a mostrar un aviso si vuelve a ocurrir.",
+  "e4f757addabe005d": "{count, plural, one {Visto una vez.} other {Visto {count} veces.}}"
 }
