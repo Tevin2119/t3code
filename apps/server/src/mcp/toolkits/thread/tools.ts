@@ -158,7 +158,7 @@ const threadConfiguration = Schema.Struct({
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. The permission mode stays unless the new provider cannot run it; the result names the mode. Values from `orchestrator_capabilities`.",
+    "Read a thread's provider, model and modes, or set provider, model and options with `modelSelection` from `orchestrator_capabilities`. Omit `threadId` for this thread. Modes stay where possible.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
