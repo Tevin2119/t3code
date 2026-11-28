@@ -27,6 +27,13 @@ const DRIVER = ProviderDriverKind.make("hermes");
 // PyPI's `hermes-agent` lags the releases and npm's is an unofficial bridge.
 const LATEST_RELEASE = "https://api.github.com/repos/NousResearch/hermes-agent/releases/latest";
 const decodeRelease = Schema.decodeUnknownEffect(Schema.Struct({ tag_name: Schema.String }));
+const UPSTREAM_REPOSITORY = "NousResearch/hermes-agent";
+const UPSTREAM_REMOTE =
+  /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)NousResearch\/hermes-agent(?:\.git)?\/?$/i;
+const decodeCompare = Schema.decodeUnknownEffect(Schema.Struct({ behind_by: Schema.Number }));
+
+/** Whether a commit is already part of upstream's main branch; false when that is not known. */
+export type IsUpstreamCommit = (sha: string) => Effect.Effect<boolean>;
 
 /** Runs a short, non-interactive command and returns its stdout when it exits 0, else null. */
 const readCommandOutput = Effect.fn("HermesMaintenance.readCommandOutput")(function* (
@@ -136,10 +143,49 @@ const countUnpushedCommits = (checkout: string, env: NodeJS.ProcessEnv) =>
   );
 
 /**
+ * The installer's shallow checkout shares no history with an upstream tip fetched at depth 1,
+ * so git counts upstream's own commits as unpushed. The commit is then looked up on upstream.
+ */
+const isShallowUpstreamCommit = Effect.fn("HermesMaintenance.isShallowUpstreamCommit")(function* (
+  checkout: string,
+  env: NodeJS.ProcessEnv,
+  isUpstreamCommit: IsUpstreamCommit,
+) {
+  const [shallow, head, upstream] = (
+    (yield* readCommandOutput(
+      "git",
+      [
+        "-C",
+        checkout,
+        "rev-parse",
+        "--is-shallow-repository",
+        "HEAD",
+        "--abbrev-ref",
+        "@{upstream}",
+      ],
+      env,
+    )) ?? ""
+  )
+    .split("\n")
+    .map((line) => line.trim());
+  if (shallow !== "true" || upstream !== "origin/main" || !/^[0-9a-f]{40}$/.test(head ?? "")) {
+    return false;
+  }
+  const origin = yield* readCommandOutput(
+    "git",
+    ["-C", checkout, "config", "--get", "remote.origin.url"],
+    env,
+  );
+  return UPSTREAM_REMOTE.test(origin?.trim() ?? "") && (yield* isUpstreamCommit(head!));
+});
+
+/**
  * `hermes update` pulls a git checkout and reinstalls its dependencies. Other installs
  * (pip, uv, Docker, Nix) are replaced by the tool that made them, so they stay manual.
  */
-export const hermesMaintenance: ProviderMaintenanceCapabilitiesResolver = {
+export const makeHermesMaintenance = (
+  isUpstreamCommit: IsUpstreamCommit,
+): ProviderMaintenanceCapabilitiesResolver => ({
   resolve: Effect.fn("HermesMaintenance.resolve")(function* (context) {
     if (!context) {
       return makeManualOnlyProviderMaintenanceCapabilities({
@@ -153,7 +199,12 @@ export const hermesMaintenance: ProviderMaintenanceCapabilitiesResolver = {
       ? null
       : yield* findHermesCheckout(context);
     // An unknown count is treated as unsafe, so a failed check never runs the updater.
-    if (checkout === null || (yield* countUnpushedCommits(checkout, context.env)) !== 0) {
+    const unpushed = checkout === null ? null : yield* countUnpushedCommits(checkout, context.env);
+    if (
+      checkout === null ||
+      unpushed === null ||
+      (unpushed !== 0 && !(yield* isShallowUpstreamCommit(checkout, context.env, isUpstreamCommit)))
+    ) {
       return makeManualOnlyProviderMaintenanceCapabilities({
         provider: DRIVER,
         packageName: null,
@@ -172,7 +223,9 @@ export const hermesMaintenance: ProviderMaintenanceCapabilitiesResolver = {
       env: context.env,
     });
   }),
-};
+});
+
+export const hermesMaintenance = makeHermesMaintenance(() => Effect.succeed(false));
 
 export const makeHermesMaintenanceResolution = Effect.fn("HermesMaintenance.make")(function* (
   options: Parameters<typeof resolveProviderMaintenanceCapabilitiesEffect>[1],
@@ -195,10 +248,31 @@ export const makeHermesMaintenanceResolution = Effect.fn("HermesMaintenance.make
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
     );
+  const isUpstreamCommit: IsUpstreamCommit = (sha) =>
+    client
+      .execute(
+        HttpClientRequest.get(
+          `https://api.github.com/repos/${UPSTREAM_REPOSITORY}/compare/${sha}...main?per_page=1`,
+        ).pipe(
+          HttpClientRequest.setHeader("accept", "application/vnd.github+json"),
+          HttpClientRequest.setHeader("user-agent", "t3code"),
+        ),
+      )
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap((response) => response.json),
+        Effect.flatMap(decodeCompare),
+        // Nothing reachable from the commit is missing from main.
+        Effect.map((compare) => compare.behind_by === 0),
+        Effect.timeoutOption("4 seconds"),
+        Effect.map(Option.getOrElse(() => false)),
+        Effect.orElseSucceed(() => false),
+      );
   const resolveInstallation = yield* makeCachedProviderMaintenanceResolution(
-    resolveProviderMaintenanceCapabilitiesEffect(hermesMaintenance, options).pipe(
-      Effect.provideContext(services),
-    ),
+    resolveProviderMaintenanceCapabilitiesEffect(
+      makeHermesMaintenance(isUpstreamCommit),
+      options,
+    ).pipe(Effect.provideContext(services)),
   );
   const resolve: typeof resolveInstallation = (refreshOptions) =>
     resolveInstallation(refreshOptions).pipe(
