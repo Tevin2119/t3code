@@ -24,6 +24,7 @@ import { parseGenericCliVersion } from "@t3tools/provider-core/server/snapshotPr
 
 import {
   hermesMaintenance,
+  makeHermesMaintenance,
   makeHermesMaintenanceResolution,
   parseHermesInstall,
 } from "./HermesMaintenance.ts";
@@ -49,6 +50,8 @@ const layerSpawner = (
   answers: {
     readonly git: { readonly stdout: string; readonly code: number };
     readonly version?: { readonly stdout: string; readonly code: number };
+    /** What `git rev-parse` and `git config` say about the checkout; both fail when absent. */
+    readonly repository?: { readonly revParse: string; readonly origin: string };
     /** The launcher never exits and ignores SIGTERM, so only a forced kill ends it. */
     readonly versionHangs?: boolean;
     readonly onForcedKill?: () => void;
@@ -69,8 +72,18 @@ const layerSpawner = (
         env: spawned.options.env,
         shell: spawned.options.shell,
       });
-      const isGit = [spawned.command, ...spawned.args].join(" ").includes("rev-list");
-      const result = isGit ? answers.git : (answers.version ?? { stdout: "", code: 1 });
+      const line = [spawned.command, ...spawned.args].join(" ");
+      const isGit = line.includes("rev-list");
+      const repository = line.includes("rev-parse")
+        ? answers.repository?.revParse
+        : line.includes("remote.origin.url")
+          ? answers.repository?.origin
+          : undefined;
+      const result = isGit
+        ? answers.git
+        : repository !== undefined
+          ? { stdout: repository, code: 0 }
+          : (answers.version ?? { stdout: "", code: 1 });
       const hangs = !isGit && answers.versionHangs === true;
       const forceKillAfter = spawned.options.forceKillAfter;
       return Effect.succeed(
@@ -177,6 +190,116 @@ it.layer(NodeServices.layer)("HermesMaintenance", (it) => {
       expect(capabilities.manualCommand).toBe("hermes update");
     }).pipe(Effect.provide(layerGit(git, []))),
   );
+
+  const HEAD = "f8456248d94eb76a1528968f061ed397c9e26db5";
+  const shallowOnMain = {
+    revParse: `true\n${HEAD}\norigin/main\n`,
+    origin: "https://github.com/NousResearch/hermes-agent.git\n",
+  };
+  const resolveShallow = (
+    repository: typeof shallowOnMain,
+    isUpstreamCommit: (sha: string) => Effect.Effect<boolean>,
+  ) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { home } = yield* makeCheckout();
+      const commandPath = path.join(home, "bin", "hermes");
+      return yield* makeHermesMaintenance(isUpstreamCommit).resolve({
+        binaryPath: "hermes",
+        resolvedCommandPath: commandPath,
+        realCommandPath: commandPath,
+        env: {},
+        platform: "linux",
+      });
+    }).pipe(Effect.provide(layerSpawner({ git: { stdout: "2\n", code: 0 }, repository }, [])));
+
+  it.effect("updates a shallow checkout whose counted commits are upstream's own", () =>
+    Effect.gen(function* () {
+      const asked: string[] = [];
+      const capabilities = yield* resolveShallow(shallowOnMain, (sha) =>
+        Effect.sync(() => {
+          asked.push(sha);
+          return true;
+        }),
+      );
+
+      expect(capabilities.update).toMatchObject({ args: ["update", "--yes"] });
+      expect(asked).toEqual([HEAD]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "upstream does not have its commit", repository: shallowOnMain, onUpstream: false },
+    {
+      name: "has full history",
+      repository: { ...shallowOnMain, revParse: `false\n${HEAD}\norigin/main\n` },
+      onUpstream: true,
+    },
+    {
+      name: "tracks another branch",
+      repository: { ...shallowOnMain, revParse: `true\n${HEAD}\norigin/dev\n` },
+      onUpstream: true,
+    },
+    {
+      name: "comes from a fork",
+      repository: { ...shallowOnMain, origin: "https://github.com/me/hermes-agent.git\n" },
+      onUpstream: true,
+    },
+  ])("keeps a checkout with counted commits manual when it $name", ({ repository, onUpstream }) =>
+    Effect.gen(function* () {
+      const capabilities = yield* resolveShallow(repository, () => Effect.succeed(onUpstream));
+
+      expect(capabilities.update).toBeNull();
+      expect(capabilities.manualCommand).toBe("hermes update");
+    }),
+  );
+
+  it.effect("asks GitHub whether a shallow checkout's commit is on upstream main", () => {
+    const requested: string[] = [];
+    const version = { stdout: "", code: 0 };
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { checkout } = yield* makeCheckout();
+      version.stdout = versionOutput(checkout);
+      // A launcher the host can resolve: Windows only runs files with an executable extension.
+      const wrapper = path.join(
+        yield* fs.makeTempDirectoryScoped(),
+        (yield* HostProcess.Platform) === "win32" ? "hermes.cmd" : "hermes",
+      );
+      yield* fs.writeFileString(wrapper, "#!/bin/sh\n");
+      yield* fs.chmod(wrapper, 0o755);
+      const resolve = yield* makeHermesMaintenanceResolution({
+        binaryPath: wrapper,
+        env: { PATH: "/usr/bin:/bin" },
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              requested.push(request.url);
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({ status: "ahead", ahead_by: 44101, behind_by: 0 }),
+                ),
+              );
+            }),
+          ),
+        ),
+      );
+
+      const capabilities = yield* resolve();
+
+      expect(capabilities.update).toMatchObject({ args: ["update", "--yes"] });
+      expect(requested).toHaveLength(1);
+      expect(requested[0]).toContain(`/repos/NousResearch/hermes-agent/compare/${HEAD}...main`);
+    }).pipe(
+      Effect.provide(
+        layerSpawner({ git: { stdout: "2\n", code: 0 }, repository: shallowOnMain, version }, []),
+      ),
+    );
+  });
 
   it.effect("leaves an install without a checkout manual and names the command", () =>
     Effect.gen(function* () {
