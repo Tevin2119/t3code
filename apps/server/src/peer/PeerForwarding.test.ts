@@ -33,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
@@ -303,6 +304,71 @@ it.effect(
     );
   },
 );
+
+it.effect("waits out a linked owner's release swap that lasts longer than 15 seconds", () => {
+  const remote = EnvironmentId.make("remote");
+  const boards = [
+    {
+      id: "work",
+      title: "Shared",
+      icon: null,
+      description: "",
+      counts: { tasks: 0, waitingOnYou: 0, questions: 0 },
+    },
+  ];
+  const asked: Array<boolean | undefined> = [];
+  return Effect.gen(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const read = yield* forwarding
+      .linkedDelivery({ peerEnvironmentId: remote, fresh: true }, { operation: "boards" })
+      .pipe(Effect.forkScoped);
+    // The client's own retries carry the read through a 30 second swap there.
+    yield* TestClock.adjust("30 seconds");
+    expect(yield* Fiber.join(read)).toEqual({
+      environmentId: remote,
+      diagnostic: null,
+      data: { boards },
+    });
+    // A read is the kind of call the client may send again.
+    expect(asked).toEqual([true]);
+  }).pipe(
+    Effect.provide([
+      PeerForwarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.mock(PeerLinks.PeerLinks)({
+              enabled: Effect.succeed(true),
+              get: () =>
+                Effect.gen(function* () {
+                  const now = yield* DateTime.now;
+                  return Option.some({
+                    environmentId: remote,
+                    label: "Remote",
+                    urls: ["http://test.invalid"],
+                    access: "full-access",
+                    linkedAt: DateTime.makeUnsafe(0),
+                    expiresAt: DateTime.add(now, { hours: 1 }),
+                    lastReachedAt: null,
+                    lastError: null,
+                  } satisfies PeerLink);
+                }),
+            }),
+            Layer.mock(PeerMcpClient.PeerMcpClient)({
+              call: (request) =>
+                Effect.sync(() => asked.push(request.idempotent)).pipe(
+                  Effect.andThen(Effect.sleep("25 seconds")),
+                  Effect.as({ environmentId: remote, diagnostic: null, data: { boards } } as never),
+                ),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({}),
+          ),
+        ),
+      ),
+      DeliveryService.layerTest,
+    ]),
+  );
+});
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");

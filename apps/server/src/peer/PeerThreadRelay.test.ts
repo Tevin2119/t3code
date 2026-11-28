@@ -1,6 +1,7 @@
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
+  DeliveryError,
   EnvironmentId,
   EventId,
   type OrchestrationV2StoredEvent,
@@ -70,7 +71,7 @@ const archived = (sequence: number): OrchestrationV2StoredEvent => ({
  * completes when B's stream of them is torn down.
  */
 const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(function* (
-  taskThread: "marker" | "shared" | false,
+  taskThread: "marker" | "shared" | "engine-down" | false,
 ) {
   const live = yield* Queue.unbounded<OrchestrationV2StoredEvent, Cause.Done>();
   const closed = yield* Deferred.make<void>();
@@ -94,9 +95,11 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
     Effect.map(DeliveryService.DeliveryService, (service) => ({
       ...service,
       ownerTiedThreads: () =>
-        Effect.succeed({
-          ties: new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
-        }),
+        taskThread === "engine-down"
+          ? Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." }))
+          : Effect.succeed({
+              ties: new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
+            }),
     })),
   ).pipe(Layer.provide(DeliveryService.layerTest));
   const peer = yield* servePeer(box, Layer.empty, LinkThreadHttp.layer).pipe(
@@ -260,6 +263,44 @@ it.effect.each(["marker", "shared"] as const)(
         }
       }),
     ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
+);
+
+it.effect("answers a missing and an existing thread alike while the owner's engine is down", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const box = yield* serveBoxWithTaskThread("engine-down");
+      const laptop = yield* makeLaptop;
+      yield* linkTo(laptop.links, box);
+      const resolved = yield* laptop.links.resolve(input.environmentId);
+      const http = yield* HttpClient.HttpClient;
+      const answerOf = (route: string, thread: ThreadId) =>
+        http
+          .execute(
+            HttpClientRequest.get(`${box.url}${route}?thread=${encodeURIComponent(thread)}`).pipe(
+              HttpClientRequest.bearerToken(resolved.token),
+            ),
+          )
+          .pipe(
+            Effect.flatMap((response) =>
+              Effect.map(response.json, (body) => ({ status: response.status, body })),
+            ),
+          );
+      for (const route of [
+        PEER_LINK_THREAD_STREAM_ROUTE,
+        PEER_LINK_THREAD_HISTORY_ROUTE,
+        PEER_LINK_THREAD_ITEM_ROUTE,
+      ]) {
+        const existing = yield* answerOf(route, boxThread);
+        expect(existing).toEqual({ status: 503, body: { error: "peer_visibility_unavailable" } });
+        expect(yield* answerOf(route, ThreadId.make("thread:box-gone"))).toEqual(existing);
+      }
+      // The relay hears it as a restart to retry, not as a missing thread.
+      expect(yield* laptop.relay.subscribe(input).pipe(Stream.runHead, Effect.flip)).toMatchObject({
+        reason: "unreachable",
+        message: "Box's board is restarting. Retry in a few seconds.",
+      });
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
 );
 
 it.effect("tells a client why a linked environment's thread cannot be read", () =>

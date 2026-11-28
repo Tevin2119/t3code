@@ -32,7 +32,6 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Logger from "effect/Logger";
 import * as Deferred from "effect/Deferred";
-import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -50,6 +49,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as DeliveryService from "./DeliveryService.ts";
+import { filterPeerThreadRows } from "./linkedThreadAccess.ts";
 import * as DeliveryThreadSession from "./DeliveryThreadSession.ts";
 import {
   DiscoveryDelivery,
@@ -820,9 +820,10 @@ it.effect("treats an applied linked action as done when its answer is in a newer
   }).pipe(Effect.provide(layer(fake, { prefix: "t3-delivery-link-newer-" })));
 });
 
-it.effect("reads the complete owner thread index and invalidates it after a write", () => {
+it.effect("reads the complete owner thread index and reads it again after a write", () => {
   const fake = engine();
   const path = "/api/task-threads";
+  fake.generation = 1;
   const threads = [
     { environmentId: linkedEnvironmentId, threadId: "ordinary/filing-thread", linked: false },
     {
@@ -849,18 +850,22 @@ it.effect("reads the complete owner thread index and invalidates it after a writ
         Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
       );
     expect((yield* index).ties).toEqual(expected);
+    // Reused only once the store generation says it is still current.
     expect((yield* index).ties).toEqual(expected);
     expect(fake.requests.map(({ method, path, search }) => [method, path + search])).toEqual([
       ["GET", path],
+      ["GET", "/api/generation"],
     ]);
     yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: true });
+    fake.generation = 2;
     fake.replies = { ...fake.replies, [path]: { threads: [] } };
     expect((yield* index).ties).toEqual(new Map());
     expect(fake.requests.filter((request) => request.path === path)).toHaveLength(2);
 
+    // With the engine down, nothing is known: the last index is not served.
     yield* TestClock.adjust("3 seconds");
     fake.down = true;
-    expect((yield* index).ties).toEqual(new Map());
+    expect(yield* index.pipe(Effect.flip)).toMatchObject({ reason: "unreachable" });
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-index-" })));
 });
 
@@ -945,13 +950,11 @@ it.effect(
       expect((yield* Fiber.join(read)).ties).toEqual(new Map([[thread, false]]));
       expect(fake.requests.map(({ method }) => method)).toEqual(["GET", "POST", "GET", "GET"]);
 
-      // A write keeps the last good index, marked as written since, for the fence to doubt.
       yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: true });
       fake.down = true;
-      expect(yield* delivery.ownerTiedThreads(linkedEnvironmentId)).toMatchObject({
-        ties: new Map([[thread, false]]),
-        stale: { writtenSince: true },
-      });
+      expect(yield* delivery.ownerTiedThreads(linkedEnvironmentId).pipe(Effect.flip)).toMatchObject(
+        { reason: "unreachable" },
+      );
     }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-slow-write-" })));
   },
 );
@@ -991,7 +994,6 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
   return Effect.gen(function* () {
     const delivery = yield* DeliveryService.DeliveryService;
     const index = delivery.ownerTiedThreads(linkedEnvironmentId);
-    const goodAt = yield* Clock.currentTimeMillis;
     fake.beforeRequest = (url) =>
       url.pathname === path ? TestClock.adjust("1 second") : Effect.void;
     expect((yield* index).ties).toEqual(
@@ -1010,15 +1012,10 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
     yield* Deferred.await(started);
     const second = yield* index.pipe(Effect.result, Effect.forkScoped);
     yield* TestClock.adjust("4 seconds");
+    // The timed-out refresh fails, and the caller queued behind it hears that failure at once.
     expect(yield* Fiber.join(first)).toMatchObject({
-      _tag: "Success",
-      success: {
-        ties: new Map([
-          [thread, true],
-          [other, false],
-        ]),
-        stale: { requestedAt: goodAt, writtenSince: false },
-      },
+      _tag: "Failure",
+      failure: { reason: "unreachable" },
     });
     expect(yield* Fiber.join(second)).toEqual(yield* Fiber.join(first));
     expect(fake.requests.filter((request) => request.path === path)).toHaveLength(2);
@@ -1033,41 +1030,104 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-timeout-" })));
 });
 
-it.effect("trusts the last good owner index while the store generation holds", () => {
+const peerThreads = (ids: ReadonlyArray<ThreadId>) => ({
+  getLegacyLaunchAncestor: () => Effect.succeed(null),
+  getThreadShell: (id: ThreadId) =>
+    Effect.succeed(
+      ids.includes(id)
+        ? {
+            id,
+            deletedAt: null,
+            createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+            creationSource: "mcp" as const,
+            lineage: {
+              rootThreadId: id,
+              parentThreadId: null,
+              relationshipToParent: null,
+              launchedFromThreadId: null,
+            },
+          }
+        : null,
+    ),
+});
+
+it.effect("reuses an owner index only while the store generation holds", () => {
   const fake = engine();
   const path = "/api/task-threads";
-  const thread = threadId("shared-filing-thread");
+  const thread = threadId("plain-filing-thread");
   fake.generation = 4;
   let indexDown = false;
+  let ties: ReadonlyArray<{ environmentId: string; threadId: string; linked: boolean }> = [];
   fake.reply = (request) =>
     request.path === path
       ? indexDown
         ? { body: { error: "restarting" }, status: 503 }
-        : {
-            body: {
-              threads: [{ environmentId: linkedEnvironmentId, threadId: thread, linked: true }],
-            },
-          }
+        : { body: { threads: ties } }
       : undefined;
   return Effect.gen(function* () {
     const delivery = yield* DeliveryService.DeliveryService;
-    const index = delivery.ownerTiedThreads(linkedEnvironmentId);
-    const goodAt = yield* Clock.currentTimeMillis;
-    expect(yield* index).toEqual({ ties: new Map([[thread, true]]) });
+    // As a peer's own call, which reaches the engine only through the owner index format.
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual([thread]);
 
     // The index read fails, but nothing in the store moved since: the old index is exact.
     indexDown = true;
     yield* TestClock.adjust("3 seconds");
-    expect(yield* index).toEqual({ ties: new Map([[thread, true]]) });
+    expect(yield* visible).toEqual([thread]);
 
-    // Once the store moves, the old index is only the last known one.
+    // Outside this process the store moves, tying the thread to a Private board, and the
+    // refresh fails: nothing is known, so the peer hears retry, not the old index.
     fake.generation = 5;
+    ties = [{ environmentId: linkedEnvironmentId, threadId: thread, linked: false }];
     yield* TestClock.adjust("3 seconds");
-    expect(yield* index).toEqual({
-      ties: new Map([[thread, true]]),
-      stale: { requestedAt: goodAt, writtenSince: false },
+    expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+      code: "peer_visibility_unavailable",
     });
+
+    // Once the engine answers, the thread is hidden.
+    indexDown = false;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([]);
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-generation-" })));
+});
+
+it.effect("reads the index again when the store moved since a moment ago", () => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("shared-filing-thread");
+  fake.generation = 4;
+  let linked = true;
+  fake.reply = (request) =>
+    request.path === path
+      ? { body: { threads: [{ environmentId: linkedEnvironmentId, threadId: thread, linked }] } }
+      : undefined;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    // As a peer's own call, which reaches the engine only through the owner index format.
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual([thread]);
+    // The board turns private outside this process, with no time passing here.
+    linked = false;
+    fake.generation = 5;
+    expect(yield* visible).toEqual([]);
+    expect(fake.requests.map((request) => request.path)).toEqual([path, "/api/generation", path]);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-outside-hide-" })));
 });
 
 it.effect.each([

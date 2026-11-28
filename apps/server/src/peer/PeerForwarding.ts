@@ -190,6 +190,9 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
 
 const isRuntimeMode = Schema.is(RuntimeMode);
 
+/** Longer than the peer client's own retry of a safe call, about 45 seconds, so that decides. */
+const READ_TIMEOUT = "60 seconds";
+
 const linkStorageFailure = (error: PeerLinkError) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
 
@@ -373,8 +376,9 @@ const make = Effect.gen(function* () {
         })),
       ),
     );
+    // A read outlasts the client's own bounded retry through a release swap there.
     const call = (action ? actCall : readCall).pipe(
-      Effect.timeout("15 seconds"),
+      Effect.timeout(action ? "15 seconds" : READ_TIMEOUT),
       Effect.map((result) =>
         result.environmentId === environmentId
           ? result
@@ -503,7 +507,7 @@ const make = Effect.gen(function* () {
         idempotent: !acting,
       })
       .pipe(
-        Effect.timeout(carriesBundle ? "60 seconds" : "15 seconds"),
+        Effect.timeout(carriesBundle || !acting ? READ_TIMEOUT : "15 seconds"),
         Effect.mapError(
           () =>
             new DeliveryError({

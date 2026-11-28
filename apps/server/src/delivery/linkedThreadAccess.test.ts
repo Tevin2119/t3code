@@ -76,14 +76,9 @@ it.effect("reads each thread in a launch chain once per linked list", () =>
 describe("while the owner's engine cannot answer", () => {
   const plain = ThreadId.make("plain");
   const hidden = ThreadId.make("hidden-task");
-  const shared = ThreadId.make("shared-task");
-  const fresh = ThreadId.make("made-after-the-index");
-  const builtAt = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-06-01T00:00:00.000Z"));
   const shells = new Map([
     [plain, shellAt(plain, "2026-01-01T00:00:00.000Z")],
     [hidden, shellAt(hidden, "2026-01-01T00:00:00.000Z")],
-    [shared, shellAt(shared, "2026-01-01T00:00:00.000Z")],
-    [fresh, shellAt(fresh, "2026-07-01T00:00:00.000Z")],
   ]);
   const threads = {
     getLegacyLaunchAncestor: () => Effect.succeed(null),
@@ -102,37 +97,24 @@ describe("while the owner's engine cannot answer", () => {
       ),
       Effect.provide(DeliveryService.layerTestWithThreadIndex({})),
     );
-  const lastGood = () =>
-    Effect.succeed({
-      ties: new Map([
-        [hidden, false],
-        [shared, true],
-      ]),
-      stale: { requestedAt: builtAt, writtenSince: false },
-    });
+  const down = () =>
+    Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." }));
 
-  it.effect("answers a retryable error rather than an empty list", () =>
-    Effect.gen(function* () {
-      const failure = yield* list([plain], () =>
-        Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." })),
-      ).pipe(Effect.flip);
-      expect(failure).toMatchObject({ code: "peer_visibility_unavailable" });
-    }),
-  );
-
-  it.effect("still hides a thread its last good index says is hidden", () =>
-    Effect.gen(function* () {
-      expect(yield* list([plain, hidden], lastGood)).toEqual([plain]);
-    }),
-  );
-
+  // An empty list too, or it would tell a project with hidden threads from an empty one.
   it.effect.each([
-    { name: "a thread made after the index", id: fresh },
-    { name: "a shared task thread, whose board may have turned private", id: shared },
-  ])("answers retryable for $name", ({ id }) =>
+    { name: "a list of threads", ids: [plain] },
+    { name: "an empty list", ids: [] },
+  ])("answers $name with a retryable error rather than an empty list", ({ ids }) =>
     Effect.gen(function* () {
-      const failure = yield* list([plain, id], lastGood).pipe(Effect.flip);
+      const failure = yield* list(ids, down).pipe(Effect.flip);
       expect(failure).toMatchObject({ code: "peer_visibility_unavailable" });
+    }),
+  );
+
+  it.effect("hides a thread the current index says is hidden, once the engine answers", () =>
+    Effect.gen(function* () {
+      const current = () => Effect.succeed({ ties: new Map([[hidden, false]]) });
+      expect(yield* list([plain, hidden], current)).toEqual([plain]);
     }),
   );
 });

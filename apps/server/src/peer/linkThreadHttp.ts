@@ -93,25 +93,26 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
   const threads = yield* ThreadManagement.ThreadManagementService;
+  // The index comes first: while it is unknown, a missing thread and a hidden one answer alike.
+  const visibility = Effect.fn("linkThreadHttp.visibility")(function* (threadId: ThreadId) {
+    const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
+    if (ownerTied._tag === "None") return "unknown" as const;
+    const current = yield* threads.getThreadShell(threadId).pipe(Effect.option);
+    if (current._tag === "None") return "unreadable" as const;
+    if (current.value === null || current.value.deletedAt !== null) return "hidden" as const;
+    return yield* peerThreadVisibility(current.value, threads, delivery, ownerTied.value, false);
+  });
+  const admitted = yield* visibility(ThreadId.make(threadId));
+  if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
+  if (admitted === "unreadable") return refusal(500, "thread_read_failed");
+  if (admitted === "hidden") return refusal(404, "thread_not_found");
   const shell = yield* threads.getThreadShell(ThreadId.make(threadId)).pipe(Effect.option);
   if (shell._tag === "None") return refusal(500, "thread_read_failed");
   if (shell.value === null || shell.value.deletedAt !== null) {
     return refusal(404, "thread_not_found");
   }
-  const resolvedId = shell.value.id;
-  const visibility = Effect.gen(function* () {
-    const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
-    if (ownerTied._tag === "None") return "unknown" as const;
-    const current = yield* threads.getThreadShell(resolvedId).pipe(Effect.option);
-    if (current._tag === "None" || current.value === null || current.value.deletedAt !== null)
-      return "hidden" as const;
-    return yield* peerThreadVisibility(current.value, threads, delivery, ownerTied.value, false);
-  });
-  // A thread whose visibility is unknown is never served, but a stream that loses it ends.
-  const deliveryTied = visibility.pipe(Effect.map((seen) => seen !== "visible"));
-  const admitted = yield* visibility;
-  if (admitted === "hidden") return refusal(404, "thread_not_found");
-  if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
+  // A thread whose visibility is unknown is never served, so a stream that loses it ends.
+  const deliveryTied = visibility(shell.value.id).pipe(Effect.map((seen) => seen !== "visible"));
   return {
     threadId: shell.value.id,
     deliveryTied,
