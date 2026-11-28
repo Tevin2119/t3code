@@ -137,6 +137,36 @@ const makeCheckout = Effect.fn("HermesMaintenance.test.makeCheckout")(function* 
 
 it.layer(NodeServices.layer)("HermesMaintenance", (it) => {
   it.effect.each([
+    { name: "another home", instanceHome: (_home: string, other: string) => other, owned: true },
+    {
+      name: "a profile of the owning home",
+      instanceHome: (home: string) => `${home}/profiles/work`,
+      owned: false,
+    },
+  ])("runs the updater in the home that owns the checkout for $name", ({ instanceHome, owned }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { home, checkout } = yield* makeCheckout();
+      yield* fs.writeFileString(path.join(home, "config.yaml"), "");
+      const env = { HERMES_HOME: instanceHome(home, yield* fs.makeTempDirectoryScoped()) };
+      const commandPath = path.join(checkout, "venv", "bin", "hermes");
+
+      const capabilities = yield* hermesMaintenance.resolve({
+        binaryPath: "hermes",
+        resolvedCommandPath: commandPath,
+        realCommandPath: commandPath,
+        env,
+        platform: "linux",
+      });
+
+      expect(capabilities.update?.env?.HERMES_HOME).toBe(
+        owned ? path.dirname(checkout) : env.HERMES_HOME,
+      );
+    }).pipe(Effect.provide(layerGit({ stdout: "0\n", code: 0 }, []))),
+  );
+
+  it.effect.each([
     { name: "the checkout's own venv", launcher: ["hermes-agent", "venv", "bin", "hermes"] },
     { name: "a launcher beside the checkout", launcher: ["bin", "hermes"] },
   ])("updates a git checkout launched from $name with hermes update", ({ launcher }) => {
