@@ -12,11 +12,15 @@ import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { hermesModelSlug } from "./acp/HermesAcpSupport.ts";
+import { hermesHome } from "./hermesUsageLimits.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -121,17 +125,52 @@ export function parseHermesAuthStatus(output: string): boolean {
   return /:\s*logged in\b/i.test(output);
 }
 
+const decodeProviderModelsCache = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Record(Schema.String, Schema.Struct({ models: Schema.Array(Schema.String) })),
+  ),
+);
+
+/** The models Hermes' own picker lists for a provider, from its model cache file. */
+export function parseHermesProviderModels(
+  contents: string,
+  provider: string,
+): ReadonlyArray<string> {
+  const cache = Option.getOrUndefined(decodeProviderModelsCache(contents));
+  return cache?.[provider.trim().toLowerCase()]?.models ?? [];
+}
+
+/** Read from disk: listing models over ACP would start an agent on every probe. */
+const readHermesProviderModels = Effect.fn("readHermesProviderModels")(function* (
+  provider: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fs
+    .readFileString(path.join(hermesHome(environment, path), "provider_models_cache.json"))
+    .pipe(
+      Effect.map((contents) => parseHermesProviderModels(contents, provider)),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+});
+
 /**
- * The configured pair as the one built-in model. It carries the default alias
- * so a thread that never picked a model resolves to it, and `provider:model` is
- * the id `hermes acp` reports and accepts.
+ * The configured pair, then the other models Hermes lists for that provider. The configured
+ * pair carries the default alias so a thread that never picked a model resolves to it, and
+ * `provider:model` is the id `hermes acp` reports and accepts.
  */
 export function hermesModelsFromRuntimeConfig(
   runtime: HermesRuntimeConfig | undefined,
+  providerModels: ReadonlyArray<string> = [],
 ): ReadonlyArray<ServerProviderModel> {
   if (runtime === undefined) return HERMES_FALLBACK_MODELS;
   const slug = hermesModelSlug(runtime.provider, runtime.model);
   if (!slug) return HERMES_FALLBACK_MODELS;
+  const capabilities = hermesReasoningCapabilities(runtime.reasoning);
+  const others = [...new Set(providerModels.map((model) => model.trim()))].filter(
+    (model) => model.length > 0 && hermesModelSlug(runtime.provider, model) !== slug,
+  );
   return [
     {
       slug,
@@ -139,8 +178,14 @@ export function hermesModelsFromRuntimeConfig(
       isCustom: false,
       isDefault: true,
       aliases: [HERMES_DEFAULT_MODEL],
-      capabilities: hermesReasoningCapabilities(runtime.reasoning),
+      capabilities,
     },
+    ...others.map((model) => ({
+      slug: hermesModelSlug(runtime.provider, model),
+      name: model,
+      isCustom: false,
+      capabilities,
+    })),
   ];
 }
 
@@ -272,7 +317,11 @@ export const buildInitialHermesProviderSnapshot = Effect.fn("buildInitialHermesP
 export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(function* (
   hermesSettings: HermesSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  ServerProviderDraft,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = hermesModelsFromSettings(hermesSettings.customModels);
 
@@ -374,7 +423,10 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
 
   const models = hermesModelsFromSettings(
     hermesSettings.customModels,
-    hermesModelsFromRuntimeConfig(runtime),
+    hermesModelsFromRuntimeConfig(
+      runtime,
+      yield* readHermesProviderModels(runtime.provider, environment),
+    ),
   );
   const status = yield* runHermesCliValue(
     hermesSettings,

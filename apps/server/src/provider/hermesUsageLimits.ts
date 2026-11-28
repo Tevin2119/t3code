@@ -35,7 +35,7 @@ export function parseDotenv(contents: string): Record<string, string> {
 }
 
 /** Hermes keeps its home under `%LOCALAPPDATA%`, which only Windows sets, and `~/.hermes` elsewhere. */
-function hermesHome(environment: NodeJS.ProcessEnv, path: Path.Path): string {
+export function hermesHome(environment: NodeJS.ProcessEnv, path: Path.Path): string {
   const configured = environment.HERMES_HOME?.trim();
   if (configured) return configured;
   const localAppData = environment.LOCALAPPDATA?.trim();
