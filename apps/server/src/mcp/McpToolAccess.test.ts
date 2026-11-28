@@ -583,6 +583,9 @@ it.effect.each([
   "legacy-launch",
   "legacy-descendant",
   "offline-new",
+  "offline-stale-hidden",
+  "offline-stale-shared",
+  "offline-written",
   "legacy-source",
   "owner",
   "source",
@@ -634,10 +637,16 @@ it.effect.each([
         visibility === "private" ||
         visibility === "source" ||
         visibility === "legacy-source" ||
-        visibility === "offline-known"
+        visibility === "offline-known" ||
+        visibility === "offline-stale-hidden"
       )
         index.set(id, false);
-      if (visibility === "shared" || visibility === "shared-descendant") index.set(id, true);
+      if (
+        visibility === "shared" ||
+        visibility === "shared-descendant" ||
+        visibility === "offline-stale-shared"
+      )
+        index.set(id, true);
       if (
         visibility === "descendant" ||
         visibility === "shared-descendant" ||
@@ -645,9 +654,22 @@ it.effect.each([
         visibility === "legacy-descendant"
       )
         index.set(parent, false);
-      return visibility === "offline-new"
-        ? { ties: index, uncertainAfter: DateTime.toEpochMillis(base.createdAt) - 1 }
-        : { ties: index };
+      const builtAt = DateTime.toEpochMillis(base.createdAt);
+      // A last good index from before the outage: built before or after the thread was made.
+      if (visibility === "offline-new") {
+        return { ties: index, stale: { requestedAt: builtAt - 1, writtenSince: false } };
+      }
+      if (
+        visibility === "offline-stale-hidden" ||
+        visibility === "offline-stale-shared" ||
+        visibility === "offline-written"
+      ) {
+        return {
+          ties: index,
+          stale: { requestedAt: builtAt + 1, writtenSince: visibility === "offline-written" },
+        };
+      }
+      return { ties: index };
     }),
     threadHasDeliveryBinding: (threadId) =>
       visibility === "binding-unavailable" && threadId === id
@@ -681,8 +703,15 @@ it.effect.each([
     ),
   );
   const scope = owner ? fullAccessClient : fullAccessLinkedClient;
+  // Unknown is retryable: never an invisible thread, and never one the owner can show.
+  const unknown =
+    visibility === "offline" ||
+    visibility === "offline-new" ||
+    visibility === "offline-stale-shared" ||
+    visibility === "offline-written";
   return Effect.gen(function* () {
-    const expected = owner || visible ? "ran" : "thread_not_found";
+    const expected =
+      owner || visible ? "ran" : unknown ? "peer_visibility_unavailable" : "thread_not_found";
     expect(yield* call("test_thread_target", scope, { threadId: id })).toBe(expected);
     expect(
       yield* call("test_thread_target", scope, {
@@ -692,7 +721,10 @@ it.effect.each([
     ).toBe(expected);
     expect(engineCalls).toBe(owner ? 0 : 2);
     expect(yield* call("test_thread_target", scope, { threadId: fullAccessThreadId })).toBe(
-      visibility === "offline" ? "thread_not_found" : "ran",
+      // After a write here, even an old untied thread may be tied now.
+      visibility === "offline" || visibility === "offline-written"
+        ? "peer_visibility_unavailable"
+        : "ran",
     );
   }).pipe(Effect.provide(server));
 });

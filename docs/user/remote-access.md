@@ -88,6 +88,8 @@ Link two T3 Code machines (beta) so agents on one can launch, message, delegate 
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
+While a linked machine restarts or updates, it cannot yet say which of its threads you may see, so its threads answer "retry" instead of disappearing. Agents retry reads for about 45 seconds before reporting it.
+
 ### Share boards with linked machines
 
 In the Board, choose a linked machine to see the boards it shares. On a board

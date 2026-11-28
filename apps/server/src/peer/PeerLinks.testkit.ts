@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -208,6 +209,8 @@ export const layerLinkingEnvironment = <E = never>(
   > = Sqlite.layerMemory,
 ) =>
   PeerMcpClient.layer.pipe(
+    // One try per call, so a test of a peer that is down hears it at once.
+    Layer.provide(Layer.succeed(PeerMcpClient.RetrySchedule, Schedule.recurs(0))),
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
     Layer.provideMerge(database),

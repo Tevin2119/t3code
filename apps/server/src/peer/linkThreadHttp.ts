@@ -1,6 +1,6 @@
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
-import { isFencedThread } from "../delivery/linkedThreadAccess.ts";
+import { peerThreadVisibility } from "../delivery/linkedThreadAccess.ts";
 import {
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
@@ -99,15 +99,19 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
     return refusal(404, "thread_not_found");
   }
   const resolvedId = shell.value.id;
-  const deliveryTied = Effect.gen(function* () {
+  const visibility = Effect.gen(function* () {
     const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
-    if (ownerTied._tag === "None") return true;
+    if (ownerTied._tag === "None") return "unknown" as const;
     const current = yield* threads.getThreadShell(resolvedId).pipe(Effect.option);
     if (current._tag === "None" || current.value === null || current.value.deletedAt !== null)
-      return true;
-    return yield* isFencedThread(current.value, threads, delivery, ownerTied.value, false);
+      return "hidden" as const;
+    return yield* peerThreadVisibility(current.value, threads, delivery, ownerTied.value, false);
   });
-  if (yield* deliveryTied) return refusal(404, "thread_not_found");
+  // A thread whose visibility is unknown is never served, but a stream that loses it ends.
+  const deliveryTied = visibility.pipe(Effect.map((seen) => seen !== "visible"));
+  const admitted = yield* visibility;
+  if (admitted === "hidden") return refusal(404, "thread_not_found");
+  if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
   return {
     threadId: shell.value.id,
     deliveryTied,

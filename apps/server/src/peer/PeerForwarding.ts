@@ -40,7 +40,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
-import type * as Tool from "effect/ai/Tool";
+import * as Tool from "effect/ai/Tool";
 
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked, callerLinkOrigin } from "../mcp/linkOrigin.ts";
@@ -276,6 +276,7 @@ const make = Effect.gen(function* () {
     success: Schema.Top,
     environmentId: EnvironmentId,
     params: unknown,
+    idempotent: boolean,
   ) {
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
@@ -309,6 +310,7 @@ const make = Effect.gen(function* () {
       limits,
       ...(sender === undefined ? {} : { sender }),
       success: success as Schema.Decoder<A>,
+      idempotent,
     });
   });
 
@@ -355,6 +357,7 @@ const make = Effect.gen(function* () {
       peers.call({
         ...options,
         success: linkedDeliveryResult(LinkedDeliveryResults[request.operation]),
+        idempotent: true,
       }),
     );
     // The owner applied an action it answered without a diagnostic, so data this version cannot
@@ -497,6 +500,7 @@ const make = Effect.gen(function* () {
         success: linkedHandoffPeerResult(success),
         maxResponseBytes:
           request.operation === "prepare" ? LINKED_HANDOFF_MCP_MAX_BYTES : 10 * 1024 * 1024,
+        idempotent: !acting,
       })
       .pipe(
         Effect.timeout(carriesBundle ? "60 seconds" : "15 seconds"),
@@ -763,6 +767,7 @@ const make = Effect.gen(function* () {
       OrchestratorMcpThreadReadResult,
       environmentId,
       input,
+      true,
     );
 
   const interruptThread: PeerForwarding["Service"]["interruptThread"] = (
@@ -777,6 +782,7 @@ const make = Effect.gen(function* () {
       OrchestratorMcpThreadInterruptResult,
       environmentId,
       input,
+      false,
     );
 
   const waitForThread: PeerForwarding["Service"]["waitForThread"] = (scope, environmentId, input) =>
@@ -793,6 +799,7 @@ const make = Effect.gen(function* () {
           Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
         ),
       },
+      true,
     );
 
   // While the beta is off, agents start nothing over links. Tasks already running there keep
@@ -814,7 +821,16 @@ const make = Effect.gen(function* () {
     const forwardTool = (
       args: unknown,
     ): Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure> =>
-      forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, args);
+      forward(
+        scope,
+        tool.name,
+        tool.parametersSchema,
+        tool.successSchema,
+        environmentId,
+        args,
+        Context.get(tool.annotations, Tool.Readonly) ||
+          Context.get(tool.annotations, Tool.Idempotent),
+      );
     const newest = newestPage(tool.name, params);
     const forwarded: Effect.Effect<
       Tool.Success<typeof tool>,

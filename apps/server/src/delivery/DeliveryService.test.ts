@@ -945,13 +945,13 @@ it.effect(
       expect((yield* Fiber.join(read)).ties).toEqual(new Map([[thread, false]]));
       expect(fake.requests.map(({ method }) => method)).toEqual(["GET", "POST", "GET", "GET"]);
 
+      // A write keeps the last good index, marked as written since, for the fence to doubt.
       yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: true });
       fake.down = true;
-      expect(yield* delivery.ownerTiedThreads(linkedEnvironmentId).pipe(Effect.flip)).toMatchObject(
-        {
-          reason: "unreachable",
-        },
-      );
+      expect(yield* delivery.ownerTiedThreads(linkedEnvironmentId)).toMatchObject({
+        ties: new Map([[thread, false]]),
+        stale: { writtenSince: true },
+      });
     }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-slow-write-" })));
   },
 );
@@ -1014,10 +1014,10 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
       _tag: "Success",
       success: {
         ties: new Map([
-          [thread, false],
+          [thread, true],
           [other, false],
         ]),
-        uncertainAfter: goodAt,
+        stale: { requestedAt: goodAt, writtenSince: false },
       },
     });
     expect(yield* Fiber.join(second)).toEqual(yield* Fiber.join(first));
@@ -1031,6 +1031,43 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
     yield* settings.updateSettings({ delivery: { engineUrl: "http://127.0.0.1:4322" } });
     expect(yield* index.pipe(Effect.flip)).toMatchObject({ reason: "unreachable" });
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-timeout-" })));
+});
+
+it.effect("trusts the last good owner index while the store generation holds", () => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("shared-filing-thread");
+  fake.generation = 4;
+  let indexDown = false;
+  fake.reply = (request) =>
+    request.path === path
+      ? indexDown
+        ? { body: { error: "restarting" }, status: 503 }
+        : {
+            body: {
+              threads: [{ environmentId: linkedEnvironmentId, threadId: thread, linked: true }],
+            },
+          }
+      : undefined;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const index = delivery.ownerTiedThreads(linkedEnvironmentId);
+    const goodAt = yield* Clock.currentTimeMillis;
+    expect(yield* index).toEqual({ ties: new Map([[thread, true]]) });
+
+    // The index read fails, but nothing in the store moved since: the old index is exact.
+    indexDown = true;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* index).toEqual({ ties: new Map([[thread, true]]) });
+
+    // Once the store moves, the old index is only the last known one.
+    fake.generation = 5;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* index).toEqual({
+      ties: new Map([[thread, true]]),
+      stale: { requestedAt: goodAt, writtenSince: false },
+    });
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-generation-" })));
 });
 
 it.effect.each([

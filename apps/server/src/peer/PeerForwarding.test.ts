@@ -771,7 +771,13 @@ it.effect("uses the owner engine's visibility for linked thread snapshots, lists
           ] as const,
           ([tool, args]) => a.call("thread:laptop-full", tool, args),
         );
-        const expected = state === "shared" ? undefined : "thread_not_found";
+        // An engine the owner cannot read is a retryable answer, never a missing thread.
+        const expected =
+          state === "shared"
+            ? undefined
+            : state === "offline"
+              ? "peer_visibility_unavailable"
+              : "thread_not_found";
         expect(toolOutcomes.map((result) => failureOf(result)?.code)).toEqual(
           Array(4).fill(expected),
         );
@@ -779,14 +785,19 @@ it.effect("uses the owner engine's visibility for linked thread snapshots, lists
           environmentId: box.environmentId,
           projectId: boxProject,
         });
-        expect(list.structuredContent).toMatchObject({
-          threads: state === "shared" ? [{ threadId: boxThread }] : [],
-          total: state === "shared" ? 1 : 0,
-        });
         const search = yield* a.call("thread:laptop-full", "t3_thread_search", {
           environmentId: box.environmentId,
           projectId: boxProject,
           query: "Task transcript",
+        });
+        if (state === "offline") {
+          expect(failureOf(list)?.code).toBe("peer_visibility_unavailable");
+          expect(failureOf(search)?.code).toBe("peer_visibility_unavailable");
+          continue;
+        }
+        expect(list.structuredContent).toMatchObject({
+          threads: state === "shared" ? [{ threadId: boxThread }] : [],
+          total: state === "shared" ? 1 : 0,
         });
         expect(search.structuredContent).toMatchObject({
           matches: state === "shared" ? [{ threadId: boxThread }] : [],

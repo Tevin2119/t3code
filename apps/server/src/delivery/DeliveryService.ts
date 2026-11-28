@@ -322,7 +322,11 @@ const queryPath = (path: string, query: Record<string, string | number | undefin
 
 export type OwnerThreadIndexSnapshot = {
   readonly ties: ReadonlyMap<ThreadId, boolean>;
-  readonly uncertainAfter?: number;
+  /**
+   * Set when the engine could not answer and `ties` is its last good index, read at `requestedAt`.
+   * `writtenSince` says T3 wrote to the engine after that read, so an untied thread may be tied now.
+   */
+  readonly stale?: { readonly requestedAt: number; readonly writtenSince: boolean };
 };
 
 export class DeliveryService extends Context.Service<
@@ -694,8 +698,12 @@ const make = Effect.fn("DeliveryService.make")(function* (
     {
       readonly ties: ReadonlyMap<ThreadId, boolean>;
       readonly requestedAt: number;
+      readonly generation: number | null;
+      readonly writes: number;
     }
   >();
+  /** Counts finished engine writes, so a last good index knows whether one came after it. */
+  let finishedOwnerWrites = 0;
   let ownerIndexConfiguration:
     | { readonly revision: number; readonly enabled: boolean; readonly engineUrl: string }
     | undefined;
@@ -1011,7 +1019,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
           () =>
             Effect.sync(() => {
               invalidateDiscovery();
-              lastGoodOwnerThreadIndex.clear();
+              finishedOwnerWrites++;
               if (--ownerWrites === 0) ownerWritesIdle.openUnsafe();
             }),
         );
@@ -1107,7 +1115,15 @@ const make = Effect.fn("DeliveryService.make")(function* (
             status: response.status,
           });
         }
-        return { readAt: DateTime.formatIso(yield* DateTime.now), body } satisfies DeliveryResponse;
+        const result = {
+          readAt: DateTime.formatIso(yield* DateTime.now),
+          body,
+        } satisfies DeliveryResponse;
+        const generation = Number(response.headers["x-store-generation"]);
+        if (method === "GET" && Number.isSafeInteger(generation)) {
+          storeGenerations.set(result, generation);
+        }
+        return result;
       }
       // The engine answers a clear with 204 and no body.
       if (response.status === 204) {
@@ -1158,6 +1174,14 @@ const make = Effect.fn("DeliveryService.make")(function* (
     Effect.scoped,
   );
 
+  const readStoreGeneration = request("GET", "/api/generation", undefined, true).pipe(
+    Effect.flatMap((response) => decodeGeneration(response.body)),
+    Effect.map(({ generation }) => generation),
+    Effect.mapError(
+      () =>
+        new DeliveryError({ reason: "invalid", detail: "The engine generation is unreadable." }),
+    ),
+  );
   const polledReads = makeDeliveryPolledReads({
     scope: yield* Effect.scope,
     read: (path) =>
@@ -1167,14 +1191,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
           generation: storeGenerations.get(response) ?? null,
         })),
       ),
-    generation: request("GET", "/api/generation", undefined, true).pipe(
-      Effect.flatMap((response) => decodeGeneration(response.body)),
-      Effect.map(({ generation }) => generation),
-      Effect.mapError(
-        () =>
-          new DeliveryError({ reason: "invalid", detail: "The engine generation is unreadable." }),
-      ),
-    ),
+    generation: readStoreGeneration,
   });
   invalidatePolledReads = polledReads.invalidate;
 
@@ -2418,7 +2435,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
         const cached = ownerThreadCache.get(environmentId);
         if (cached !== undefined && now < cached.until) return yield* cached.value;
         const read = Effect.gen(function* () {
-          const { body } = yield* request(
+          const response = yield* request(
             "GET",
             "/api/task-threads",
             undefined,
@@ -2430,15 +2447,24 @@ const make = Effect.fn("DeliveryService.make")(function* (
           );
           const { threads } = yield* decodeEngine(OwnerThreadIndex, {
             onExcessProperty: "error",
-          })(body);
+          })(response.body);
           const index = new Map<ThreadId, boolean>();
           for (const entry of threads) {
             if (entry.environmentId !== environmentId) continue;
             const id = ThreadId.make(entry.threadId);
             index.set(id, entry.linked && index.get(id) !== false);
           }
-          return index;
+          return { ties: index, generation: storeGenerations.get(response) ?? null };
         });
+        // The engine's store generation moves on every write, ours or anyone's, so an unchanged
+        // one proves the last good index is still exact even when the index read failed.
+        const unchangedSince = (generation: number | null) =>
+          generation === null
+            ? Effect.succeed(false)
+            : readStoreGeneration.pipe(
+                Effect.map((current) => current === generation),
+                Effect.orElseSucceed(() => false),
+              );
         for (let attempt = 0; attempt < 3; attempt++) {
           if (attempt === 2) {
             const idle = yield* ownerWritesIdle.await.pipe(Effect.timeoutOption("30 seconds"));
@@ -2452,18 +2478,30 @@ const make = Effect.fn("DeliveryService.make")(function* (
           if (ownerWrites !== 0 || generation !== ownerIndexGeneration) continue;
           const previous = lastGoodOwnerThreadIndex.get(environmentId);
           if (Exit.isSuccess(answer)) {
-            lastGoodOwnerThreadIndex.set(environmentId, { ties: answer.value, requestedAt });
+            lastGoodOwnerThreadIndex.set(environmentId, {
+              ...answer.value,
+              requestedAt,
+              writes: finishedOwnerWrites,
+            });
           }
-          const value = Exit.isSuccess(answer)
-            ? Exit.succeed({ ties: answer.value })
+          const exact =
+            !Exit.isSuccess(answer) &&
+            previous !== undefined &&
+            (yield* unchangedSince(previous.generation));
+          if (ownerWrites !== 0 || generation !== ownerIndexGeneration) continue;
+          const value: Exit.Exit<OwnerThreadIndexSnapshot, DeliveryError> = Exit.isSuccess(answer)
+            ? Exit.succeed({ ties: answer.value.ties })
             : previous === undefined
               ? Exit.failCause(answer.cause)
-              : Exit.succeed({
-                  ties: new Map<ThreadId, boolean>(
-                    Array.from(previous.ties.keys(), (id) => [id, false]),
-                  ),
-                  uncertainAfter: previous.requestedAt,
-                });
+              : exact
+                ? Exit.succeed({ ties: previous.ties })
+                : Exit.succeed({
+                    ties: previous.ties,
+                    stale: {
+                      requestedAt: previous.requestedAt,
+                      writtenSince: previous.writes !== finishedOwnerWrites,
+                    },
+                  });
           ownerThreadCache.set(environmentId, { until: receivedAt + 3_000, value });
           return yield* value;
         }

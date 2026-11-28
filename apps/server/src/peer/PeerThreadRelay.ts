@@ -116,6 +116,13 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
           : `${label} refused the read. Its link may have been revoked there; link it again.`,
     });
   }
+  if (status === 503 && code === "peer_visibility_unavailable") {
+    return new PeerLinkThreadReadError({
+      reason: "unreachable",
+      label,
+      message: `${label}'s board is restarting. Retry in a few seconds.`,
+    });
+  }
   return unreachable(label, `HTTP ${status}`);
 };
 
