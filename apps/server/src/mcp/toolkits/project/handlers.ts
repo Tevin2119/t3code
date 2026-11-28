@@ -541,6 +541,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
           projectId: thread.projectId,
           modelSelection: thread.modelSelection,
+          runtimeMode: thread.runtimeMode,
           runId: run?.id ?? null,
           status: run?.status ?? null,
         };

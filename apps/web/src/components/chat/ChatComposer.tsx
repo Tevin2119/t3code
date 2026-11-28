@@ -26,6 +26,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  providerRuntimeModeRefusal,
   resolveCompatibleRuntimeMode,
   runtimeModeConfig,
   resolveRuntimeModeOptions,
@@ -274,7 +275,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, PlayIcon, ReplyIcon, ShieldOffIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -1061,6 +1062,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? undefined
       : clampManagedRuntimeMode(managedPolicy, compatibleRuntimeMode, compatibleRuntimeModes);
 
+  // A chosen mode the picked provider cannot run is refused, never run as another one.
+  const providerModeRefusal =
+    multipleModelSelections === null
+      ? providerRuntimeModeRefusal(compatibleRuntimeMode, selectedProviderEntry?.snapshot)
+      : undefined;
+  const providerModeDenial =
+    providerModeRefusal === undefined
+      ? undefined
+      : gt("{mode} is unavailable on this provider. {reason}", {
+          mode: m(runtimeModeConfig[compatibleRuntimeMode].label),
+          reason: providerModeRefusal.reason,
+        });
+
   const providerSendBlockReason = getAntigravitySendBlockReason(
     selectedProviderEntry?.snapshot,
     selectedModel,
@@ -1073,6 +1087,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? attachmentBlockReason
       : (attachmentBlockReason ??
         runtimeModeCeilingDenial ??
+        providerModeDenial ??
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
@@ -3100,14 +3115,42 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 }),
           },
         ];
+  const providerModeSwitchTo = providerModeRefusal?.switchTo;
+  const runtimeModeBannerItems: readonly ComposerBannerStackItem[] =
+    providerModeDenial === undefined || activePendingProgress
+      ? bannerItems
+      : [
+          ...bannerItems,
+          {
+            id: "provider-runtime-mode",
+            variant: "warning",
+            icon: <ShieldOffIcon />,
+            title: providerModeDenial,
+            ...(providerModeSwitchTo === undefined
+              ? {}
+              : {
+                  actions: (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => handleRuntimeModeChange(providerModeSwitchTo)}
+                    >
+                      <T>
+                        Switch to <Var>{m(runtimeModeConfig[providerModeSwitchTo].label)}</Var>
+                      </T>
+                    </Button>
+                  ),
+                }),
+          },
+        ];
   const shelfItems = hasBlockingComposerTopDrawer
-    ? bannerItems.filter(
+    ? runtimeModeBannerItems.filter(
         (item) =>
           item.id === HELD_COMPOSER_SEND_BANNER_ID ||
           (item.group === "environment" &&
             (item.variant === "error" || item.variant === "warning")),
       )
-    : bannerItems;
+    : runtimeModeBannerItems;
 
   const insertComposerText = (
     text: string,

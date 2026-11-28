@@ -513,11 +513,11 @@ export function NewTaskFlowProvider(
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
-  // A provider that runs in one mode only is tied to it, as on web.
-  const runtimeMode = providerDefaultRuntimeMode(
-    chosenRuntimeMode,
-    selectedProviderStatus ?? undefined,
-  );
+  // With no mode chosen, a provider that runs in one mode only starts in it, as on web.
+  const runtimeMode =
+    selectedProjectDraft.runtimeMode === undefined
+      ? providerDefaultRuntimeMode(chosenRuntimeMode, selectedProviderStatus ?? undefined)
+      : chosenRuntimeMode;
   const setSelectedModelKey = (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
@@ -828,12 +828,15 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
-      runtimeMode: providerDefaultRuntimeMode(
-        resolveNewThreadRuntimeMode(draft.runtimeMode, defaultRuntimeMode, managedPolicy),
-        selectedEnvironmentServerConfig?.providers.find(
-          (provider) => provider.instanceId === draftModelSelection?.instanceId,
-        ),
-      ),
+      runtimeMode:
+        draft.runtimeMode === undefined
+          ? providerDefaultRuntimeMode(
+              resolveNewThreadRuntimeMode(undefined, defaultRuntimeMode, managedPolicy),
+              selectedEnvironmentServerConfig?.providers.find(
+                (provider) => provider.instanceId === draftModelSelection?.instanceId,
+              ),
+            )
+          : resolveNewThreadRuntimeMode(draft.runtimeMode, defaultRuntimeMode, managedPolicy),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       creation: {
         projectId: selectedProject.id,

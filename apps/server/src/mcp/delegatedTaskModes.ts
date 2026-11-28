@@ -71,7 +71,7 @@ export function resolveRuntimeMode(
     return Effect.fail(
       new OrchestratorMcpFailure({
         code: "invalid_request",
-        message: `Provider ${provider} cannot run in runtime mode ${resolved}${reason ? `: ${reason}` : "."} Use one of: ${available.join(", ")}.`,
+        message: `Provider ${provider} cannot run in runtime mode ${resolved}${reason ? `: ${reason}` : "."} ${available.length === 0 ? "It runs in no mode here; pick another provider." : `Use one of: ${available.join(", ")}.`}`,
       }),
     );
   }
@@ -84,10 +84,15 @@ export function resolveRuntimeMode(
     return Effect.succeed(only);
   }
   return Effect.fail(
-    new OrchestratorMcpFailure({
-      code: "runtime_mode_escalation_denied",
-      message: `Provider ${provider} runs only in ${available.join(", ") || "no runtime mode"}, which is broader than your runtime mode ${limit}. Pick another provider, or ask the user to raise this thread's mode.`,
-    }),
+    available.length === 0
+      ? new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Provider ${provider} cannot run in any runtime mode here. Pick another provider.`,
+        })
+      : new OrchestratorMcpFailure({
+          code: "runtime_mode_escalation_denied",
+          message: `Provider ${provider} runs only in ${available.join(", ")}, which is broader than your runtime mode ${limit}. Pick another provider, or ask the user to raise this thread's mode.`,
+        }),
   );
 }
 

@@ -91,7 +91,10 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { HERMES_RUNTIME_MODES } from "@t3tools/provider-core/server/runtimeModeSupport";
+import {
+  HERMES_RUNTIME_MODES,
+  PI_RUNTIME_MODES,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2189,6 +2192,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               model: "pi-model",
             }),
             supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            runtimeModes: PI_RUNTIME_MODES,
           },
           {
             ...providerSnapshot({
@@ -2339,11 +2343,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.deepEqual(byId.get(ProviderInstanceId.make("hermes"))?.runtimeModes, [
             "full-access",
           ]);
-          assert.deepEqual(byId.get(ProviderInstanceId.make("pi"))?.runtimeModes, [
-            "approval-required",
-            "auto-accept-edits",
-            "full-access",
-          ]);
+          assert.deepEqual(byId.get(ProviderInstanceId.make("pi"))?.runtimeModes, ["full-access"]);
           assert.deepEqual(byId.get(codexInstanceId)?.runtimeModes, [
             "approval-required",
             "auto-accept-edits",

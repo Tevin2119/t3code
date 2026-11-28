@@ -3439,6 +3439,7 @@
   "aa5507f20d94d5a9": "Mettez à jour ce serveur pour envoyer des fichiers avec les réponses aux questions",
   "4d493d0bda4d403d": "Joignez à nouveau le fichier interrompu ou retirez-le",
   "c9cad1d84d5f1a32": "Joignez à nouveau les fichiers interrompus ou retirez-les",
+  "fe6372b4b9181be1": "{mode} n’est pas disponible avec ce fournisseur. {reason}",
   "536a820f2ff726da": "Sélectionnez au moins un modèle.",
   "48d6389202ad6754": "Envoi dès que prêt",
   "fbafbe78b5e37966": "Reprendre le fil",

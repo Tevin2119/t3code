@@ -1625,11 +1625,12 @@ export default function ChatView(props: ChatViewProps) {
     ) : undefined;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
-  const runtimeMode = providerThreadRuntimeMode(
-    chosenRuntimeMode,
-    activeProviderStatus,
+  const runtimeMode = providerThreadRuntimeMode({
+    mode: chosenRuntimeMode,
+    chosen: composerRuntimeMode !== null || isServerThread,
+    provider: activeProviderStatus,
     multipleModelSelections,
-  );
+  });
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -4563,6 +4564,11 @@ export default function ChatView(props: ChatViewProps) {
                                               multipleModelSelections,
                                               providerStatuses,
                                             )}
+                                            runtimeModeSupport={
+                                              multipleModelSelections === null
+                                                ? activeProviderStatus?.runtimeModes
+                                                : undefined
+                                            }
                                             instanceId={draftRuntimeModeLimitsInstance(
                                               activeProviderStatus?.instanceId,
                                               multipleModelSelections,

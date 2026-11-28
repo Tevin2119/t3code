@@ -8,6 +8,7 @@ import {
   type RuntimeMode,
   type ServerProvider,
   providerDefaultRuntimeMode,
+  providerRuntimeModeSupport,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -71,19 +72,39 @@ export function runtimeModeUnavailableReason(
 }
 
 /**
- * The mode a thread or single-model draft runs in: a provider that runs in one mode only is tied
- * to it, so a mode left over from another provider or the last thread becomes that one. A
- * multi-model draft keeps its mode, since its providers differ.
+ * The mode a thread or draft runs in. Only a single-model draft with no mode chosen takes a
+ * single-mode provider's one mode: a mode the person chose, or a started thread's, is never
+ * changed for them. It is refused instead, with `providerRuntimeModeRefusal`.
  */
-export function providerThreadRuntimeMode(
-  mode: RuntimeMode,
-  provider: Pick<ServerProvider, "runtimeModes" | "supportedRuntimeModes"> | null | undefined,
-  multipleModelSelections: ReadonlyArray<unknown> | null,
-): RuntimeMode {
-  return multipleModelSelections !== null && multipleModelSelections.length > 0
-    ? mode
-    : providerDefaultRuntimeMode(mode, provider ?? undefined);
+export function providerThreadRuntimeMode(input: {
+  readonly mode: RuntimeMode;
+  readonly chosen: boolean;
+  readonly provider: RuntimeModeReport | null | undefined;
+  readonly multipleModelSelections: ReadonlyArray<unknown> | null;
+}): RuntimeMode {
+  return input.chosen ||
+    (input.multipleModelSelections !== null && input.multipleModelSelections.length > 0)
+    ? input.mode
+    : providerDefaultRuntimeMode(input.mode, input.provider ?? undefined);
 }
+
+/**
+ * Why the provider refuses `mode`, and the one mode it runs in when that is the way out. The turn
+ * is refused; switching is the person's action.
+ */
+export function providerRuntimeModeRefusal(
+  mode: RuntimeMode,
+  provider: RuntimeModeReport | null | undefined,
+): { readonly reason: string; readonly switchTo: RuntimeMode | undefined } | undefined {
+  const entry = providerRuntimeModeSupport(provider ?? undefined).find(
+    (item) => item.mode === mode,
+  );
+  if (entry === undefined || entry.available || entry.reason === undefined) return undefined;
+  const only = providerDefaultRuntimeMode(mode, provider ?? undefined);
+  return { reason: entry.reason, switchTo: only === mode ? undefined : only };
+}
+
+type RuntimeModeReport = Pick<ServerProvider, "runtimeModes" | "supportedRuntimeModes">;
 
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */
 export function resolveCompatibleRuntimeMode(

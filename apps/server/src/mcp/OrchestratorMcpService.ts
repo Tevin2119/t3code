@@ -318,6 +318,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
+    runtimeMode: task.runtimeMode,
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -2093,6 +2094,7 @@ const make = Effect.gen(function* () {
       hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
       providerInstanceId: modelSelection.instanceId,
       model: modelSelection.model,
+      runtimeMode: childControls.thread.runtimeMode,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
       summary: derivedResult,
@@ -2530,6 +2532,14 @@ const make = Effect.gen(function* () {
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      const scheduledProvider = (yield* loadProviders).find(
+        (provider) => provider.instanceId === modelSelection.instanceId,
+      );
+      const runtimeMode = yield* resolveRuntimeMode(limits.runtimeMode, undefined, {
+        modelSelection,
+        supportedRuntimeModes: scheduledProvider?.supportedRuntimeModes,
+        runtimeModes: scheduledProvider?.runtimeModes,
+      });
       // Never end on a lone high surrogate, which renders as a broken character.
       const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
         .slice(0, 80)
@@ -2559,7 +2569,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
-        runtimeMode: limits.runtimeMode,
+        runtimeMode,
         interactionMode: limits.interactionMode,
         createdBy: "agent",
         creationSource: "mcp",
@@ -3417,7 +3427,8 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
-        const created = yield* Effect.forEach(
+        // Every thread is checked before any is created, so a refused one leaves none behind.
+        const resolved = yield* Effect.forEach(
           input.threads,
           (request, index) =>
             Effect.gen(function* () {
@@ -3456,12 +3467,29 @@ const make = Effect.gen(function* () {
                 parent.thread.runtimeMode,
                 request.runtimeMode,
                 target,
+              ).pipe(
+                Effect.mapError((error) =>
+                  input.threads.length === 1
+                    ? error
+                    : failure(
+                        error.code,
+                        `Thread ${index + 1}: ${error.message} No thread was created.`,
+                      ),
+                ),
               );
               const interactionMode = yield* resolveInteractionMode(
                 parent.thread.interactionMode,
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);
+              return { request, index, commandId, threadId, target, runtimeMode, interactionMode };
+            }),
+          { concurrency: 1 },
+        );
+        const created = yield* Effect.forEach(
+          resolved,
+          ({ request, index, commandId, threadId, target, runtimeMode, interactionMode }) =>
+            Effect.gen(function* () {
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
@@ -3604,6 +3632,7 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                runtimeMode: projection.thread.runtimeMode,
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },

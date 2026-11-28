@@ -9,11 +9,7 @@ import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
-  providerDefaultRuntimeMode,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
@@ -567,12 +563,8 @@ function ThreadSettingsSessionProvider(
     runtimeModeLimits,
     messages,
   );
-  // A provider that runs in one mode only is tied to it; choosing one sets that mode.
-  const pendingRuntimeMode = pendingModel
-    ? providerDefaultRuntimeMode(props.runtimeMode, pendingModel)
-    : props.runtimeMode;
   const compatibleRuntimeMode = compatibleRuntimeModeForChoices(
-    pendingRuntimeMode,
+    props.runtimeMode,
     runtimeModeChoices,
   );
 
@@ -593,9 +585,6 @@ function ThreadSettingsSessionProvider(
       }
       void Haptics.selectionAsync();
       props.onSelectModel(pendingModel);
-      if (pendingRuntimeMode !== props.runtimeMode) {
-        props.onUpdateRuntimeMode(pendingRuntimeMode);
-      }
       if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
         props.onPromptChange(pendingPrompt);
       }
