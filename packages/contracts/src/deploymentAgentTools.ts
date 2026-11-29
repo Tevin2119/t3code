@@ -52,11 +52,11 @@ export const DeploymentAgentWriteInput = Schema.Struct({
 export type DeploymentAgentWriteInput = typeof DeploymentAgentWriteInput.Type;
 
 export const DeploymentAgentToolInput = Schema.Struct({
-  ...DeploymentAgentWriteInput.fields,
   action: Schema.Literals([
     ...DeploymentAgentReadInput.fields.action.literals,
     ...DeploymentAgentWriteInput.fields.action.literals,
   ]),
+  args: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
 
 const Candidate = Schema.Struct(Struct.pick(DeploymentCandidate.fields, ["id", "commit", "state"]));

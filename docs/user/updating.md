@@ -132,7 +132,7 @@ appears on the deployment rather than being reported as a successful release.
 Ask an agent in a local full-access thread to configure an instance or run a deployment.
 It uses the approval key saved in **Settings → Threads → Board**. Review its dry run
 and give your explicit approval and name before it enables automatic work, adopts an
-unknown release, or deploys or promotes outside a sandbox. You can ask an agent to
+unknown release, deploys, or promotes. You can ask an agent to
 inspect deployment status without saving a key.
 
 ### Link a board and follow a task's deployment

@@ -515,7 +515,7 @@ const TasksTool = Tool.make("delivery_tasks", {
 
 const DeploymentsTool = Tool.make("delivery_deployments", {
   description:
-    "List deployments or get an instance by projectId. Writes use the saved key and need the person's name (by). For a dry run, show the change and get their explicit go and name, then repeat with confirm and dryRunToken.",
+    "args: projectId, candidateId/commit, from/to, or repository/branch/environment/mode/adapter/target/commands/promotesTo. Writes need by. Deploy, promote, auto modes and unknown adoption preview first. Get explicit approval and name, then resend with confirm: true and dryRunToken.",
   parameters: DeploymentAgentToolInput,
   success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
   failure: OrchestratorMcpFailure,

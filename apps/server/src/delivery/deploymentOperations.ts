@@ -80,16 +80,6 @@ const siteOf = (candidate: Candidate) => {
   const evidence = decodeSite(candidate.evidence);
   return evidence._tag === "Some" ? evidence.value.site : null;
 };
-// The engine has no sandbox flag. Only an explicitly named Firebase target and resolved site qualify.
-const sandboxName = /(?:^|-)sandbox$/;
-const sandboxTarget = (project: Project) =>
-  project.adapter === "firebase-hosting" &&
-  project.firebase !== null &&
-  project.firebase !== undefined &&
-  sandboxName.test(project.firebase.target) &&
-  typeof project.configuredSite === "string" &&
-  sandboxName.test(project.configuredSite);
-
 const projectState = (project: Project | undefined) =>
   project === undefined
     ? null
@@ -114,6 +104,17 @@ const decodeProjectInput = Schema.decodeUnknownEffect(DeploymentProjectInput);
 const decodeReceipt = Schema.decodeUnknownOption(
   Schema.Struct(Struct.pick(DeploymentProject.fields, ["id"])),
 );
+const projectReceiptId = /^deploy-[a-f0-9]{16}$/;
+const candidateReceiptId = /^cand-[a-f0-9]{12}$/;
+const receiptIdByAction = {
+  create_project: projectReceiptId,
+  configure_instance: projectReceiptId,
+  discover: null,
+  qualify: candidateReceiptId,
+  adopt: candidateReceiptId,
+  deploy: candidateReceiptId,
+  promote: /^promo-[a-f0-9]{12}$/,
+};
 
 const noPreview: Preview = {
   instance: null,
@@ -347,10 +348,8 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         return {
           path: `${PATH}/promotions`,
           body: { from: source.id, to: target.id },
-          consent:
-            !sandboxTarget(target) ||
-            promotion.incomplete ||
-            (compare.promote === "sync-hotfixes-first" && !sandboxTarget(source)),
+          // Engine environments are user-defined labels without a sandbox classification.
+          consent: true,
           before: [projectState(source), projectState(target), promotion],
           preview: { ...noPreview, instance: instanceSummary(target), promotion },
         };
@@ -370,10 +369,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
       return {
         path: `${PATH}/candidates/${candidate.id}/action`,
         body,
-        consent:
-          (input.action === "adopt" && adoptionCommit === null) ||
-          (input.action === "deploy" &&
-            !(sandboxTarget(project) && site === project.configuredSite)),
+        consent: input.action === "deploy" || (input.action === "adopt" && adoptionCommit === null),
         before: [
           projectState(project),
           candidateSummary(candidate),
@@ -436,7 +432,11 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         );
         const receipt = decodeReceipt(response.body);
         const id =
-          receipt._tag === "Some" && !receipt.value.id.includes(key) ? receipt.value.id : null;
+          receipt._tag === "Some" &&
+          receiptIdByAction[input.action]?.test(receipt.value.id) &&
+          !receipt.value.id.includes(key)
+            ? receipt.value.id
+            : null;
         return { state: "submitted", id, dryRunToken: null, preview: null };
       },
       (effect) => writes.withPermit(effect),

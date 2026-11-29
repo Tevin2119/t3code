@@ -2212,7 +2212,8 @@ it.effect(
       expect((yield* call("delivery_tasks", { action: "list" })).isError).toBe(false);
       expect((yield* call("delivery_deployments", { action: "list" })).isError).toBe(false);
       expect(
-        (yield* call("delivery_deployments", { action: "get", projectId: "app" })).isError,
+        (yield* call("delivery_deployments", { action: "get", args: { projectId: "app" } }))
+          .isError,
       ).toBe(false);
       const writes: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
         ["delivery_board", { action: "create", title: "Work", repository: "app" }],
@@ -2224,7 +2225,7 @@ it.effect(
         ["delivery_tasks", { action: "close", tasks: ["task-1"], reason: "Stale" }],
         ["delivery_tasks", { action: "move", tasks: ["task-1"], lane: "paused" }],
         ["delivery_engine_lifecycle", { action: "restart" }],
-        ["delivery_deployments", { action: "deploy", candidateId: "cand-1" }],
+        ["delivery_deployments", { action: "deploy", args: { candidateId: "cand-1" } }],
       ];
       for (const [name, args] of writes)
         expect(declaredFailure(yield* call(name, args)), `${name} ${args.action}`).toMatchObject({

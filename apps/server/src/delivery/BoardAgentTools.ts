@@ -3,7 +3,9 @@ import {
   type DeliveryEngineLifecycleReceipt,
   DeliveryError,
   type DeploymentAgentToolInput,
+  DeploymentAgentReadInput,
   type DeploymentAgentReadResult,
+  DeploymentAgentWriteInput,
   type DeploymentAgentWriteResult,
   OrchestratorMcpFailure,
   isReservedBoardTaskBoard,
@@ -115,6 +117,8 @@ const PROTECTED_REPOSITORY = /illusivetrading/i;
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
+const decodeDeploymentRead = Schema.decodeUnknownEffect(DeploymentAgentReadInput);
+const decodeDeploymentWrite = Schema.decodeUnknownEffect(DeploymentAgentWriteInput);
 const incompatible = () =>
   new OrchestratorMcpFailure({
     code: "orchestration_error",
@@ -717,18 +721,23 @@ const make = Effect.gen(function* () {
     board,
     task,
     tasks,
-    deployments: Effect.fn("BoardAgentTools.deployments")(function* (
-      scope: McpInvocationScope,
-      input: typeof DeploymentAgentToolInput.Type,
-    ) {
-      const action = input.action;
-      if (action === "list" || action === "get")
-        return yield* delivery.readDeployments({ ...input, action });
-      return yield* delivery.writeDeployments(
-        { ...input, action },
-        `mcp:${scope.requestNamespace}`,
-      );
-    }, Effect.mapError(engineFailure)),
+    deployments: Effect.fn("BoardAgentTools.deployments")(
+      function* (
+        scope: McpInvocationScope,
+        { action, args }: typeof DeploymentAgentToolInput.Type,
+      ) {
+        const request = { ...args, action };
+        if (action === "list" || action === "get") {
+          const input = yield* decodeDeploymentRead(request);
+          return yield* delivery.readDeployments(input);
+        }
+        const input = yield* decodeDeploymentWrite(request);
+        return yield* delivery.writeDeployments(input, `mcp:${scope.requestNamespace}`);
+      },
+      Effect.mapError((error) =>
+        error._tag === "SchemaError" ? invalid("Invalid deployment args.") : engineFailure(error),
+      ),
+    ),
     engineControl,
     engineLifecycle: Effect.fn("BoardAgentTools.engineLifecycle")(function* ({ action }) {
       const summary = yield* engineControl({ action });
