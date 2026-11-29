@@ -69,7 +69,6 @@ function Menu() {
       actions={[]}
       taskActions={{ busy: false, run: vi.fn(), moveTo: vi.fn() }}
       onCreateTask={() => {}}
-      onAllocate={() => {}}
       onDiscuss={discuss}
       onChanged={() => {}}
       onProblem={() => {}}

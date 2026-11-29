@@ -25,9 +25,9 @@ export function useCommandPaletteTaskItems(searchQuery: string) {
   const messages = useMessages();
   const environmentId = useDeliveryEnvironmentId();
   const enabled = useDeliveryEnabled(environmentId);
-  const { boardSet, shared } = useBoardPreferences(environmentId);
+  const { boardSet } = useBoardPreferences(environmentId);
   const path = boardTaskSearchPath(searchQuery, boardSetOf(boardSet));
-  const read = useDeliveryRead(enabled && !shared && path ? environmentId : null, path);
+  const read = useDeliveryRead(enabled && path ? environmentId : null, path);
   return buildBoardTaskActionItems(
     {
       tasks: parseCards(read.body),

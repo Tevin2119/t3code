@@ -80,7 +80,6 @@ vi.mock("./TaskConversation", () => ({
     );
   },
 }));
-vi.mock("./SharedBoard", () => ({ SharedTaskAllocation: () => null }));
 vi.mock("../ui/dialog", () => ({
   Dialog: () => null,
   DialogHeader: () => null,
