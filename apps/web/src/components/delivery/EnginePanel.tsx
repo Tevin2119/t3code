@@ -280,6 +280,22 @@ function EngineControl(props: {
     inFlight.current = false;
   };
 
+  // Asks the engine's launcher to look for a newer main now. The engine bounds how often.
+  const checkMain = async () => {
+    if (inFlight.current || awaitingUpdate) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    const result = await act("/api/engine/check");
+    if (result.ok) {
+      setNotice("The engine is checking main now. The result appears under Main check.");
+      health.refresh();
+    } else setProblem(result.why);
+    setBusy(false);
+    inFlight.current = false;
+  };
+
   const control = async (action: "start" | "stop" | "restart") => {
     if (inFlight.current || awaitingUpdate) return;
     inFlight.current = true;
@@ -404,10 +420,24 @@ function EngineControl(props: {
                   ) : null}
                 </dl>
                 <p>{deliveryEngineDiagnostics(health.body).freshness}</p>
-                {versions?.mainCheck ? (
-                  <p className="text-xs text-muted-foreground">
-                    Main check ({versions.mainCheck.at}): {versions.mainCheck.reason}
-                  </p>
+                {versions?.mainCheck || summary.canCheckMain ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <p>
+                      {versions?.mainCheck
+                        ? `Main check (${versions.mainCheck.at}): ${versions.mainCheck.reason}`
+                        : "Main has not been checked yet."}
+                    </p>
+                    {summary.canCheckMain ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busy || awaitingUpdate}
+                        onClick={() => void checkMain()}
+                      >
+                        Check now
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
                 {updateStatus.kind === "idle" || updateStatus.kind === "unknown" ? (
                   <p role="status">{updateStatus.text}</p>

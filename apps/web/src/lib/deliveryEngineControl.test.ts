@@ -24,6 +24,7 @@ describe("engine health summary", () => {
       }),
     ).toEqual({
       launcherOwned: false,
+      canCheckMain: false,
       stopping: false,
       pid: 27290,
       profile: "team",
@@ -40,6 +41,7 @@ describe("engine health summary", () => {
     (body) => {
       expect(parseDeliveryEngineHealth(body)).toEqual({
         launcherOwned: false,
+        canCheckMain: false,
         stopping: false,
         pid: null,
         profile: null,
@@ -205,6 +207,12 @@ describe("engine restart safety", () => {
       const lifecycle = vi.fn().mockResolvedValue({ accepted: true, id: "request-1", action });
       const health = parseDeliveryEngineHealth({ capabilities: { launcherLifecycle: true } });
       expect(health.launcherOwned).toBe(true);
+      expect(health.canCheckMain).toBe(false);
+      expect(
+        parseDeliveryEngineHealth({
+          capabilities: { launcherLifecycle: true, mainCheck: true },
+        }).canCheckMain,
+      ).toBe(true);
       await controlDeliveryEngine(action, {
         start,
         lifecycle,

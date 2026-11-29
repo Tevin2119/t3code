@@ -88,6 +88,8 @@ const DeliveryCodeVersion = Schema.Struct({
 
 export const DeliveryEngineCapabilities = Schema.Struct({
   launcherLifecycle: Schema.Boolean,
+  /** The engine's launcher checks main when asked. Absent on engines from before it could. */
+  mainCheck: Schema.optional(Schema.Boolean),
 });
 
 export const DeliveryEngineLifecycleReceipt = Schema.Struct({

@@ -32,6 +32,7 @@ export function parseDeliveryEngineHealth(body: unknown, person?: string) {
     fullAuto: parseFullAuto(field("fullAuto")),
     launcherOwned:
       Option.getOrNull(decodeCapabilities(field("capabilities")))?.launcherLifecycle === true,
+    canCheckMain: Option.getOrNull(decodeCapabilities(field("capabilities")))?.mainCheck === true,
     stopping: field("stopping") === true,
     profile: typeof profile === "string" ? profile : null,
     pid: typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null,
