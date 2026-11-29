@@ -1018,6 +1018,8 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "response_too_large",
       "environment_mismatch",
       "unsupported",
+      /** The owner cannot yet say whether a link may see the thread, as while its engine restarts. */
+      "peer_visibility_unavailable",
     ]),
     message: Schema.String,
   },

@@ -582,7 +582,6 @@ it.effect.each([
   "binding-unavailable",
   "legacy-launch",
   "legacy-descendant",
-  "offline-new",
   "legacy-source",
   "owner",
   "source",
@@ -645,9 +644,7 @@ it.effect.each([
         visibility === "legacy-descendant"
       )
         index.set(parent, false);
-      return visibility === "offline-new"
-        ? { ties: index, uncertainAfter: DateTime.toEpochMillis(base.createdAt) - 1 }
-        : { ties: index };
+      return DeliveryService.ownerThreadIndexFixture(index);
     }),
     threadHasDeliveryBinding: (threadId) =>
       visibility === "binding-unavailable" && threadId === id
@@ -670,10 +667,12 @@ it.effect.each([
           Effect.succeed(
             threadId === id
               ? target
-              : {
-                  ...liveThreadShell(threadId),
-                  createdAt: DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"),
-                },
+              : threadId === "thread:absent"
+                ? null
+                : {
+                    ...liveThreadShell(threadId),
+                    createdAt: DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"),
+                  },
           ),
         getLegacyLaunchAncestor: () =>
           Effect.succeed(visibility === "legacy-descendant" ? parent : null),
@@ -681,8 +680,11 @@ it.effect.each([
     ),
   );
   const scope = owner ? fullAccessClient : fullAccessLinkedClient;
+  // Unknown is retryable: never an invisible thread, and never one the owner can show.
+  const unknown = visibility === "offline";
   return Effect.gen(function* () {
-    const expected = owner || visible ? "ran" : "thread_not_found";
+    const expected =
+      owner || visible ? "ran" : unknown ? "peer_visibility_unavailable" : "thread_not_found";
     expect(yield* call("test_thread_target", scope, { threadId: id })).toBe(expected);
     expect(
       yield* call("test_thread_target", scope, {
@@ -691,8 +693,14 @@ it.effect.each([
       }),
     ).toBe(expected);
     expect(engineCalls).toBe(owner ? 0 : 2);
+    // While visibility is unknown a thread that does not exist answers as a hidden one does.
+    if (visibility === "offline") {
+      expect(
+        yield* call("test_thread_target", scope, { threadId: ThreadId.make("thread:absent") }),
+      ).toBe("peer_visibility_unavailable");
+    }
     expect(yield* call("test_thread_target", scope, { threadId: fullAccessThreadId })).toBe(
-      visibility === "offline" ? "thread_not_found" : "ran",
+      visibility === "offline" ? "peer_visibility_unavailable" : "ran",
     );
   }).pipe(Effect.provide(server));
 });

@@ -13,10 +13,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { readBoundedBody } from "../delivery/readBoundedBody.ts";
@@ -53,6 +55,11 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       readonly success: S;
       readonly maxResponseBytes?: number;
+      /**
+       * Safe to send again, as a read is. A call carrying `clientRequestId` is too, since the peer
+       * answers a repeat with its first result. Only such calls ride out a peer restarting.
+       */
+      readonly idempotent?: boolean;
     }) => Effect.Effect<S["Type"], OrchestratorMcpFailure>;
   }
 >()("t3/peer/PeerMcpClient") {}
@@ -102,6 +109,32 @@ const stoppedAnswering = new OrchestratorMcpFailure({
   message: "The linked environment stopped answering.",
 });
 
+/**
+ * The peer did not answer this time but likely will soon: a release swap closes its port for about
+ * half a minute, and a proxy in front answers 502 meanwhile. `answered` marks the peer's own
+ * retryable refusal, which still proves the link works.
+ */
+class PeerUnanswered extends Schema.TaggedError<PeerUnanswered>()("PeerUnanswered", {
+  failure: OrchestratorMcpFailure,
+  answered: Schema.Boolean,
+}) {}
+
+const unansweredStatus = (status: number) => status === 502 || status === 503 || status === 504;
+
+/** About three more tries within 45 seconds, enough to outlast a peer's release swap. */
+export const RetrySchedule = Context.Reference<Schedule.Schedule<unknown>>(
+  "t3/peer/PeerMcpClient/RetrySchedule",
+  {
+    defaultValue: () =>
+      Schedule.exponential("5 seconds").pipe(Schedule.upTo({ times: 3, duration: "45 seconds" })),
+  },
+);
+
+const isTransient = (error: { readonly _tag: string }) =>
+  error._tag === "PeerUnanswered" ||
+  error._tag === "TimeoutError" ||
+  (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError");
+
 /** The body of an MCP response: JSON, or a single server-sent event carrying JSON. */
 const responseJson = (contentType: string | undefined, text: string) =>
   contentType?.includes("text/event-stream") === true
@@ -115,6 +148,7 @@ const responseJson = (contentType: string | undefined, text: string) =>
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const httpClient = yield* HttpClient.HttpClient;
+  const retrySchedule = yield* RetrySchedule;
   // One MCP session per peer and address, reused across calls. The peer keeps
   // sessions in memory, so a restart there answers 404 and we start a new one.
   const sessions = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
@@ -174,6 +208,15 @@ const make = Effect.gen(function* () {
       );
       const sessionId = initialized.headers["mcp-session-id"];
       if (initialized.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (unansweredStatus(initialized.status)) {
+        return yield* new PeerUnanswered({
+          failure: new OrchestratorMcpFailure({
+            code: "orchestration_error",
+            message: `The linked environment is not answering (HTTP ${initialized.status}).`,
+          }),
+          answered: false,
+        });
+      }
       if (initialized.status !== 200 || sessionId === undefined) {
         return yield* new OrchestratorMcpFailure({
           code: initialized.status === 401 ? "capability_denied" : "orchestration_error",
@@ -200,7 +243,13 @@ const make = Effect.gen(function* () {
     function* (input) {
       const resolved = yield* links
         .resolve(input.environmentId)
-        .pipe(Effect.mapError(fromLinkError));
+        .pipe(
+          Effect.mapError((error) =>
+            error.reason === "unreachable"
+              ? new PeerUnanswered({ failure: fromLinkError(error), answered: false })
+              : fromLinkError(error),
+          ),
+        );
       const limitHeader = {
         [McpInvocationContext.MODE_LIMIT_HEADER]: `${input.limits.runtimeMode}/${input.limits.interactionMode}`,
       };
@@ -256,6 +305,15 @@ const make = Effect.gen(function* () {
         });
       }
       if (response.status === 403) return yield* linkedEnvironmentsOffThere;
+      if (unansweredStatus(response.status)) {
+        return yield* new PeerUnanswered({
+          failure: new OrchestratorMcpFailure({
+            code: "orchestration_error",
+            message: `The linked environment answered HTTP ${response.status}.`,
+          }),
+          answered: false,
+        });
+      }
       if (response.status !== 200) {
         return yield* new OrchestratorMcpFailure({
           code: "orchestration_error",
@@ -303,6 +361,12 @@ const make = Effect.gen(function* () {
       if (body.result.isError === true) {
         // A refusal keeps the peer's own code, so the agent sees why it was refused.
         const refused = decodeFailure(text);
+        if (refused._tag === "Some" && refused.value.code === "peer_visibility_unavailable") {
+          return yield* new PeerUnanswered({
+            failure: new OrchestratorMcpFailure(refused.value),
+            answered: true,
+          });
+        }
         return Result.fail(
           refused._tag === "Some"
             ? new OrchestratorMcpFailure({
@@ -330,6 +394,18 @@ const make = Effect.gen(function* () {
     },
     (effect, input) =>
       effect.pipe(
+        Effect.retry({
+          schedule: retrySchedule,
+          while: (error) =>
+            (input.idempotent === true || typeof input.arguments.clientRequestId === "string") &&
+            isTransient(error),
+        }),
+        Effect.catchTags({
+          PeerUnanswered: (error) =>
+            error.answered
+              ? Effect.succeed(Result.fail(error.failure))
+              : Effect.fail(error.failure),
+        }),
         Effect.tapError((error) =>
           links.recordOutcome(input.environmentId, { error: error.message }),
         ),

@@ -331,7 +331,10 @@ it.effect("a full-access link sees and changes only its own workflow runs", () =
           workflows,
           { client: peer },
           DeliveryService.layerTestWithThreadIndex({
-            ownerTiedThreads: () => Effect.succeed({ ties: new Map([[privateThread, false]]) }),
+            ownerTiedThreads: () =>
+              Effect.succeed(
+                DeliveryService.ownerThreadIndexFixture(new Map([[privateThread, false]])),
+              ),
           }),
         ),
       ),

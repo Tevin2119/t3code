@@ -1,6 +1,7 @@
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
+  DeliveryError,
   EnvironmentId,
   EventId,
   type OrchestrationV2StoredEvent,
@@ -14,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import type * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -70,7 +72,7 @@ const archived = (sequence: number): OrchestrationV2StoredEvent => ({
  * completes when B's stream of them is torn down.
  */
 const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(function* (
-  taskThread: "marker" | "shared" | false,
+  taskThread: "marker" | "shared" | "engine-down" | false,
 ) {
   const live = yield* Queue.unbounded<OrchestrationV2StoredEvent, Cause.Done>();
   const closed = yield* Deferred.make<void>();
@@ -89,13 +91,29 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
       Effect.succeed({ snapshotSequence: 7, items: [], hasMoreHistory: false, nextCursor: cursor }),
     getTurnItem: () => Effect.succeed({ item: null }),
   });
+  let visibilityChecks = 0;
+  /** How old each generation answer already is, whether the owner hid the thread, and its epoch. */
+  const owner = { generationAge: 0, hidden: false, epoch: 0 };
   const delivery = Layer.effect(
     DeliveryService.DeliveryService,
     Effect.map(DeliveryService.DeliveryService, (service) => ({
       ...service,
+      ownerVisibilityEpoch: Effect.sync(() => owner.epoch),
       ownerTiedThreads: () =>
-        Effect.succeed({
-          ties: new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
+        Effect.gen(function* () {
+          visibilityChecks++;
+          if (taskThread === "engine-down") {
+            return yield* new DeliveryError({ reason: "unreachable", detail: "Restarting." });
+          }
+          const ties = new Map<ThreadId, boolean>(
+            owner.hidden
+              ? [[boxThread, false]]
+              : taskThread === "shared"
+                ? [[boxThread, true]]
+                : [],
+          );
+          const now = yield* Clock.currentTimeMillis;
+          return DeliveryService.ownerThreadIndexFixture(ties, 0, now - owner.generationAge);
         }),
     })),
   ).pipe(Layer.provide(DeliveryService.layerTest));
@@ -108,7 +126,7 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
       ),
     ),
   );
-  return { ...peer, live, closed };
+  return { ...peer, live, closed, owner, visibilityChecks: () => visibilityChecks };
 });
 
 /** A, holding the link and relaying B's threads to its own clients. */
@@ -180,6 +198,86 @@ it.effect("relays a linked thread's snapshot and live items, and stops when the 
         nextCursor: "cursor-1",
       });
       expect(yield* a.relay.item({ ...input, itemId: boxItem })).toEqual({ item: null });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("re-checks a streamed thread's visibility at most once a second", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      const received = yield* Queue.unbounded<unknown>();
+      yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      // Admission and a hundred items within one second ask the owner index once.
+      for (let sequence = 8; sequence < 108; sequence++)
+        yield* Queue.offer(b.live, archived(sequence));
+      yield* Queue.takeN(received, 100);
+      expect(b.visibilityChecks()).toBe(1);
+      // The next second's first item asks once more.
+      yield* TestClock.adjust("1 second");
+      yield* Queue.offer(b.live, archived(108));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(2);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("re-checks a stream when the generation its verdict came from stops being current", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      // Admitted on a generation answer already 0.9 s old.
+      b.owner.generationAge = 900;
+      const received = yield* Queue.unbounded<unknown>();
+      yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      b.owner.generationAge = 0;
+      yield* TestClock.adjust("99 millis");
+      yield* Queue.offer(b.live, archived(8));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(1);
+      // At 1.0 s into that generation's life, not 1 s after admission.
+      yield* TestClock.adjust("1 millis");
+      yield* Queue.offer(b.live, archived(9));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(2);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("stops a stream on the very next item after a hide made here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      const received = yield* Queue.unbounded<unknown>();
+      const relayed = yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.exit,
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      yield* Queue.offer(b.live, archived(8));
+      yield* Queue.take(received);
+      // A hide written through this machine moves its epoch; no time passes.
+      b.owner.hidden = true;
+      b.owner.epoch++;
+      yield* Queue.offer(b.live, archived(9));
+      yield* Fiber.join(relayed);
+      expect(yield* Queue.size(received)).toBe(0);
+      expect(b.visibilityChecks()).toBe(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -260,6 +358,44 @@ it.effect.each(["marker", "shared"] as const)(
         }
       }),
     ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
+);
+
+it.effect("answers a missing and an existing thread alike while the owner's engine is down", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const box = yield* serveBoxWithTaskThread("engine-down");
+      const laptop = yield* makeLaptop;
+      yield* linkTo(laptop.links, box);
+      const resolved = yield* laptop.links.resolve(input.environmentId);
+      const http = yield* HttpClient.HttpClient;
+      const answerOf = (route: string, thread: ThreadId) =>
+        http
+          .execute(
+            HttpClientRequest.get(`${box.url}${route}?thread=${encodeURIComponent(thread)}`).pipe(
+              HttpClientRequest.bearerToken(resolved.token),
+            ),
+          )
+          .pipe(
+            Effect.flatMap((response) =>
+              Effect.map(response.json, (body) => ({ status: response.status, body })),
+            ),
+          );
+      for (const route of [
+        PEER_LINK_THREAD_STREAM_ROUTE,
+        PEER_LINK_THREAD_HISTORY_ROUTE,
+        PEER_LINK_THREAD_ITEM_ROUTE,
+      ]) {
+        const existing = yield* answerOf(route, boxThread);
+        expect(existing).toEqual({ status: 503, body: { error: "peer_visibility_unavailable" } });
+        expect(yield* answerOf(route, ThreadId.make("thread:box-gone"))).toEqual(existing);
+      }
+      // The relay hears it as a restart to retry, not as a missing thread.
+      expect(yield* laptop.relay.subscribe(input).pipe(Stream.runHead, Effect.flip)).toMatchObject({
+        reason: "unreachable",
+        message: "Box's board is restarting. Retry in a few seconds.",
+      });
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
 );
 
 it.effect("tells a client why a linked environment's thread cannot be read", () =>

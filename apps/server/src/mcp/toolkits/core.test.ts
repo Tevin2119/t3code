@@ -1388,13 +1388,15 @@ it.effect.each(["bound", "created", "owner-origin", "legacy"] as const)(
           Layer.provide(
             DeliveryService.layerTestWithThreadIndex({
               ownerTiedThreads: () =>
-                Effect.succeed({
-                  ties: new Map(
-                    relationship === "bound" || relationship === "created"
-                      ? [[privateThreadId, false]]
-                      : [],
+                Effect.succeed(
+                  DeliveryService.ownerThreadIndexFixture(
+                    new Map(
+                      relationship === "bound" || relationship === "created"
+                        ? [[privateThreadId, false]]
+                        : [],
+                    ),
                   ),
-                }),
+                ),
             }),
           ),
           Layer.provide(
@@ -1613,7 +1615,10 @@ it.effect("a link-started thread only sees transfers whose endpoints it can read
         Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
         Layer.provide(
           DeliveryService.layerTestWithThreadIndex({
-            ownerTiedThreads: () => Effect.succeed({ ties: new Map([[privateThreadId, false]]) }),
+            ownerTiedThreads: () =>
+              Effect.succeed(
+                DeliveryService.ownerThreadIndexFixture(new Map([[privateThreadId, false]])),
+              ),
           }),
         ),
         Layer.provide(

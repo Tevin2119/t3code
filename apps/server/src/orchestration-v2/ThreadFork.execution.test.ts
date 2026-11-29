@@ -30,7 +30,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as DeliveryService from "../delivery/DeliveryService.ts";
-import { isFencedThread } from "../delivery/linkedThreadAccess.ts";
+import { peerThreadVisibility } from "../delivery/linkedThreadAccess.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadHandlers from "../mcp/toolkits/thread/handlers.ts";
@@ -302,16 +302,15 @@ it.effect.each(["owner", "link", "tied"] as const)(
       const expected = kind === "link" ? { linkOrigin } : {};
       assert.deepEqual(yield* resolveLinkOrigin(shell, orchestrator), expected);
       if (kind === "tied") {
-        assert.isTrue(
-          yield* isFencedThread(
+        assert.equal(
+          yield* peerThreadVisibility(
             shell,
             orchestrator,
             delivery,
-            {
-              ties: new Map([[ancestor, false]]),
-            },
+            DeliveryService.ownerThreadIndexFixture(new Map([[ancestor, false]])),
             true,
           ),
+          "hidden",
         );
       }
 
@@ -325,8 +324,15 @@ it.effect.each(["owner", "link", "tied"] as const)(
       assert.isNotNull(surviving);
       assert.deepEqual(yield* resolveLinkOrigin(surviving, orchestrator), expected);
       if (kind === "tied") {
-        assert.isTrue(
-          yield* isFencedThread(surviving, orchestrator, delivery, { ties: new Map() }, true),
+        assert.equal(
+          yield* peerThreadVisibility(
+            surviving,
+            orchestrator,
+            delivery,
+            DeliveryService.ownerThreadIndexFixture(new Map()),
+            true,
+          ),
+          "hidden",
         );
       }
     }).pipe(Effect.provide(Layer.merge(forkCases[0]!.layer, DeliveryService.layerTest))),

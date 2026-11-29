@@ -1,6 +1,6 @@
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
-import { isFencedThread } from "../delivery/linkedThreadAccess.ts";
+import { peerThreadVisibility } from "../delivery/linkedThreadAccess.ts";
 import {
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
@@ -12,6 +12,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -93,21 +94,49 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
   const threads = yield* ThreadManagement.ThreadManagementService;
+  // The index comes first: while it is unknown, a missing thread and a hidden one answer alike.
+  // Each verdict holds until the generation it came from stops being current, or a write here.
+  const visibility = Effect.fn("linkThreadHttp.visibility")(function* (threadId: ThreadId) {
+    const epoch = yield* delivery.ownerVisibilityEpoch;
+    const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
+    if (ownerTied._tag === "None") return { seen: "unknown" as const, until: 0, epoch };
+    const until = ownerTied.value.expiresAt;
+    const current = yield* threads.getThreadShell(threadId).pipe(Effect.option);
+    if (current._tag === "None") return { seen: "unreadable" as const, until, epoch };
+    if (current.value === null || current.value.deletedAt !== null) {
+      return { seen: "hidden" as const, until, epoch };
+    }
+    const seen = yield* peerThreadVisibility(
+      current.value,
+      threads,
+      delivery,
+      ownerTied.value,
+      false,
+    );
+    return { seen, until, epoch };
+  });
+  const verdict = yield* visibility(ThreadId.make(threadId));
+  const admitted = verdict.seen;
+  if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
+  if (admitted === "unreadable") return refusal(500, "thread_read_failed");
+  if (admitted === "hidden") return refusal(404, "thread_not_found");
   const shell = yield* threads.getThreadShell(ThreadId.make(threadId)).pipe(Effect.option);
   if (shell._tag === "None") return refusal(500, "thread_read_failed");
   if (shell.value === null || shell.value.deletedAt !== null) {
     return refusal(404, "thread_not_found");
   }
+  // A stream decides again once its verdict's generation is a second old, so a thread hidden on
+  // the owner may keep streaming for up to 1 s; a write here is seen on the very next item.
   const resolvedId = shell.value.id;
+  let held: Effect.Success<ReturnType<typeof visibility>> = verdict;
   const deliveryTied = Effect.gen(function* () {
-    const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
-    if (ownerTied._tag === "None") return true;
-    const current = yield* threads.getThreadShell(resolvedId).pipe(Effect.option);
-    if (current._tag === "None" || current.value === null || current.value.deletedAt !== null)
-      return true;
-    return yield* isFencedThread(current.value, threads, delivery, ownerTied.value, false);
+    const now = yield* Clock.currentTimeMillis;
+    if (now < held.until && (yield* delivery.ownerVisibilityEpoch) === held.epoch) {
+      return held.seen !== "visible";
+    }
+    held = yield* visibility(resolvedId);
+    return held.seen !== "visible";
   });
-  if (yield* deliveryTied) return refusal(404, "thread_not_found");
   return {
     threadId: shell.value.id,
     deliveryTied,

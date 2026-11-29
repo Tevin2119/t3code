@@ -5,7 +5,6 @@ import {
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -31,6 +30,12 @@ type LineageReader = {
 };
 type Threads = Pick<ThreadManagement.ThreadManagementService["Service"], keyof LineageReader>;
 
+/**
+ * What a peer may see of a thread, decided from an owner index at the engine's current store
+ * generation. Without one, visibility is unknown and the read fails as retryable instead.
+ */
+export type PeerThreadVisibility = "visible" | "hidden";
+
 function makeThreadFence(
   threads: LineageReader,
   delivery: Delivery,
@@ -40,16 +45,19 @@ function makeThreadFence(
 ) {
   const nodes = new Map<ThreadId, LaunchShell | null>();
   const blocked = new Map<ThreadId, boolean>();
-  const decisions = [new Map<ThreadId, boolean>(), new Map<ThreadId, boolean>()] as const;
+  const decisions = [
+    new Map<ThreadId, PeerThreadVisibility>(),
+    new Map<ThreadId, PeerThreadVisibility>(),
+  ] as const;
   const visit = Effect.fn("linkedThreadAccess.visit")(function* (
     id: ThreadId,
     sharedTarget: boolean,
     visiting: Set<ThreadId>,
-  ): Effect.fn.Return<boolean> {
+  ): Effect.fn.Return<PeerThreadVisibility> {
     const memo = decisions[sharedTarget ? 1 : 0];
     const decision = memo.get(id);
     if (decision !== undefined) return decision;
-    if (visiting.has(id)) return true;
+    if (visiting.has(id)) return "hidden";
     let shell = nodes.get(id);
     if (shell === undefined) {
       shell =
@@ -62,14 +70,12 @@ function makeThreadFence(
     if (
       (scheduleCreator?.id !== id && (shell === null || shell.deletedAt !== null)) ||
       tied === false ||
-      (tied === true && !sharedTarget) ||
-      (index.uncertainAfter !== undefined &&
-        shell !== null &&
-        DateTime.toEpochMillis(shell.createdAt) >= index.uncertainAfter)
+      (tied === true && !sharedTarget)
     ) {
-      memo.set(id, true);
-      return true;
+      memo.set(id, "hidden");
+      return "hidden";
     }
+    let result: PeerThreadVisibility = "visible";
     if (tied === undefined) {
       let local = blocked.get(id);
       if (local === undefined) {
@@ -84,25 +90,25 @@ function makeThreadFence(
         blocked.set(id, local);
       }
       if (local) {
-        memo.set(id, true);
-        return true;
+        memo.set(id, "hidden");
+        return "hidden";
       }
     }
     visiting.add(id);
     const ancestors =
       shell === null ? Option.some([]) : yield* launchAncestors(shell, threads).pipe(Effect.option);
-    let fenced = Option.isNone(ancestors);
-    if (Option.isSome(ancestors)) {
+    if (Option.isNone(ancestors)) result = "hidden";
+    else {
       for (const ancestor of ancestors.value) {
-        if (yield* visit(ancestor, sharedTarget, visiting)) {
-          fenced = true;
+        if ((yield* visit(ancestor, sharedTarget, visiting)) === "hidden") {
+          result = "hidden";
           break;
         }
       }
     }
     visiting.delete(id);
-    memo.set(id, fenced);
-    return fenced;
+    memo.set(id, result);
+    return result;
   });
   return (target: ThreadId | LaunchShell) => {
     const id = typeof target === "string" ? target : target.id;
@@ -111,7 +117,7 @@ function makeThreadFence(
   };
 }
 
-export const isFencedThread = Effect.fn("linkedThreadAccess.isFencedThread")(function* (
+export const peerThreadVisibility = Effect.fn("linkedThreadAccess.peerThreadVisibility")(function* (
   thread: LaunchShell,
   threads: LineageReader,
   delivery: Delivery,
@@ -127,17 +133,27 @@ const notFound = () =>
     message: "The thread was not found.",
   });
 
-const threadVisibility = Effect.fn("linkedThreadAccess.threadVisibility")(function* (
-  service: Delivery,
-  threads: LineageReader,
-  environmentId: EnvironmentId,
-) {
-  const ownerTied = yield* service.ownerTiedThreads(environmentId).pipe(Effect.option);
-  // The first failed owner read can hide a source thread T3 has never seen.
-  if (Option.isNone(ownerTied)) return (_target: ThreadId | LaunchShell) => Effect.succeed(false);
-  const fenced = makeThreadFence(threads, service, ownerTied.value, true);
-  return (target: ThreadId | LaunchShell) => fenced(target).pipe(Effect.map((blocked) => !blocked));
-});
+const visibilityUnavailable = () =>
+  new OrchestratorMcpFailure({
+    code: "peer_visibility_unavailable",
+    message:
+      "The owner's board is restarting, so it cannot yet say which threads this link may see. Retry in a few seconds.",
+  });
+
+/**
+ * The owner index a linked read is decided by. It is read before anything about the target, so
+ * while visibility is unknown an absent thread and a hidden one answer the same retryable error.
+ */
+const currentOwnerIndex = (service: Delivery, environmentId: EnvironmentId) =>
+  service.ownerTiedThreads(environmentId).pipe(Effect.mapError(visibilityUnavailable));
+
+/** Fails as retryable for a linked caller while the owner cannot say what the link may see. */
+export const assertPeerVisibilityKnown = Effect.fn("linkedThreadAccess.assertPeerVisibilityKnown")(
+  function* (scope: McpInvocationContext.McpInvocationScope, delivery: Delivery | undefined) {
+    if (!McpInvocationContext.isLinkedDeliveryCaller(scope) || delivery === undefined) return;
+    yield* currentOwnerIndex(delivery, scope.environmentId);
+  },
+);
 
 export const assertPeerThreadTargets = Effect.fn("linkedThreadAccess.assertPeerThreadTargets")(
   function* (
@@ -147,14 +163,19 @@ export const assertPeerThreadTargets = Effect.fn("linkedThreadAccess.assertPeerT
     delivery: Delivery | undefined,
   ) {
     if (!McpInvocationContext.isLinkedDeliveryCaller(scope)) return;
-    let visible: ((shell: LaunchShell) => Effect.Effect<boolean>) | undefined;
-    for (const id of ids) {
-      if (threads === undefined) return yield* notFound();
+    const targets = Array.from(ids);
+    if (targets.length === 0) return;
+    if (threads === undefined || delivery === undefined) return yield* notFound();
+    const visibility = makeThreadFence(
+      threads,
+      delivery,
+      yield* currentOwnerIndex(delivery, scope.environmentId),
+      true,
+    );
+    for (const id of targets) {
       const { shell } = yield* resolveThreadReference(threads, id).pipe(Effect.mapError(notFound));
       if (shell === null || shell.deletedAt !== null) continue;
-      if (delivery === undefined) return yield* notFound();
-      visible ??= yield* threadVisibility(delivery, threads, scope.environmentId);
-      if (!(yield* visible(shell))) return yield* notFound();
+      if ((yield* visibility(shell)) === "hidden") return yield* notFound();
     }
   },
 );
@@ -168,12 +189,17 @@ export const filterPeerThreadRows = Effect.fn("linkedThreadAccess.filterPeerThre
   threads: LineageReader,
   delivery?: Delivery,
 ) {
-  if (!McpInvocationContext.isLinkedDeliveryCaller(scope) || rows.length === 0) return rows;
+  if (!McpInvocationContext.isLinkedDeliveryCaller(scope)) return rows;
   const service =
     delivery ?? Option.getOrUndefined(yield* Effect.serviceOption(DeliveryService.DeliveryService));
   if (service === undefined) return [];
-  const visible = yield* threadVisibility(service, threads, scope.environmentId);
-  return yield* Effect.filter(rows, (row) => visible(targetOf(row)));
+  // Even an empty list waits for the index, or it would differ from a list of hidden threads.
+  const index = yield* currentOwnerIndex(service, scope.environmentId);
+  if (rows.length === 0) return rows;
+  const visibility = makeThreadFence(threads, service, index, true);
+  return yield* Effect.filter(rows, (row) =>
+    visibility(targetOf(row)).pipe(Effect.map((seen) => seen === "visible")),
+  );
 });
 
 export const linkedScheduleNotFound = () =>
@@ -194,9 +220,10 @@ export const filterPeerScheduledTasks = Effect.fn("linkedThreadAccess.filterPeer
   ) {
     if (!McpInvocationContext.isLinkedDeliveryCaller(scope)) return tasks;
     const caller = callerLinkOrigin({ scope, caller: undefined });
-    if (caller === undefined || tasks.length === 0 || delivery === undefined) return [];
-    const index = yield* delivery.ownerTiedThreads(scope.environmentId).pipe(Effect.option);
-    if (Option.isNone(index)) return [];
+    if (caller === undefined || delivery === undefined) return [];
+    // Read before ownership, so an empty or foreign list answers as a hidden one does.
+    const index = yield* currentOwnerIndex(delivery, scope.environmentId);
+    if (tasks.length === 0) return [];
     return yield* Effect.filter(tasks, (task) =>
       Effect.gen(function* () {
         const origin = yield* schedules.getLinkOrigin(task);
@@ -214,12 +241,12 @@ export const filterPeerScheduledTasks = Effect.fn("linkedThreadAccess.filterPeer
         const fenced = makeThreadFence(
           threads,
           delivery,
-          index.value,
+          index,
           true,
           creator === undefined ? undefined : { id: creator, shell: source },
         );
-        if (creator !== undefined && (yield* fenced(creator))) return false;
-        return task.threadId === null || !(yield* fenced(task.threadId));
+        if (creator !== undefined && (yield* fenced(creator)) === "hidden") return false;
+        return task.threadId === null || (yield* fenced(task.threadId)) === "visible";
       }).pipe(Effect.orElseSucceed(() => false)),
     );
   },

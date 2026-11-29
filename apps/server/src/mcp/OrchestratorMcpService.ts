@@ -2,6 +2,7 @@ import * as DeliveryService from "../delivery/DeliveryService.ts";
 import {
   assertPeerScheduledTask,
   assertPeerThreadTargets,
+  assertPeerVisibilityKnown,
   filterPeerThreadRows,
   filterPeerScheduledTasks,
   linkedScheduleNotFound,
@@ -2489,6 +2490,7 @@ const make = Effect.gen(function* () {
       readonly interactionMode: ProviderInteractionMode;
     },
   ): Effect.fn.Return<ScheduledTask, OrchestratorMcpFailure> {
+    yield* assertPeerVisibilityKnown(scope, delivery);
     const { tasks } = yield* scheduledTasks
       .list()
       .pipe(
@@ -2578,6 +2580,7 @@ const make = Effect.gen(function* () {
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
       if (commandId !== undefined) {
+        yield* assertPeerVisibilityKnown(scope, delivery);
         const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
         const { tasks } = yield* scheduledTasks
           .list()

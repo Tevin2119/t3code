@@ -26,6 +26,7 @@ import * as Option from "effect/Option";
 import {
   assertPeerScheduledTask,
   assertPeerThreadTargets,
+  assertPeerVisibilityKnown,
   filterPeerThreadRows,
   linkedScheduleNotFound,
 } from "../../../delivery/linkedThreadAccess.ts";
@@ -130,9 +131,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const delivery = Option.getOrUndefined(
+        yield* Effect.serviceOption(DeliveryService.DeliveryService),
+      );
+      yield* assertPeerVisibilityKnown(scope, delivery);
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const scheduled = tasks.find((task) => task.id === input.taskId);
-      const scope = yield* McpInvocationContext.McpInvocationContext;
       if (scheduled === undefined)
         return yield* McpInvocationContext.isLinkedDeliveryCaller(scope)
           ? linkedScheduleNotFound()
@@ -142,9 +147,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             });
       if (McpInvocationContext.isLinkedDeliveryCaller(scope)) {
         const { threads } = yield* readCaller();
-        const delivery = Option.getOrUndefined(
-          yield* Effect.serviceOption(DeliveryService.DeliveryService),
-        );
         yield* assertPeerScheduledTask(scope, scheduled, scheduler, threads, delivery);
       }
       const { task, threadId } = yield* scheduler

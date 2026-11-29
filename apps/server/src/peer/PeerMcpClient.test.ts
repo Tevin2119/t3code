@@ -19,7 +19,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -49,7 +49,14 @@ const toolkit = Toolkit.make(
 );
 
 /** One `probe` call to a linked peer at a remote address, answered by `http`. */
-const probeThrough = Effect.fn(function* (http: HttpClient.HttpClient) {
+const probeThrough = Effect.fn(function* (
+  http: HttpClient.HttpClient,
+  options: {
+    readonly idempotent?: boolean;
+    readonly arguments?: Record<string, unknown>;
+    readonly outcomes?: Array<string | null>;
+  } = {},
+) {
   const box = descriptorOf("environment-box", "Box");
   const context = yield* Layer.build(
     PeerMcpClient.layer.pipe(
@@ -73,7 +80,7 @@ const probeThrough = Effect.fn(function* (http: HttpClient.HttpClient) {
                 token: "fixture",
                 capabilities: box.capabilities,
               }),
-            recordOutcome: () => Effect.void,
+            recordOutcome: (_, outcome) => Effect.sync(() => options.outcomes?.push(outcome.error)),
           }),
         ),
       ),
@@ -82,11 +89,135 @@ const probeThrough = Effect.fn(function* (http: HttpClient.HttpClient) {
   return Context.get(context, PeerMcpClient.PeerMcpClient).call({
     environmentId: box.environmentId,
     tool: "probe",
-    arguments: {},
+    arguments: options.arguments ?? {},
     limits: { runtimeMode: "approval-required", interactionMode: "plan" },
     success: Result,
+    ...(options.idempotent === undefined ? {} : { idempotent: options.idempotent }),
   });
 });
+
+/** A peer answering each request in turn: a status, a refused connection, or a tool result. */
+const scriptedPeer = (script: ReadonlyArray<number | "refused" | "result" | "restarting">) =>
+  Effect.gen(function* () {
+    const arrived = yield* Queue.unbounded<number>();
+    let requests = 0;
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const index = requests++;
+        yield* Queue.offer(arrived, index);
+        const step = script[index];
+        if (step === undefined) return yield* Effect.die("Unexpected request");
+        if (step === "refused") {
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, cause: "ECONNREFUSED" }),
+          });
+        }
+        const body =
+          step === "result"
+            ? probeResult
+            : step === "restarting"
+              ? JSON.stringify({
+                  result: {
+                    content: [
+                      {
+                        type: "text",
+                        text: JSON.stringify({
+                          code: "peer_visibility_unavailable",
+                          message: "The owner's board is restarting.",
+                        }),
+                      },
+                    ],
+                    isError: true,
+                  },
+                })
+              : "";
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(body, {
+            status: typeof step === "number" ? step : 200,
+            headers: { "mcp-session-id": "session" },
+          }),
+        );
+      }),
+    );
+    return { http, arrived, requests: () => requests };
+  });
+
+// A session handshake is an initialize, then an initialized notification.
+const handshake = [200, 202] as const;
+
+it.effect("rides out a peer's release swap for a read, then answers", () =>
+  Effect.gen(function* () {
+    const peer = yield* scriptedPeer([502, "refused", ...handshake, "restarting", "result"]);
+    const outcomes: Array<string | null> = [];
+    const probe = yield* probeThrough(peer.http, { idempotent: true, outcomes });
+    const read = yield* probe.pipe(Effect.forkScoped);
+    yield* Queue.take(peer.arrived);
+    yield* TestClock.adjust("45 seconds");
+    expect(yield* Fiber.join(read)).toEqual({ modes: "approval-required/plan" });
+    expect(peer.requests()).toBe(6);
+    // Only the final answer is recorded, so the link never flickers to failing.
+    expect(outcomes).toEqual([null]);
+  }),
+);
+
+it.effect("gives up on a peer that stays down past the bound", () =>
+  Effect.gen(function* () {
+    const peer = yield* scriptedPeer([502, 502, 502, 502]);
+    const outcomes: Array<string | null> = [];
+    const probe = yield* probeThrough(peer.http, { idempotent: true, outcomes });
+    const read = yield* probe.pipe(Effect.flip, Effect.forkScoped);
+    yield* Queue.take(peer.arrived);
+    yield* TestClock.adjust("45 seconds");
+    expect(yield* Fiber.join(read)).toMatchObject({
+      code: "orchestration_error",
+      message: "The linked environment is not answering (HTTP 502).",
+    });
+    // The first try and three more.
+    expect(peer.requests()).toBe(4);
+    expect(outcomes).toEqual(["The linked environment is not answering (HTTP 502)."]);
+  }),
+);
+
+it.effect("hands a peer's retryable refusal back once retries run out", () =>
+  Effect.gen(function* () {
+    const peer = yield* scriptedPeer([
+      ...handshake,
+      "restarting",
+      "restarting",
+      "restarting",
+      "restarting",
+    ]);
+    const outcomes: Array<string | null> = [];
+    const probe = yield* probeThrough(peer.http, { idempotent: true, outcomes });
+    const read = yield* probe.pipe(Effect.flip, Effect.forkScoped);
+    yield* Queue.take(peer.arrived);
+    yield* TestClock.adjust("45 seconds");
+    expect(yield* Fiber.join(read)).toMatchObject({ code: "peer_visibility_unavailable" });
+    // The peer answered every time, so its link stays healthy.
+    expect(outcomes).toEqual([null]);
+  }),
+);
+
+it.effect.each([
+  { name: "a write without a request id", options: {}, retried: false },
+  {
+    name: "a write with a request id",
+    options: { arguments: { clientRequestId: "fwd:abc" } },
+    retried: true,
+  },
+])("retries $name only when the peer can tell a repeat", ({ options, retried }) =>
+  Effect.gen(function* () {
+    const peer = yield* scriptedPeer([502, ...handshake, "result"]);
+    const probe = yield* probeThrough(peer.http, options);
+    const write = yield* probe.pipe(Effect.result, Effect.forkScoped);
+    yield* Queue.take(peer.arrived);
+    yield* TestClock.adjust("45 seconds");
+    const outcome = yield* Fiber.join(write);
+    expect(outcome._tag).toBe(retried ? "Success" : "Failure");
+    expect(peer.requests()).toBe(retried ? 4 : 1);
+  }),
+);
 
 const probeResult = JSON.stringify({
   result: { content: [{ type: "text", text: '{"modes":"approval-required/plan"}' }] },

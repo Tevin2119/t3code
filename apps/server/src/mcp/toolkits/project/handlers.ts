@@ -663,6 +663,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ? (threads, projections) =>
               filterPeerThreadRows(scope, threads, (thread) => thread, projections, delivery).pipe(
                 Effect.map((visible) => visible.length === threads.length),
+                // Threads whose visibility is unknown might be hidden, so the delete waits.
+                Effect.orElseSucceed(() => false),
               )
           : undefined,
       ).pipe(Effect.mapError(projectFailure));
