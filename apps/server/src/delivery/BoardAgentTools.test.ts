@@ -635,6 +635,7 @@ it.effect(
 
 it.effect("deployment consent previews require the matching single-use token and a name", () => {
   const engine = deploymentsEngine();
+  Object.assign(engine.projects[1]!, { commands: { qualify: ["test"] } });
   const changes = [
     {
       action: "create_project",
@@ -664,6 +665,8 @@ it.effect("deployment consent previews require the matching single-use token and
         assert.isNotNull(dry.preview);
         assert.isNotNull(dry.dryRunToken);
         assert.notInclude(JSON.stringify(dry), "secret-deploy-test");
+        if (change.action !== "create_project")
+          assert.deepEqual(dry.preview?.commands.qualify, { argv: ["test"], truncated: false });
         const confirm = { ...change, confirm: true, by: "Sam" };
         yield* Effect.flip(call(confirm));
         yield* Effect.flip(call({ ...confirm, dryRunToken: "bogus" }));
@@ -765,66 +768,124 @@ it.effect.each([
   },
 );
 
-it.effect(
-  "manual deployment configuration preserves saved steps and leaves qualify and known adoption available",
-  () => {
-    const engine = deploymentsEngine();
-    const project = engine.projects[0]!;
-    Object.assign(project, { commands: { setup: ["install"], qualify: ["test"] } });
-    return run(
-      engine,
-      Effect.gen(function* () {
-        const delivery = yield* DeliveryService.DeliveryService;
-        yield* delivery.setBoardApprovalKey("secret-deploy-test");
-        const by = "Sam";
-        const saved = yield* delivery.writeDeployments(
-          {
-            action: "configure_instance",
-            projectId: qa.id,
-            mode: "manual",
-            promotesTo: null,
-            commands: { qualify: ["test", "new"] },
-            by,
-          },
-          "caller",
-        );
-        assert.equal(saved.state, "submitted");
-        assert.deepEqual(engine.writes.at(-1)?.body, {
-          repository: qa.repository,
-          branch: qa.branch,
-          environment: qa.environment,
-          mode: "manual",
-          adapter: qa.adapter,
-          firebase: qa.firebase,
-          commands: { setup: ["install"], qualify: ["test", "new"] },
-          promotesTo: null,
+it.effect("manual deployment configuration previews command, adapter and target changes", () => {
+  const engine = deploymentsEngine();
+  const project = engine.projects[0]!;
+  Object.assign(project, { commands: { setup: ["install"], qualify: ["test"] } });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      const by = "Sam";
+      const longArg = "x".repeat(125);
+      const qualify = ["test", "--key=secret-deploy-test", longArg, "4", "5", "6", "7", "8", "9"];
+      const input = {
+        action: "configure_instance",
+        projectId: qa.id,
+        mode: "manual",
+        promotesTo: null,
+        commands: { qualify },
+        by,
+      } as const;
+      const dry = yield* delivery.writeDeployments(input, "caller");
+      assert.equal(dry.state, "dry-run");
+      assert.deepEqual(dry.preview?.commands.qualify, {
+        argv: ["test", "--key=[redacted]", longArg.slice(0, 100), "4", "5", "6", "7", "8"],
+        truncated: true,
+      });
+      assert.deepEqual(dry.preview?.commands.setup, { argv: ["install"], truncated: false });
+      assert.notInclude(JSON.stringify(dry), "secret-deploy-test");
+      const target = yield* delivery.writeDeployments(
+        {
+          ...input,
+          commands: undefined,
+          target: { ...qa.firebase, target: "another-target" },
+        },
+        "caller",
+      );
+      assert.equal(target.state, "dry-run");
+      const adapter = yield* delivery.writeDeployments(
+        {
+          ...input,
+          adapter: "command",
+          commands: { qualify: ["test"], deploy: ["publish"], verify: ["check"] },
+        },
+        "caller",
+      );
+      assert.equal(adapter.state, "dry-run");
+      assert.deepEqual(adapter.preview?.commands.deploy, { argv: ["publish"], truncated: false });
+      assert.isEmpty(engine.writes);
+      const saved = yield* delivery.writeDeployments(
+        { ...input, confirm: true, dryRunToken: dry.dryRunToken! },
+        "caller",
+      );
+      assert.equal(saved.state, "submitted");
+      assert.deepEqual(engine.writes.at(-1)?.body, {
+        repository: qa.repository,
+        branch: qa.branch,
+        environment: qa.environment,
+        mode: "manual",
+        adapter: qa.adapter,
+        firebase: qa.firebase,
+        commands: { setup: ["install"], qualify },
+        promotesTo: null,
+        by,
+        key: "secret-deploy-test",
+      });
+      const deployed = yield* delivery.writeDeployments(
+        { action: "deploy", candidateId: "cand-2", by },
+        "caller",
+      );
+      assert.equal(deployed.state, "dry-run");
+      const qualified = yield* delivery.writeDeployments(
+        { action: "qualify", candidateId: release.id, by },
+        "caller",
+      );
+      assert.equal(qualified.state, "submitted");
+      const adopted = yield* delivery.writeDeployments(
+        {
+          action: "adopt",
+          candidateId: release.id,
+          commit: production.liveCommit,
           by,
-          key: "secret-deploy-test",
-        });
-        const deployed = yield* delivery.writeDeployments(
-          { action: "deploy", candidateId: "cand-2", by },
-          "caller",
-        );
-        assert.equal(deployed.state, "dry-run");
-        const qualified = yield* delivery.writeDeployments(
-          { action: "qualify", candidateId: release.id, by },
-          "caller",
-        );
-        assert.equal(qualified.state, "submitted");
-        const adopted = yield* delivery.writeDeployments(
-          {
-            action: "adopt",
-            candidateId: release.id,
-            commit: production.liveCommit,
-            by,
-          },
-          "caller",
-        );
-        assert.equal(adopted.state, "submitted");
-      }),
-    );
-  },
-);
+        },
+        "caller",
+      );
+      assert.equal(adopted.state, "submitted");
+    }),
+  );
+});
+
+it.effect("a deploy-only command edit survives MCP decoding and needs confirmation", () => {
+  const engine = deploymentsEngine();
+  Object.assign(engine.projects[1]!, {
+    adapter: "command",
+    firebase: null,
+    commands: { qualify: ["test"], deploy: ["publish"], verify: ["check"] },
+  });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const preview = yield* tools.deployments(scope, {
+        action: "configure_instance",
+        args: { projectId: production.id, commands: { deploy: ["publish", "--new"] }, by: "Sam" },
+      });
+      assert.deepInclude(preview, { state: "dry-run" });
+      assert.propertyVal(
+        "preview" in preview ? preview.preview?.commands.deploy : null,
+        "truncated",
+        false,
+      );
+      assert.deepEqual("preview" in preview ? preview.preview?.commands.deploy.argv : null, [
+        "publish",
+        "--new",
+      ]);
+      assert.isEmpty(engine.writes);
+    }),
+  );
+});
 
 it.effect("saved-key engine controls share the server's two key checks", () => {
   const engine = agentEngine();

@@ -12,6 +12,7 @@ import {
   type DeliveryResponse,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as Semaphore from "effect/Semaphore";
@@ -48,6 +49,7 @@ type Project = typeof Project.Type;
 type Candidate = typeof Candidate.Type;
 type Instance = DeploymentAgentReadResult["projects"][number];
 type Preview = NonNullable<DeploymentAgentWriteResult["preview"]>;
+type Commands = Project["commands"];
 
 const invalid = (detail: string) => new DeliveryError({ reason: "invalid", detail });
 const missing = (detail: string) => new DeliveryError({ reason: "refused", status: 404, detail });
@@ -93,6 +95,35 @@ const projectState = (project: Project | undefined) =>
         project.busy,
       ];
 
+const commandSteps = ["setup", "qualify", "deploy", "verify"] as const;
+const commandsChanged = (previous: Commands, next: Commands) =>
+  commandSteps.some((step) => {
+    const before = previous?.[step];
+    const after = next?.[step];
+    return (
+      before?.length !== after?.length ||
+      before?.some((arg, index) => arg !== after?.[index]) === true
+    );
+  });
+
+function commandPreview(argv: ReadonlyArray<string> | undefined, key: string | undefined) {
+  if (!argv) return { argv: null, truncated: false };
+  const maxArgs = 8;
+  const maxChars = 100;
+  const args = argv.slice(0, maxArgs).map((arg) => (key ? arg.replaceAll(key, "[redacted]") : arg));
+  return {
+    argv: args.map((arg) => arg.slice(0, maxChars)),
+    truncated: argv.length > maxArgs || args.some((arg) => arg.length > maxChars),
+  };
+}
+
+const previewCommands = (commands: Commands, key: string | undefined): Preview["commands"] => ({
+  setup: commandPreview(commands?.setup, key),
+  qualify: commandPreview(commands?.qualify, key),
+  deploy: commandPreview(commands?.deploy, key),
+  verify: commandPreview(commands?.verify, key),
+});
+
 const decodeSnapshot = Schema.decodeUnknownEffect(Snapshot);
 const encodePreviewState = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeCompare = Schema.decodeUnknownEffect(
@@ -116,8 +147,11 @@ const receiptIdByAction = {
   promote: /^promo-[a-f0-9]{12}$/,
 };
 
-const noPreview: Preview = {
+type PlannedPreview = Omit<Preview, "commands"> & { readonly commands: Commands };
+
+const noPreview: PlannedPreview = {
   instance: null,
+  commands: undefined,
   candidate: null,
   adoptionCommit: null,
   promotion: null,
@@ -128,7 +162,7 @@ interface Plan {
   readonly body: Record<string, unknown>;
   readonly consent: boolean;
   readonly before?: unknown;
-  readonly preview?: Preview;
+  readonly preview?: PlannedPreview;
 }
 
 export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymentOperations")(
@@ -258,6 +292,9 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
             ? (input.target ?? existing?.firebase ?? undefined)
             : input.target;
         const changesAdapter = existing?.adapter !== adapter;
+        const changesTarget =
+          firebase?.firebaseProject !== existing?.firebase?.firebaseProject ||
+          firebase?.target !== existing?.firebase?.target;
         const commands = input.commands
           ? { ...(changesAdapter ? {} : existing?.commands), ...input.commands }
           : changesAdapter
@@ -266,6 +303,8 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         if (!branch) return yield* invalid("Choose a repository branch from list.");
         if (adapter === "command" && !commands)
           return yield* invalid("The command adapter needs qualify, deploy and verify commands.");
+        if (adapter === "firebase-hosting" && (commands?.deploy || commands?.verify))
+          return yield* invalid("The Firebase adapter takes only setup and qualify commands.");
 
         const body = {
           repository: entry.id,
@@ -287,10 +326,14 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         return {
           path: `${PATH}/projects`,
           body,
-          consent: mode !== "manual",
+          consent:
+            mode !== "manual" ||
+            (existing !== undefined &&
+              (changesAdapter || changesTarget || commandsChanged(existing.commands, commands))),
           before: [entry.path, projectState(existing)],
           preview: {
             ...noPreview,
+            commands,
             instance: {
               id: existing?.id ?? null,
               repository: entry.id,
@@ -300,9 +343,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
               adapter,
               target: firebase ?? null,
               site:
-                branch === existing?.branch &&
-                firebase?.firebaseProject === existing.firebase?.firebaseProject &&
-                firebase?.target === existing.firebase?.target
+                branch === existing?.branch && !changesAdapter && !changesTarget
                   ? (existing.configuredSite ?? null)
                   : null,
               promotesTo: body.promotesTo,
@@ -351,7 +392,12 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
           // Engine environments are user-defined labels without a sandbox classification.
           consent: true,
           before: [projectState(source), projectState(target), promotion],
-          preview: { ...noPreview, instance: instanceSummary(target), promotion },
+          preview: {
+            ...noPreview,
+            instance: instanceSummary(target),
+            commands: target.commands,
+            promotion,
+          },
         };
       }
 
@@ -379,6 +425,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         ],
         preview: {
           ...noPreview,
+          commands: project.commands,
           instance: { ...instanceSummary(project), ...(site === null ? {} : { site }) },
           candidate: candidateSummary(candidate),
           adoptionCommit,
@@ -405,8 +452,17 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
           Effect.mapError(() => invalid("Could not bind the deployment state.")),
         );
         if (input.confirm !== true && planned.consent) {
+          const key = Option.getOrUndefined(yield* engine.approvalKey.pipe(Effect.option));
           const dryRunToken = yield* previews.preview(binding, before);
-          return { state: "dry-run", id: null, dryRunToken, preview: planned.preview ?? null };
+          const preview = planned.preview;
+          return {
+            state: "dry-run",
+            id: null,
+            dryRunToken,
+            preview: preview
+              ? { ...preview, commands: previewCommands(preview.commands, key) }
+              : null,
+          };
         }
         if (
           !by ||

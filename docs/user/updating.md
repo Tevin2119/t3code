@@ -131,8 +131,10 @@ appears on the deployment rather than being reported as a successful release.
 
 Ask an agent in a local full-access thread to configure an instance or run a deployment.
 It uses the approval key saved in **Settings → Threads → Board**. Review its dry run
-and give your explicit approval and name before it enables automatic work, adopts an
-unknown release, deploys, or promotes. You can ask an agent to
+and give your explicit approval and name before it changes saved commands, the adapter,
+or the target, enables automatic work, adopts an unknown release, deploys, or promotes.
+The preview shows the instance's configured command arguments and marks any truncation.
+Steps managed by the adapter may have no configured arguments. You can ask an agent to
 inspect deployment status without saving a key.
 
 ### Link a board and follow a task's deployment

@@ -8,10 +8,10 @@ import {
   DeploymentProject,
   DeploymentProjectInput,
   FirebaseHosting,
+  SavedDeploymentCommands,
 } from "./deployments.ts";
 
-const { repository, branch, environment, mode, adapter, commands, firebase } =
-  DeploymentProjectInput.fields;
+const { repository, branch, environment, mode, adapter, firebase } = DeploymentProjectInput.fields;
 const { id, promotesTo, liveCommit } = DeploymentProject.fields;
 const { commit } = DeploymentCandidate.fields;
 
@@ -40,7 +40,7 @@ export const DeploymentAgentWriteInput = Schema.Struct({
   adapter: Schema.optional(adapter),
   target: firebase,
   promotesTo,
-  commands,
+  commands: Schema.optional(SavedDeploymentCommands),
   candidateId: Schema.optional(DeploymentCandidate.fields.id),
   commit: Schema.optional(commit),
   from: Schema.optional(id),
@@ -82,6 +82,11 @@ export const DeploymentAgentReadResult = Schema.Struct({
 });
 export type DeploymentAgentReadResult = typeof DeploymentAgentReadResult.Type;
 
+const CommandPreview = Schema.Struct({
+  argv: Schema.NullOr(Schema.Array(Schema.String)),
+  truncated: Schema.Boolean,
+});
+
 export const DeploymentAgentWriteResult = Schema.Struct({
   state: Schema.Literals(["dry-run", "submitted"]),
   id: Schema.NullOr(id),
@@ -89,6 +94,12 @@ export const DeploymentAgentWriteResult = Schema.Struct({
   preview: Schema.NullOr(
     Schema.Struct({
       instance: Schema.NullOr(Schema.Struct({ ...Instance.fields, id: Schema.NullOr(id) })),
+      commands: Schema.Struct({
+        setup: CommandPreview,
+        qualify: CommandPreview,
+        deploy: CommandPreview,
+        verify: CommandPreview,
+      }),
       candidate: Schema.NullOr(Candidate),
       adoptionCommit: Schema.NullOr(commit),
       promotion: Schema.NullOr(
