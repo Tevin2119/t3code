@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import {
   ProviderInstanceId,
+  providerDefaultRuntimeMode,
   type ManagedPolicySummary,
   type ProviderOptionDescriptor,
   type RuntimeMode,
@@ -20,6 +21,7 @@ import {
   resolveNewThreadRuntimeMode,
   selectableChoices,
   withManagedRuntimeModeLimits,
+  withProviderRuntimeModeSupport,
 } from "./thread-settings-options";
 
 const policy = (organization: string, maxRuntimeMode?: RuntimeMode): ManagedPolicySummary => ({
@@ -52,6 +54,33 @@ describe("managed runtime mode limits", () => {
     );
     expect(resolveNewThreadRuntimeMode(undefined, "auto", capped)).toBe("auto");
     expect(resolveNewThreadRuntimeMode("full-access", "auto", undefined)).toBe("full-access");
+  });
+});
+
+describe("single-mode providers", () => {
+  const reason = "Hermes runs shell commands without asking.";
+  const hermes = {
+    runtimeModes: [
+      { mode: "approval-required", available: false, reason },
+      { mode: "auto-accept-edits", available: false, reason },
+      { mode: "auto", available: false, reason },
+      { mode: "full-access", available: true },
+    ],
+  } as const;
+
+  it("keeps unavailable modes listed with the provider's reason", () => {
+    const choices = withProviderRuntimeModeSupport(RUNTIME_MODE_CHOICES, hermes.runtimeModes);
+    expect(choices.map((choice) => [choice.mode, choice.disabledReason])).toEqual([
+      ["approval-required", reason],
+      ["auto-accept-edits", reason],
+      ["auto", reason],
+      ["full-access", undefined],
+    ]);
+  });
+
+  it("defaults a thread on the provider to its one mode", () => {
+    expect(providerDefaultRuntimeMode("approval-required", hermes)).toBe("full-access");
+    expect(providerDefaultRuntimeMode("approval-required", undefined)).toBe("approval-required");
   });
 });
 

@@ -40,6 +40,7 @@ import {
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  providerThreadRuntimeMode,
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -1164,7 +1165,7 @@ export default function ChatView(props: ChatViewProps) {
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
-  const runtimeMode =
+  const chosenRuntimeMode =
     composerRuntimeMode ??
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
     defaultRuntimeMode;
@@ -1624,6 +1625,12 @@ export default function ChatView(props: ChatViewProps) {
     ) : undefined;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const runtimeMode = providerThreadRuntimeMode({
+    mode: chosenRuntimeMode,
+    chosen: composerRuntimeMode !== null || isServerThread,
+    provider: activeProviderStatus,
+    multipleModelSelections,
+  });
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -4557,6 +4564,11 @@ export default function ChatView(props: ChatViewProps) {
                                               multipleModelSelections,
                                               providerStatuses,
                                             )}
+                                            runtimeModeSupport={
+                                              multipleModelSelections === null
+                                                ? activeProviderStatus?.runtimeModes
+                                                : undefined
+                                            }
                                             instanceId={draftRuntimeModeLimitsInstance(
                                               activeProviderStatus?.instanceId,
                                               multipleModelSelections,

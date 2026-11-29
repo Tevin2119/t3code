@@ -30,7 +30,12 @@ import {
   linkedScheduleNotFound,
 } from "../../../delivery/linkedThreadAccess.ts";
 import * as ThreadFork from "../../../orchestration-v2/ThreadForkService.ts";
-import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
+import {
+  providerOptionDescriptors,
+  refuseAgentModePick,
+  resolveRuntimeMode,
+  runtimeModeRank,
+} from "../../delegatedTaskModes.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -291,8 +296,26 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const callerRuntimeMode = (yield* readCaller()).limits.runtimeMode;
+        const provider = providers.find(
+          (candidate) => candidate.instanceId === modelSelection.instanceId,
+        );
+        // The thread keeps its mode where the new provider runs it. Otherwise it takes the
+        // narrower one the provider runs, or a single-mode provider's one mode within the caller's.
+        const runtimeMode = yield* resolveRuntimeMode(
+          thread.runtimeMode,
+          undefined,
+          {
+            modelSelection,
+            supportedRuntimeModes: provider?.supportedRuntimeModes,
+            runtimeModes: provider?.runtimeModes,
+          },
+          runtimeModeRank(thread.runtimeMode) > runtimeModeRank(callerRuntimeMode)
+            ? thread.runtimeMode
+            : callerRuntimeMode,
+        );
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),
@@ -306,7 +329,18 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
           .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
+        if (runtimeMode === thread.runtimeMode) {
+          return { sequence: result.sequence, runtimeMode };
+        }
+        const modeResult = yield* threads
+          .dispatch({
+            type: "thread.runtime-mode.set",
+            threadId: thread.id,
+            commandId: yield* newCommandId(),
+            runtimeMode,
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        return { sequence: modeResult.sequence, runtimeMode };
       }),
     ),
   ),

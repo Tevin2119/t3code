@@ -3439,6 +3439,7 @@
   "aa5507f20d94d5a9": "Update this server to send files with question answers",
   "4d493d0bda4d403d": "Attach the interrupted file again or remove it",
   "c9cad1d84d5f1a32": "Attach the interrupted files again or remove them",
+  "fe6372b4b9181be1": "{mode} is unavailable on this provider. {reason}",
   "536a820f2ff726da": "Select at least one model.",
   "48d6389202ad6754": "Sending when ready",
   "fbafbe78b5e37966": "Resume thread",

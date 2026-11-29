@@ -49,6 +49,7 @@ import {
   enrichProviderSnapshotWithVersionAdvisory,
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
+import { PI_RUNTIME_MODES } from "@t3tools/provider-core/server/runtimeModeSupport";
 import { EMPTY_PI_MODEL_CAPABILITIES, piModelCapabilities } from "./modelCapabilities.ts";
 import {
   parsePiDiscoveredCommands,
@@ -60,6 +61,7 @@ const PI_PRESENTATION = {
   displayName: "Pi",
   showInteractionModeToggle: false,
   supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+  runtimeModes: PI_RUNTIME_MODES,
   reportsContextWindow: true,
 } as const;
 

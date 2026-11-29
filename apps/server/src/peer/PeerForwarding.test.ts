@@ -436,6 +436,7 @@ const boxLaunches = (seen: Ref.Ref<Seen>) =>
               id: input.threadId,
               projectId: input.projectId,
               modelSelection: input.modelSelection,
+              runtimeMode: input.runtimeMode,
               title: input.title,
             },
             runs: [],

@@ -91,6 +91,10 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  HERMES_RUNTIME_MODES,
+  PI_RUNTIME_MODES,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2181,11 +2185,23 @@ describe("OrchestratorMcpService provider resolution", () => {
             driver: ProviderDriverKind.make("claudeAgent"),
             model: "claude-sonnet-4-6",
           }),
-          providerSnapshot({
-            instanceId: ProviderInstanceId.make("pi"),
-            driver: ProviderDriverKind.make("pi"),
-            model: "pi-model",
-          }),
+          {
+            ...providerSnapshot({
+              instanceId: ProviderInstanceId.make("pi"),
+              driver: ProviderDriverKind.make("pi"),
+              model: "pi-model",
+            }),
+            supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            runtimeModes: PI_RUNTIME_MODES,
+          },
+          {
+            ...providerSnapshot({
+              instanceId: ProviderInstanceId.make("hermes"),
+              driver: ProviderDriverKind.make("hermes"),
+              model: "hermes-model",
+            }),
+            runtimeModes: HERMES_RUNTIME_MODES,
+          },
           providerSnapshot({
             instanceId: ProviderInstanceId.make("acpRegistry"),
             driver: ProviderDriverKind.make("acpRegistry"),
@@ -2232,6 +2248,10 @@ describe("OrchestratorMcpService provider resolution", () => {
                 driver: ProviderDriverKind.make("pi"),
                 enabled: true,
               },
+              [ProviderInstanceId.make("hermes")]: {
+                driver: ProviderDriverKind.make("hermes"),
+                enabled: true,
+              },
               [ProviderInstanceId.make("acpRegistry")]: {
                 driver: ProviderDriverKind.make("acpRegistry"),
                 enabled: true,
@@ -2256,6 +2276,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             projectDisabledInstanceId,
             ProviderInstanceId.make("claudeAgent"),
             ProviderInstanceId.make("pi"),
+            ProviderInstanceId.make("hermes"),
             ProviderInstanceId.make("acpRegistry"),
             antigravityInstanceId,
             disabledAntigravityInstanceId,
@@ -2317,6 +2338,18 @@ describe("OrchestratorMcpService provider resolution", () => {
             assert.isTrue(entry!.canRunCrossProviderChildTask);
             assert.deepEqual(entry!.constraints, []);
           }
+
+          // Only the modes each provider can really run, whichever way it reports them.
+          assert.deepEqual(byId.get(ProviderInstanceId.make("hermes"))?.runtimeModes, [
+            "full-access",
+          ]);
+          assert.deepEqual(byId.get(ProviderInstanceId.make("pi"))?.runtimeModes, ["full-access"]);
+          assert.deepEqual(byId.get(codexInstanceId)?.runtimeModes, [
+            "approval-required",
+            "auto-accept-edits",
+            "auto",
+            "full-access",
+          ]);
 
           const disabled = byId.get(disabledAntigravityInstanceId);
           assert.isDefined(disabled);
@@ -5518,6 +5551,44 @@ describe("OrchestratorMcpService provider resolution", () => {
       Effect.gen(function* () {
         assert.equal(yield* resolveRuntimeMode("full-access", "inherit", muse), "full-access");
         assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
+      }),
+    );
+
+    const hermes = {
+      modelSelection: { instanceId: ProviderInstanceId.make("hermes"), model: "hermes-model" },
+      runtimeModes: HERMES_RUNTIME_MODES,
+    };
+
+    it.effect("gives an omitted mode the one mode a single-mode provider runs", () =>
+      Effect.gen(function* () {
+        assert.equal(yield* resolveRuntimeMode("full-access", undefined, hermes), "full-access");
+        // t3_thread_launch: a project default the provider cannot run, under a full-access caller.
+        assert.equal(
+          yield* resolveRuntimeMode("approval-required", undefined, hermes, "full-access"),
+          "full-access",
+        );
+      }),
+    );
+
+    it.effect("refuses an explicit unavailable mode with the provider's reason", () =>
+      Effect.gen(function* () {
+        const error = yield* resolveRuntimeMode("full-access", "approval-required", hermes).pipe(
+          Effect.flip,
+        );
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, "Hermes asks before its file tool changes a file");
+        assert.include(error.message, "Use one of: full-access.");
+      }),
+    );
+
+    it.effect("refuses a single-mode provider whose mode is above the caller's limit", () =>
+      Effect.gen(function* () {
+        const error = yield* resolveRuntimeMode("approval-required", undefined, hermes).pipe(
+          Effect.flip,
+        );
+        assert.equal(error.code, "runtime_mode_escalation_denied");
+        assert.include(error.message, "runs only in full-access");
+        assert.include(error.message, "approval-required");
       }),
     );
   });

@@ -556,6 +556,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
                   projectId: input.projectId,
                   title: input.title,
                   modelSelection: input.modelSelection,
+                  runtimeMode: input.runtimeMode,
                 },
                 runs:
                   input.initialMessage?.messageId && !runless

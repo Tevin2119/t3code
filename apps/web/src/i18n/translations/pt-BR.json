@@ -3439,6 +3439,7 @@
   "aa5507f20d94d5a9": "Atualize este servidor para enviar arquivos com respostas a perguntas",
   "4d493d0bda4d403d": "Anexe novamente o arquivo interrompido ou remova-o",
   "c9cad1d84d5f1a32": "Anexe novamente os arquivos interrompidos ou remova-os",
+  "fe6372b4b9181be1": "{mode} não está disponível neste provedor. {reason}",
   "536a820f2ff726da": "Selecione pelo menos um modelo.",
   "48d6389202ad6754": "Enviando quando estiver pronto",
   "fbafbe78b5e37966": "Retomar thread",
