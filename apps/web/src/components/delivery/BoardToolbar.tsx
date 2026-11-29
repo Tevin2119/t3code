@@ -60,7 +60,6 @@ export interface BoardToolbarProps {
   readonly cards: ReadonlyArray<DeliveryCard>;
   readonly lanes: ReadonlyArray<LaneChoice>;
   readonly waiting: number;
-  readonly shared: boolean;
   /** A linked machine's board: the same toolbar, without the controls a link answers nothing for. */
   readonly linked?: boolean;
   readonly enabled: boolean;
@@ -82,12 +81,10 @@ export function BoardToolbar(props: BoardToolbarProps) {
   const searchButton = useRef<HTMLButtonElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const { filters } = props;
-  const local = !props.shared && !props.linked;
-  const filtered = props.shared
-    ? props.environmentChanged
-    : props.linked
-      ? false
-      : boardToolbarFiltered(filters, props.grouping, props.view, props.environmentChanged);
+  const local = !props.linked;
+  const filtered =
+    !props.linked &&
+    boardToolbarFiltered(filters, props.grouping, props.view, props.environmentChanged);
   const closeSearch = () => {
     setSearchOpen(false);
     searchButton.current?.focus();
@@ -281,9 +278,7 @@ export function BoardToolbar(props: BoardToolbarProps) {
           </div>
         </SheetPopup>
       </Sheet>
-      <div
-        className={`order-3 flex min-w-0 items-center md:order-5 ${searchOpen ? "flex-1" : ""} ${props.shared ? "hidden" : ""}`}
-      >
+      <div className={`order-3 flex min-w-0 items-center md:order-5 ${searchOpen ? "flex-1" : ""}`}>
         <div className={searchOpen ? "min-w-0 flex-1 md:flex-none" : "hidden md:block"}>
           <InputGroup className="h-7 min-w-0 md:w-64">
             <InputGroupAddon>
@@ -360,18 +355,16 @@ export function BoardToolbar(props: BoardToolbarProps) {
           ) : null}
         </div>
         <div className="hidden md:contents">{props.help}</div>
-        {!props.shared ? (
-          <div className="hidden md:contents">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Refresh board"
-              onClick={props.onRefresh}
-            >
-              <RefreshIcon refreshing={props.pending} />
-            </Button>
-          </div>
-        ) : null}
+        <div className="hidden md:contents">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Refresh board"
+            onClick={props.onRefresh}
+          >
+            <RefreshIcon refreshing={props.pending} />
+          </Button>
+        </div>
       </div>
     </div>
   );

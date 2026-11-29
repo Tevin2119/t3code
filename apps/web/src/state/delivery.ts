@@ -31,7 +31,6 @@ import { linkedBoardsLinks } from "../lib/linkedBoards";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { NO_FILTERS, type BoardFilters, type BoardGrouping } from "../lib/deliveryBoard";
 import { deliveryEnvironmentChoice } from "../lib/delivery";
-import { boardSelectionPatch } from "../lib/deliveryBoardSelection";
 import type {
   OrchestratorAccess,
   OrchestratorCritique,
@@ -955,10 +954,6 @@ export function useBoardControls(environment: string | null) {
   const update = useBoardStore((state) => state.updateBoard);
   return {
     setBoardSet: (boardSet: string) => update(environment, () => ({ boardSet })),
-    setBoardSelection: (value: string) => {
-      const patch = boardSelectionPatch(value);
-      if (patch) update(environment, () => patch);
-    },
     setView: (view: string) => update(environment, () => ({ view })),
     setFilters: (patch: Partial<BoardFilters>) =>
       update(environment, (current) => ({ filters: { ...current.filters, ...patch } })),
@@ -970,8 +965,6 @@ export function useBoardControls(environment: string | null) {
       update(environment, (current) => ({
         panelFolds: { ...current.panelFolds, [group]: folded },
       })),
-    setShared: (shared: boolean) => update(environment, () => ({ shared })),
-    setSharedBoardSet: (sharedBoardSet: string) => update(environment, () => ({ sharedBoardSet })),
   };
 }
 

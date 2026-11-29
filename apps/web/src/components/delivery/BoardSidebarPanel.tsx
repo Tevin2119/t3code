@@ -344,7 +344,7 @@ function EnvironmentBoardSidebar({
   });
   const selected = location.search.task ?? location.search.thread ?? null;
   const preferences = useBoardPreferences(environmentId);
-  const { filters, view, shared } = preferences;
+  const { filters, view } = preferences;
   const { setFilters, clearFilters } = useBoardControls(environmentId);
   const boardSet = boardSetOf(preferences.boardSet);
   const now = useMinuteClock();
@@ -364,7 +364,7 @@ function EnvironmentBoardSidebar({
   const q = (switching ? switcherQuery : filters.q).trim();
   // The engine looks in what is asked too, which a card does not carry.
   const read = useDeliveryRead(
-    enabled && !shared ? environmentId : null,
+    enabled ? environmentId : null,
     q
       ? `/api/tasks?q=${queryValue(q)}&limit=100&set=${boardSet}`
       : `/api/tasks?limit=200&set=${boardSet}`,
@@ -372,7 +372,7 @@ function EnvironmentBoardSidebar({
   );
   // The columns of the board, as the engine names them, for the filter by column.
   const lanesRead = useDeliveryRead(
-    enabled && !shared ? environmentId : null,
+    enabled ? environmentId : null,
     `/api/lanes?view=${view}&set=${boardSet}`,
     {
       pollMs: 15_000,
@@ -488,25 +488,6 @@ function EnvironmentBoardSidebar({
       </div>
     </SidebarGroup>
   );
-
-  // A shared board lists its tasks in the workspace, but an open task's facts stay here.
-  if (shared)
-    return (
-      <SidebarContent className="overflow-x-hidden" data-board-panel>
-        {switching ? (
-          <>
-            {backRow}
-            <BoardTaskFacts value={openTaskValue} />
-          </>
-        ) : null}
-        <SidebarGroup>
-          <p className="px-1 text-xs text-sidebar-muted-foreground" data-board-panel-shared>
-            A shared board is selected for this environment. Its tasks and allocation controls
-            appear in the board workspace. Choose another board from the Board selector.
-          </p>
-        </SidebarGroup>
-      </SidebarContent>
-    );
 
   // A linked machine's tasks are not this environment's: none are listed here, and each is
   // opened from the board workspace, where the machine's boards are shown.

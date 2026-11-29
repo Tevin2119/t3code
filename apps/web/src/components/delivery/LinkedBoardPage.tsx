@@ -191,7 +191,6 @@ export function LinkedBoardPage(props: {
             cards={[]}
             lanes={[]}
             waiting={0}
-            shared={false}
             linked
             enabled
             status={boardRead.isPending ? "reading" : "snapshot"}

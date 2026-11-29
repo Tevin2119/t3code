@@ -16,7 +16,6 @@ import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { BoardTaskContext } from "./BoardTaskContext";
 import { DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
-import { SharedTaskAllocation } from "./SharedBoard";
 import { TaskConversation } from "./TaskConversation";
 import { TaskEditor } from "./TaskEditor";
 import { TaskMenu } from "./TaskMenu";
@@ -71,7 +70,6 @@ function OpenTaskWorkspace(props: TaskWorkspaceProps & { readonly value: OpenBoa
   const [taskBrief, setTaskBrief] = useState<string | null>(null);
   const [creatingTask, setCreatingTask] = useState(false);
   const [createProblem, setCreateProblem] = useState<string | null>(null);
-  const [allocatingTask, setAllocatingTask] = useState<string | null>(null);
   const [menuProblem, setMenuProblem] = useState<string | null>(null);
 
   // Opened and looked at, what the team said is read.
@@ -166,7 +164,6 @@ function OpenTaskWorkspace(props: TaskWorkspaceProps & { readonly value: OpenBoa
                           setCreateProblem(null);
                           setTaskBrief("");
                         }}
-                        onAllocate={() => setAllocatingTask(task.id)}
                         onDiscuss={props.value.discuss}
                         onChanged={read.refresh}
                         onProblem={setMenuProblem}
@@ -194,14 +191,6 @@ function OpenTaskWorkspace(props: TaskWorkspaceProps & { readonly value: OpenBoa
             <TaskEmpty notices={notices} reading={read.isPending} failed={!!read.error} />
           )}
         </div>
-        {task ? (
-          <SharedTaskAllocation
-            environmentId={props.environmentId}
-            taskId={task.id}
-            open={allocatingTask === task.id}
-            onOpenChange={(open) => setAllocatingTask(open ? task.id : null)}
-          />
-        ) : null}
         <Dialog
           open={taskBrief !== null}
           onOpenChange={(open) => {

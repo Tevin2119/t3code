@@ -266,7 +266,6 @@ function ToolbarFixture({ options = defaultOptions }: { options?: Partial<BoardT
       cards={[]}
       lanes={[]}
       waiting={0}
-      shared={false}
       enabled
       status="Up to date"
       pending={false}

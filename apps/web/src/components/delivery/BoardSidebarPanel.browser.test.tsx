@@ -7,7 +7,6 @@ import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
-import { useBoardStore } from "../../state/delivery";
 import { BoardOpenTaskRoute, BoardSidebarPanel } from "./BoardSidebarPanel";
 
 const environmentId = EnvironmentId.make("env-board");
@@ -129,21 +128,6 @@ it("shows the open task's facts in the column, and keeps the task list one fold 
   const taskReads = reads.filter((read) => read.startsWith("/api/tasks/t1 "));
   expect(taskReads.length).toBeGreaterThan(0);
   expect(new Set(taskReads)).toEqual(new Set(["/api/tasks/t1 3000"]));
-});
-
-it("keeps an open task's facts above a shared board's notice", async () => {
-  useBoardStore.getState().updateBoard(environmentId, () => ({ shared: true }));
-  try {
-    await using screen = await render(column(), { router: route });
-    await expect.element(screen.getByRole("button", { name: "Back to board" })).toBeVisible();
-    await expect.element(screen.getByRole("region", { name: "Task #12" })).toBeVisible();
-    await expect.element(screen.getByText(/A shared board is selected/)).toBeVisible();
-    const facts = document.querySelector("[data-board-panel-task-facts]")!;
-    const notice = document.querySelector("[data-board-panel-shared]")!;
-    expect(facts.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  } finally {
-    useBoardStore.getState().updateBoard(environmentId, () => ({ shared: false }));
-  }
 });
 
 it.each([256, 208])("fits the decisions in a %ipx column, nothing cut off", async (width) => {

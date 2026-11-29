@@ -52,7 +52,6 @@ export function TaskMenu(props: {
   readonly actions: ReadonlyArray<string>;
   readonly taskActions: Pick<ReturnType<typeof useTaskActions>, "busy" | "run" | "moveTo">;
   readonly onCreateTask: () => void;
-  readonly onAllocate: () => void;
   /** Opens a side chat of the task's thread; null where none can start. */
   readonly onDiscuss: (() => void) | null;
   readonly onChanged: () => void;
@@ -136,12 +135,6 @@ export function TaskMenu(props: {
               data-task-discuss
             />
           ) : null}
-          <Action
-            disabled={taskActions.busy}
-            onClick={props.onAllocate}
-            label="Allocate"
-            help="Choose the machine for it, or follow its move."
-          />
           {props.actions.map((action) => (
             <Action
               key={action}

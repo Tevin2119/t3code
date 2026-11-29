@@ -62,10 +62,7 @@ import { LinkedMovesButton } from "./LinkedTaskMoves";
 import { BoardDialog, BoardPicker, type PickerItem } from "./BoardPicker";
 import { BoardSeatsDialog } from "./BoardSeatsDialog";
 import { EnvironmentPicker } from "./EnvironmentPicker";
-import { parseShared } from "../../lib/deliveryShared";
-import { unifiedBoardChoices } from "../../lib/deliveryBoardSelection";
 import { HowItFits } from "./HowItFits";
-import { SharedBoard } from "./SharedBoard";
 import { CardFace, Lane } from "./BoardLaneView";
 import { LinkedBoardPage } from "./LinkedBoardPage";
 import { BoardLinkedVisibilityControls } from "./BoardLinkedVisibilityControls";
@@ -203,16 +200,9 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
   }, [environmentId, setDeliveryEnvironment]);
   const navigate = useNavigate();
   const preferences = useBoardPreferences(environmentId);
-  const { view, filters, grouping, shared, sharedBoardSet } = preferences;
-  const {
-    setView,
-    setFilters,
-    clearFilters,
-    setGrouping,
-    setBoardSet,
-    setBoardSelection,
-    setSharedBoardSet,
-  } = useBoardControls(environmentId);
+  const { view, filters, grouping } = preferences;
+  const { setView, setFilters, clearFilters, setGrouping, setBoardSet } =
+    useBoardControls(environmentId);
 
   const showingBoard = !search.task && !search.new;
   const boardSet = boardSetOf(preferences.boardSet);
@@ -231,13 +221,9 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
   );
   const [dialogProblem, setDialogProblem] = useState<string | null>(null);
   const board = useDeliveryRead(active, `/api/lanes?view=${view}&set=${boardSet}`, {
-    pollMs: shared && showingBoard ? 0 : showingBoard ? 4_000 : 15_000,
+    pollMs: showingBoard ? 4_000 : 15_000,
   });
   const parsed = useMemo(() => parseBoard(board.body), [board.body]);
-  const sharedRead = useDeliveryRead(enabled ? active : null, "/api/shared", {
-    pollMs: showingBoard && !shared ? 30_000 : 0,
-  });
-  const sharedView = useMemo(() => parseShared(sharedRead.body), [sharedRead.body]);
   // The boards last read stay listed while another board is being read, one just made with them.
   type KnownBoard = NonNullable<typeof parsed>["sets"][number];
   const [knownBoards, setKnownBoards] = useState<ReadonlyArray<KnownBoard>>([]);
@@ -416,26 +402,19 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
               <BoardPicker
                 label="Board"
                 marker="board"
-                items={unifiedBoardChoices(
+                items={
                   parsed?.sets ??
-                    (knownBoards.length > 0
-                      ? knownBoards
-                      : [{ id: boardSet, title: boardSet, description: "", kind: "built-in" }]),
-                  sharedView?.boards ?? [],
-                  sharedView?.enabled === true,
-                )}
-                value={shared ? `shared:${sharedBoardSet}` : `local:${boardSet}`}
-                everything={{ id: "local:all", label: "Show every task in this environment" }}
+                  (knownBoards.length > 0
+                    ? knownBoards
+                    : [{ id: boardSet, title: boardSet, description: "", kind: "built-in" }])
+                }
+                value={boardSet}
+                everything={{ id: "all", label: "Show every task in this environment" }}
                 newLabel="New board…"
                 noneYet="You have no boards yet. New board… makes one to group tasks, such as Pilot work; tasks are put on it from New task or a task's page."
-                onChoose={setBoardSelection}
-                onCreate={() => {
-                  setBoardSelection(`local:${boardSet}`);
-                  setDialog({ kind: "board", editing: null });
-                }}
-                onEdit={(item) =>
-                  setDialog({ kind: "board", editing: { ...item, id: item.id.slice(6) } })
-                }
+                onChoose={setBoardSet}
+                onCreate={() => setDialog({ kind: "board", editing: null })}
+                onEdit={(item) => setDialog({ kind: "board", editing: item })}
               />
             }
             viewPicker={
@@ -453,14 +432,10 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 onEdit={(item) => setDialog({ kind: "view", editing: item })}
               />
             }
-            moves={
-              active && enabled && !shared ? <LinkedMovesButton environmentId={active} /> : null
-            }
+            moves={active && enabled ? <LinkedMovesButton environmentId={active} /> : null}
             help={
               <>
-                {active && !shared ? (
-                  <ArchivedBoardThreads environmentId={active} board={boardSet} />
-                ) : null}
+                {active ? <ArchivedBoardThreads environmentId={active} board={boardSet} /> : null}
                 <HowItFits />
               </>
             }
@@ -471,7 +446,6 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
             cards={(parsed?.lanes ?? []).flatMap((lane) => lane.cards)}
             lanes={laneChoices}
             waiting={parsed?.waiting ?? 0}
-            shared={shared}
             enabled={enabled}
             status={board.readAt ? (stale ? "stale" : "live") : enabled ? "not read yet" : ""}
             pending={board.isPending}
@@ -493,7 +467,7 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
             onRefresh={board.refresh}
           />
         </WorkspacePageHeader>
-        {!shared && hasFilters(filters) ? (
+        {hasFilters(filters) ? (
           <ActiveFilterChips
             className="px-4 pt-2"
             filters={filters}
@@ -515,13 +489,6 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
             Delivery is turned off for this environment. Turn it on in the server settings to see
             the board.
           </p>
-        ) : shared ? (
-          <SharedBoard
-            environmentId={active}
-            boardId={sharedBoardSet}
-            onChooseBoard={setSharedBoardSet}
-            onOpen={open}
-          />
         ) : board.error ? (
           deliveryReadDiagnostic(board.failure) === "unreachable" ? (
             <BoardEngineNotice
