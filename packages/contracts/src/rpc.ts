@@ -1,3 +1,9 @@
+import {
+  DeploymentAgentReadInput,
+  DeploymentAgentReadResult,
+  DeploymentAgentWriteInput,
+  DeploymentAgentWriteResult,
+} from "./deploymentAgentTools.ts";
 import * as Struct from "effect/Struct";
 import {
   DeliveryBoardLinkedVisibility,
@@ -731,6 +737,8 @@ export const WS_METHODS = {
   deliveryBoardApprovalKey: "delivery.boardApprovalKey",
   deliverySetBoardApprovalKey: "delivery.setBoardApprovalKey",
   deliveryEngineControl: "delivery.engineControl",
+  deliveryReadDeployments: "delivery.readDeployments",
+  deliveryWriteDeployments: "delivery.writeDeployments",
   deliveryReleaseThread: "delivery.releaseThread",
   deliverySetThreadLineup: "delivery.setThreadLineup",
   deliveryLimitedSeats: "delivery.limitedSeats",
@@ -1545,6 +1553,18 @@ const WsDeliverySetBoardApprovalKeyRpc = Rpc.make(WS_METHODS.deliverySetBoardApp
 const WsDeliveryEngineControlRpc = Rpc.make(WS_METHODS.deliveryEngineControl, {
   payload: DeliveryEngineControlInput,
   success: DeliveryEngineControlResult,
+  error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
+});
+
+const WsDeliveryReadDeploymentsRpc = Rpc.make(WS_METHODS.deliveryReadDeployments, {
+  payload: DeploymentAgentReadInput,
+  success: DeploymentAgentReadResult,
+  error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
+});
+
+const WsDeliveryWriteDeploymentsRpc = Rpc.make(WS_METHODS.deliveryWriteDeployments, {
+  payload: DeploymentAgentWriteInput,
+  success: DeploymentAgentWriteResult,
   error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
 });
 
@@ -3212,6 +3232,8 @@ export const ForkWsRpcGroup = RpcGroup.make(
   WsDeliveryBoardApprovalKeyRpc,
   WsDeliverySetBoardApprovalKeyRpc,
   WsDeliveryEngineControlRpc,
+  WsDeliveryReadDeploymentsRpc,
+  WsDeliveryWriteDeploymentsRpc,
   WsDeliveryReleaseThreadRpc,
   WsDeliverySetThreadLineupRpc,
   WsDeliveryLimitedSeatsRpc,

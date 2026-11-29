@@ -10,6 +10,9 @@ import {
   DeliveryEngineLifecycleInput,
   DeliveryEngineLifecycleReceipt,
   BoardTaskOutcome,
+  DeploymentAgentToolInput,
+  DeploymentAgentReadResult,
+  DeploymentAgentWriteResult,
   DeliveryDiscoveryInput,
   DeliveryDiscoverySnapshot,
   DeliveryNativeBuildStepInput,
@@ -510,6 +513,19 @@ const TasksTool = Tool.make("delivery_tasks", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
 
+const DeploymentsTool = Tool.make("delivery_deployments", {
+  description:
+    "List deployments or get an instance by projectId. Writes use the saved key and need the person's name (by). For a dry run, show the change and get their explicit go and name, then repeat with confirm and dryRunToken.",
+  parameters: DeploymentAgentToolInput,
+  success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: boardDependencies,
+})
+  .annotate(Tool.Title, "Manage deployments")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
+
 const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   description:
     "Stop or restart the delivery engine with the saved approval key; owner only. Running seats pause until it is back. Returns acceptance, not completion.",
@@ -525,6 +541,7 @@ const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
 
 export const OrchestratorToolkit = Toolkit.make(
   EngineLifecycleTool,
+  DeploymentsTool,
   DeliveryReadTool,
   NativeBuildStepTool,
   FileBoardTaskTool,

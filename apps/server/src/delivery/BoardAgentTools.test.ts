@@ -1,6 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  type DeploymentAgentWriteInput,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
+import * as TestClock from "effect/testing/TestClock";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -446,6 +452,323 @@ it.effect(
         assert.equal(wrong.detail, DeliveryService.keyedRefusal(403));
         assert.isUndefined(wrong.body);
         assert.notInclude(JSON.stringify(wrong), "an old passphrase");
+      }),
+    );
+  },
+);
+
+const production = {
+  id: "app-production",
+  repository: "app",
+  title: "App",
+  branch: "main",
+  environment: "production",
+  mode: "manual",
+  adapter: "firebase-hosting",
+  firebase: { firebaseProject: "example-project", target: "app" },
+  configuredSite: "app-production",
+  promotesTo: null,
+  latestCommit: "a".repeat(40),
+  liveCommit: "b".repeat(40),
+};
+const qa = {
+  ...production,
+  id: "app-qa",
+  branch: "qa",
+  environment: "qa",
+  firebase: { ...production.firebase, target: "app-sandbox" },
+  configuredSite: "app-sandbox",
+  promotesTo: "production",
+};
+const release = {
+  id: "cand-1",
+  projectId: production.id,
+  commit: production.latestCommit,
+  state: "ready",
+  updatedAt: "2026-11-28T10:00:00.000Z",
+  evidence: { site: production.configuredSite, private: "command output" },
+};
+const deploymentsEngine = () => {
+  const engine = agentEngine();
+  const projects = [qa, production].map((project) => ({ ...project }));
+  const candidate = { ...release };
+  const comparePoints = {
+    fromLive: qa.liveCommit,
+    fromTip: qa.latestCommit,
+    toLive: production.liveCommit,
+    toTip: production.latestCommit,
+  };
+  const compareSide = ({ id, branch, environment }: typeof production | typeof qa) => ({
+    id,
+    branch,
+    environment,
+    servedFolder: null,
+  });
+
+  return {
+    ...engine,
+    projects,
+    candidate,
+    comparePoints,
+    handle(method: string, path: string, body: Record<string, unknown>, query: URLSearchParams) {
+      if (method === "GET" && path === "/api/deployments")
+        return {
+          status: 200,
+          body: {
+            version: 1,
+            projects,
+            candidates: [
+              candidate,
+              {
+                ...release,
+                id: "cand-2",
+                projectId: qa.id,
+                evidence: { site: qa.configuredSite },
+              },
+            ],
+            repositories: [
+              {
+                id: "app",
+                title: "App",
+                path: "/fixture/app",
+                branches: ["main", "qa"],
+                defaultBase: "main",
+                kind: "owned",
+                ok: true,
+              },
+            ],
+          },
+        };
+      if (method === "GET" && path === "/api/deployments/compare")
+        return {
+          status: 200,
+          body: {
+            from: compareSide(qa),
+            to: compareSide(production),
+            points: comparePoints,
+            promote: "promote",
+            problem: null,
+          },
+        };
+      if (method === "POST" && path.startsWith("/api/deployments/")) {
+        engine.writes.push({ path, body });
+        if (body.key !== "secret-deploy-test")
+          return { status: 403, body: { error: `Wrong key: ${String(body.key)}` } };
+        return { status: 200, body: { id: "secret-deploy-test", echoed: body.key } };
+      }
+      return engine.handle(method, path, body, query);
+    },
+  };
+};
+
+it.effect(
+  "deployment inventory is available without a key and writes summarize engine receipts",
+  () => {
+    const engine = deploymentsEngine();
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const tools = yield* BoardAgentTools;
+        const delivery = yield* DeliveryService.DeliveryService;
+        const listed = yield* delivery.readDeployments({ action: "list" });
+        assert.deepEqual(listed.repositories, [{ id: "app", branches: ["main", "qa"] }]);
+        assert.deepInclude(listed.projects[1], {
+          id: production.id,
+          branch: "main",
+          mode: "manual",
+          liveCommit: production.liveCommit,
+          target: production.firebase,
+          lastResult: { id: release.id, commit: release.commit, state: "ready" },
+        });
+        const read = yield* tools.deployments(scope, { action: "get", projectId: production.id });
+        assert.property(read, "candidates");
+        assert.notInclude(JSON.stringify(read), "command output");
+
+        const discover = { action: "discover", projectId: production.id, by: "Sam" } as const;
+        const unset = yield* failureOf(tools.deployments(scope, discover));
+        assert.equal(unset.message, DeliveryService.NO_BOARD_APPROVAL_KEY);
+        assert.isEmpty(engine.writes);
+
+        yield* delivery.setBoardApprovalKey("old-deploy-key");
+        const wrong = yield* Effect.flip(delivery.writeDeployments(discover, "test"));
+        assert.equal(wrong.detail, DeliveryService.keyedRefusal(403));
+        assert.isUndefined(wrong.body);
+        assert.notInclude(JSON.stringify(wrong), "old-deploy-key");
+
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const result = yield* tools.deployments(scope, discover);
+        assert.deepEqual(result, {
+          state: "submitted",
+          id: null,
+          dryRunToken: null,
+          preview: null,
+        });
+        assert.deepEqual(engine.writes.at(-1), {
+          path: "/api/deployments/discover",
+          body: { projectId: production.id, by: "Sam", key: "secret-deploy-test" },
+        });
+      }),
+    );
+  },
+);
+
+it.effect("deployment consent previews require the matching single-use token and a name", () => {
+  const engine = deploymentsEngine();
+  const changes = [
+    {
+      action: "create_project",
+      repository: "app",
+      environment: "staging",
+      mode: "auto-qualify",
+      adapter: "firebase-hosting",
+      target: qa.firebase,
+    },
+    { action: "configure_instance", projectId: production.id, mode: "full-auto" },
+    { action: "configure_instance", projectId: production.id, mode: "auto-qualify" },
+    { action: "adopt", candidateId: release.id },
+    { action: "deploy", candidateId: release.id },
+    { action: "promote", from: qa.id },
+  ] satisfies ReadonlyArray<DeploymentAgentWriteInput>;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      for (const change of changes) {
+        const before = engine.writes.length;
+        const call = (input: DeploymentAgentWriteInput, caller = "caller") =>
+          delivery.writeDeployments(input, caller);
+        const dry = yield* call(change);
+        assert.equal(dry.state, "dry-run");
+        assert.isNotNull(dry.preview);
+        assert.isNotNull(dry.dryRunToken);
+        assert.notInclude(JSON.stringify(dry), "secret-deploy-test");
+        const confirm = { ...change, confirm: true, by: "Sam" };
+        yield* Effect.flip(call(confirm));
+        yield* Effect.flip(call({ ...confirm, dryRunToken: "bogus" }));
+        yield* Effect.flip(call({ ...change, confirm: true, dryRunToken: dry.dryRunToken! }));
+        assert.lengthOf(engine.writes, before);
+        const accepted = yield* call({ ...confirm, dryRunToken: dry.dryRunToken! });
+        assert.equal(accepted.state, "submitted");
+        assert.notInclude(JSON.stringify(accepted), "secret-deploy-test");
+        assert.propertyVal(engine.writes.at(-1)?.body, "by", "Sam");
+        assert.notProperty(engine.writes.at(-1)?.body, "dryRunToken");
+        if (change.action === "configure_instance" && change.mode === "full-auto")
+          assert.propertyVal(engine.writes.at(-1)?.body, "confirmed", true);
+        yield* Effect.flip(call({ ...confirm, dryRunToken: dry.dryRunToken! }));
+        assert.lengthOf(engine.writes, before + 1);
+      }
+    }),
+  );
+});
+
+it.effect(
+  "deployment confirmations expire and reject changed candidates, promotion tips and callers",
+  () => {
+    const engine = deploymentsEngine();
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const deploy = { action: "deploy", candidateId: release.id } as const;
+        const promote = { action: "promote", from: qa.id } as const;
+        const expired = yield* delivery.writeDeployments(deploy, "caller");
+        yield* TestClock.adjust("15 minutes");
+        yield* Effect.flip(
+          delivery.writeDeployments(
+            {
+              ...deploy,
+              by: "Sam",
+              confirm: true,
+              dryRunToken: expired.dryRunToken!,
+            },
+            "caller",
+          ),
+        );
+
+        const dry = yield* delivery.writeDeployments(deploy, "caller");
+        const confirm = { ...deploy, by: "Sam", confirm: true, dryRunToken: dry.dryRunToken! };
+        yield* Effect.flip(delivery.writeDeployments(confirm, "other"));
+        engine.candidate.updatedAt = "2026-11-28T11:00:00.000Z";
+        yield* Effect.flip(delivery.writeDeployments(confirm, "caller"));
+
+        const promotion = yield* delivery.writeDeployments(promote, "caller");
+        engine.comparePoints.toTip = "c".repeat(40);
+        yield* Effect.flip(
+          delivery.writeDeployments(
+            {
+              ...promote,
+              by: "Sam",
+              confirm: true,
+              dryRunToken: promotion.dryRunToken!,
+            },
+            "caller",
+          ),
+        );
+        assert.isEmpty(engine.writes);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "manual configuration keeps saved steps and a verified sandbox target can deploy directly",
+  () => {
+    const engine = deploymentsEngine();
+    const project = engine.projects[0]!;
+    Object.assign(project, { commands: { setup: ["install"], qualify: ["test"] } });
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const by = "Sam";
+        const saved = yield* delivery.writeDeployments(
+          {
+            action: "configure_instance",
+            projectId: qa.id,
+            mode: "manual",
+            promotesTo: null,
+            commands: { qualify: ["test", "new"] },
+            by,
+          },
+          "caller",
+        );
+        assert.equal(saved.state, "submitted");
+        assert.deepEqual(engine.writes.at(-1)?.body, {
+          repository: qa.repository,
+          branch: qa.branch,
+          environment: qa.environment,
+          mode: "manual",
+          adapter: qa.adapter,
+          firebase: qa.firebase,
+          commands: { setup: ["install"], qualify: ["test", "new"] },
+          promotesTo: null,
+          by,
+          key: "secret-deploy-test",
+        });
+        const deployed = yield* delivery.writeDeployments(
+          { action: "deploy", candidateId: "cand-2", by },
+          "caller",
+        );
+        assert.equal(deployed.state, "submitted");
+        assert.equal(engine.writes.at(-1)?.path, "/api/deployments/candidates/cand-2/action");
+        const qualified = yield* delivery.writeDeployments(
+          { action: "qualify", candidateId: "cand-1", by },
+          "caller",
+        );
+        assert.equal(qualified.state, "submitted");
+        const adopted = yield* delivery.writeDeployments(
+          {
+            action: "adopt",
+            candidateId: "cand-1",
+            commit: production.liveCommit,
+            by,
+          },
+          "caller",
+        );
+        assert.equal(adopted.state, "submitted");
       }),
     );
   },

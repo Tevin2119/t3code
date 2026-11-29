@@ -2179,6 +2179,13 @@ it.effect(
         record(`task:${input.action}:${BoardAgentTools.actorOf(scope)}`, { ...task, body: null }),
       tasks: (_scope, input) =>
         record(`tasks:${input.action}`, { tasks: [task], more: false, truncated: false }),
+      deployments: (_scope, input) =>
+        record(`deployments:${input.action}`, {
+          projects: [],
+          repositories: [],
+          candidates: [],
+          truncated: false,
+        }),
       engineLifecycle: (input) =>
         record(`engine:${input.action}`, {
           accepted: true as const,
@@ -2203,6 +2210,10 @@ it.effect(
       expect((yield* call("delivery_board", { action: "list" })).isError).toBe(false);
       expect((yield* call("delivery_task", { action: "get", task: "task-1" })).isError).toBe(false);
       expect((yield* call("delivery_tasks", { action: "list" })).isError).toBe(false);
+      expect((yield* call("delivery_deployments", { action: "list" })).isError).toBe(false);
+      expect(
+        (yield* call("delivery_deployments", { action: "get", projectId: "app" })).isError,
+      ).toBe(false);
       const writes: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
         ["delivery_board", { action: "create", title: "Work", repository: "app" }],
         ["delivery_board", { action: "edit", board: "work", title: "New" }],
@@ -2213,12 +2224,19 @@ it.effect(
         ["delivery_tasks", { action: "close", tasks: ["task-1"], reason: "Stale" }],
         ["delivery_tasks", { action: "move", tasks: ["task-1"], lane: "paused" }],
         ["delivery_engine_lifecycle", { action: "restart" }],
+        ["delivery_deployments", { action: "deploy", candidateId: "cand-1" }],
       ];
       for (const [name, args] of writes)
         expect(declaredFailure(yield* call(name, args)), `${name} ${args.action}`).toMatchObject({
           code: "capability_denied",
         });
-      expect(reached).toEqual(["board:list", "task:get:T3 client Claude Code", "tasks:list"]);
+      expect(reached).toEqual([
+        "board:list",
+        "task:get:T3 client Claude Code",
+        "tasks:list",
+        "deployments:list",
+        "deployments:get",
+      ]);
 
       const closed = yield* call(
         "delivery_task",
@@ -2244,6 +2262,8 @@ it.effect(
       ]) {
         const lifecycle = yield* call("delivery_engine_lifecycle", { action: "stop" }, invocation);
         expect(declaredFailure(lifecycle)).toMatchObject({ code: "capability_denied" });
+        const deployment = yield* call("delivery_deployments", { action: "discover" }, invocation);
+        expect(declaredFailure(deployment)).toMatchObject({ code: "capability_denied" });
       }
       expect(reached.at(-1)).toBe("task:close:T3 client Claude Code");
 

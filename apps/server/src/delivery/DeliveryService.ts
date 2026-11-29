@@ -17,6 +17,10 @@ import {
   type DeliveryReadInput,
   type DeliverySetThreadLineupInput,
   type DeliveryResponse,
+  type DeploymentAgentReadInput,
+  type DeploymentAgentReadResult,
+  type DeploymentAgentWriteInput,
+  type DeploymentAgentWriteResult,
   type DeliveryThreadState,
   ThreadId,
   type EnvironmentId,
@@ -38,6 +42,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -65,6 +70,7 @@ import * as Discovery from "./deliveryDiscovery.ts";
 import { makeDeliveryPolledReads } from "./deliveryPolledReads.ts";
 import { linkedReturnPeer } from "./linkedReturn.ts";
 import { readBoundedBody } from "./readBoundedBody.ts";
+import { makeDeploymentOperations } from "./deploymentOperations.ts";
 
 const BindingsFile = Schema.fromJsonString(
   Schema.Struct({
@@ -414,6 +420,13 @@ export class DeliveryService extends Context.Service<
       input: DeliveryDiscoveryInput,
       caller: Discovery.DiscoveryCaller,
     ) => Effect.Effect<DeliveryDiscoverySnapshot>;
+    readonly readDeployments: (
+      input: DeploymentAgentReadInput,
+    ) => Effect.Effect<DeploymentAgentReadResult, DeliveryError>;
+    readonly writeDeployments: (
+      input: DeploymentAgentWriteInput,
+      caller: string,
+    ) => Effect.Effect<DeploymentAgentWriteResult, DeliveryError>;
     readonly act: (input: DeliveryActInput) => Effect.Effect<DeliveryResponse, DeliveryError>;
     /** Internal coordinator writes. Never expose this method as a generic client relay. */
     readonly nativeBuildAct: (
@@ -536,6 +549,8 @@ export const layerTestWithThreadIndex = (overrides: Partial<TestThreadIndex>) =>
         };
       }),
       act: disabled,
+      readDeployments: disabled,
+      writeDeployments: disabled,
       nativeBuildAct: disabled,
       nativeIntakeAct: disabled,
       boardThreadConfiguration: Effect.succeed("test"),
@@ -2434,7 +2449,49 @@ const make = Effect.fn("DeliveryService.make")(function* (
     }),
   );
 
+  const boardApprovalKey = readBoardApprovalKey.pipe(
+    Effect.map((resolved) => resolved.key),
+    Effect.catch((error) =>
+      // A variable still wins when the store cannot be read.
+      Effect.logWarning("The saved board approval key could not be read.", {
+        why: error.detail,
+      }).pipe(Effect.as(processEnvironment[BOARD_THREAD_KEY_VARIABLE] || undefined)),
+    ),
+    Effect.withSpan("DeliveryService.boardApprovalKey"),
+  );
+
+  const deploymentOperations = yield* makeDeploymentOperations({
+    configuration: readConfiguration(),
+    read: (path, configuration) =>
+      request("GET", path, undefined, false, undefined, configuration).pipe(
+        Effect.mapError((error) =>
+          error.reason === "refused"
+            ? new DeliveryError({
+                reason: "refused",
+                detail:
+                  error.status === 404
+                    ? "This engine does not support the requested deployment read."
+                    : "The engine refused the deployment read.",
+                ...(error.status === undefined ? {} : { status: error.status }),
+              })
+            : error,
+        ),
+      ),
+    write: (path, body, configuration) =>
+      keyChecked(body, request("POST", path, body, false, undefined, configuration)).pipe(
+        withoutEngineWords(body),
+      ),
+    approvalKey: requireOwner.pipe(
+      Effect.andThen(boardApprovalKey),
+      Effect.filterOrFail(
+        (key): key is string => !!key,
+        () => new DeliveryError({ reason: "refused", detail: NO_BOARD_APPROVAL_KEY }),
+      ),
+    ),
+  });
+
   return DeliveryService.of({
+    ...deploymentOperations,
     read: Effect.fn("DeliveryService.read")((input) => request("GET", input.path)),
     pollRead: Effect.fn("DeliveryService.pollRead")((input) => polledReads.read(input.path)),
     discover,
@@ -2653,16 +2710,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
           ),
     ),
     boardThreadConfiguration: requireOwner.pipe(Effect.andThen(readConfiguration())),
-    boardApprovalKey: readBoardApprovalKey.pipe(
-      Effect.map((resolved) => resolved.key),
-      Effect.catch((error) =>
-        // A variable still wins when the store cannot be read.
-        Effect.logWarning("The saved board approval key could not be read.", {
-          why: error.detail,
-        }).pipe(Effect.as(processEnvironment[BOARD_THREAD_KEY_VARIABLE] || undefined)),
-      ),
-      Effect.withSpan("DeliveryService.boardApprovalKey"),
-    ),
+    boardApprovalKey,
     boardApprovalKeyStatus: requireOwner.pipe(
       Effect.andThen(readBoardApprovalKey),
       Effect.map((resolved) => resolved.status),
@@ -2748,4 +2796,6 @@ const make = Effect.fn("DeliveryService.make")(function* (
 });
 
 export const layer = (deriveConfigMap: typeof deriveProviderInstanceConfigMap) =>
-  Layer.effect(DeliveryService, make(deriveConfigMap));
+  Layer.effect(DeliveryService, make(deriveConfigMap)).pipe(
+    Layer.provide(SecureRandom.layerWebCrypto),
+  );

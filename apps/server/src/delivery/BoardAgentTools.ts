@@ -2,6 +2,9 @@ import {
   BOARD_AGENT_BULK_MAX,
   type DeliveryEngineLifecycleReceipt,
   DeliveryError,
+  type DeploymentAgentToolInput,
+  type DeploymentAgentReadResult,
+  type DeploymentAgentWriteResult,
   OrchestratorMcpFailure,
   isReservedBoardTaskBoard,
   type BoardAgentBoard,
@@ -18,15 +21,14 @@ import {
   type DeliveryEngineControlResult,
   type DeliveryEngineLifecycleInput,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as Delivery from "./DeliveryService.ts";
+import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const { readOrNull } = Delivery;
 
@@ -110,9 +112,6 @@ const ENDED = ["closed", "rejected", "merged", "moved", "moving"];
 const LIVE_RUN = ["admitted", "running"];
 /** Repositories whose boards and tasks need `force`, deployment project or not (illusivetrading). */
 const PROTECTED_REPOSITORY = /illusivetrading/i;
-/** How long a dry run's token stands, and how many stand at once. */
-const PREVIEW_MS = 15 * 60 * 1_000;
-const PREVIEWS_MAX = 100;
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -261,6 +260,13 @@ export class BoardAgentTools extends Context.Service<
       scope: McpInvocationScope,
       input: BoardAgentTasksToolInput,
     ) => Effect.Effect<BoardAgentTasksToolResult, OrchestratorMcpFailure>;
+    readonly deployments: (
+      scope: McpInvocationScope,
+      input: typeof DeploymentAgentToolInput.Type,
+    ) => Effect.Effect<
+      DeploymentAgentReadResult | DeploymentAgentWriteResult,
+      OrchestratorMcpFailure
+    >;
     /**
      * A keyed engine control with the approval key saved on this server. The key goes only to
      * the engine; with none saved, nothing is sent. Refusals are fixed text.
@@ -274,48 +280,12 @@ export class BoardAgentTools extends Context.Service<
   }
 >()("t3/delivery/BoardAgentTools") {}
 
-interface Preview {
-  /** The call it previewed, so a confirm of another call is refused. */
-  readonly binding: string;
-  /** Each task or board as it stood, in the order the dry run listed them. */
-  readonly snapshots: ReadonlyArray<readonly [string, string]>;
-  readonly expires: number;
-}
-
 const make = Effect.gen(function* () {
   const delivery = yield* Delivery.DeliveryService;
-  const random = yield* SecureRandom.SecureRandom;
-  // A dry run's token stands for what it showed, held here: a restart asks for a new dry run.
-  const previews = new Map<string, Preview>();
-
-  const preview = Effect.fn("BoardAgentTools.preview")(function* (
-    binding: string,
-    snapshots: ReadonlyArray<readonly [string, string]>,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    for (const [token, held] of previews) if (held.expires <= now) previews.delete(token);
-    while (previews.size >= PREVIEWS_MAX) previews.delete(previews.keys().next().value!);
-    const token = `dry-${yield* random.uuidV4().pipe(Effect.orDie)}`;
-    previews.set(token, { binding, snapshots, expires: now + PREVIEW_MS });
-    return token;
-  });
-  /** The dry run a confirm names, used once. Refused for any other call. */
-  const confirmed = Effect.fn("BoardAgentTools.confirmed")(function* (
-    token: string | undefined,
-    binding: string,
-  ) {
-    if (token === undefined)
-      return yield* invalid("`confirm` needs the `dryRunToken` of a dry run of this same call.");
-    const held = previews.get(token);
-    previews.delete(token);
-    if (held === undefined || held.expires <= (yield* Clock.currentTimeMillis))
-      return yield* invalid("This dry run is unknown or expired. Run it again without `confirm`.");
-    if (held.binding !== binding)
-      return yield* invalid(
-        "This confirm differs from its dry run. Run the dry run again with the same fields.",
-      );
-    return held.snapshots;
-  });
+  const { preview, confirmed } = yield* makeDeliveryPreviews<
+    ReadonlyArray<readonly [string, string]>,
+    OrchestratorMcpFailure
+  >(invalid);
 
   const get = <A, E>(path: string, decode: (body: unknown) => Effect.Effect<A, E>) =>
     delivery.read({ path }).pipe(
@@ -747,6 +717,18 @@ const make = Effect.gen(function* () {
     board,
     task,
     tasks,
+    deployments: Effect.fn("BoardAgentTools.deployments")(function* (
+      scope: McpInvocationScope,
+      input: typeof DeploymentAgentToolInput.Type,
+    ) {
+      const action = input.action;
+      if (action === "list" || action === "get")
+        return yield* delivery.readDeployments({ ...input, action });
+      return yield* delivery.writeDeployments(
+        { ...input, action },
+        `mcp:${scope.requestNamespace}`,
+      );
+    }, Effect.mapError(engineFailure)),
     engineControl,
     engineLifecycle: Effect.fn("BoardAgentTools.engineLifecycle")(function* ({ action }) {
       const summary = yield* engineControl({ action });
@@ -776,6 +758,7 @@ export const layerTest = Layer.succeed(
     board: turnedOff,
     task: turnedOff,
     tasks: turnedOff,
+    deployments: turnedOff,
     engineControl: engineOff,
     engineLifecycle: engineOff,
   }),
