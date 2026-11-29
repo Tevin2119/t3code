@@ -67,15 +67,32 @@ it("offers the default alias itself when Hermes reports no configuration", () =>
   ]);
 });
 
-it("shows that the level of reasoning is the one of Hermes, and names it where it is sure", () => {
-  const labels = (configured: Parameters<typeof hermesReasoningCapabilities>[0]) =>
+it("offers the levels of reasoning of Hermes, and names the configured one where it is sure", () => {
+  const options = (configured: Parameters<typeof hermesReasoningCapabilities>[0]) =>
     hermesReasoningCapabilities(configured).optionDescriptors?.flatMap((descriptor) =>
-      descriptor.type === "select" ? descriptor.options.map((option) => option.label) : [],
-    );
-  expect(labels({ level: "medium", perModel: false })).toEqual([
+      descriptor.type === "select" ? descriptor.options : [],
+    ) ?? [];
+  const defaultLabel = (configured: Parameters<typeof hermesReasoningCapabilities>[0]) =>
+    options(configured)[0]?.label;
+  expect(defaultLabel({ level: "medium", perModel: false })).toBe(
     "Uses Hermes configuration (medium)",
-  ]);
+  );
   // A level set for one model outranks the general one, so none is named.
-  expect(labels({ level: "medium", perModel: true })).toEqual(["Uses Hermes configuration"]);
-  expect(labels(undefined)).toEqual(["Uses Hermes configuration"]);
+  expect(defaultLabel({ level: "medium", perModel: true })).toBe("Uses Hermes configuration");
+  expect(defaultLabel(undefined)).toBe("Uses Hermes configuration");
+  // The option id and the values are the ones `hermes acp` takes for a session.
+  expect(hermesReasoningCapabilities(undefined).optionDescriptors?.[0]?.id).toBe(
+    "reasoning_effort",
+  );
+  expect(options(undefined).map((option) => option.id)).toEqual([
+    "harness-default",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+  ]);
 });
