@@ -3988,6 +3988,9 @@ const layerForkWsRpc = (
             ? boardAgentTools.engineControl(input)
             : Effect.fail(rpcAuthorizationError(missing));
         },
+        [WS_METHODS.deliveryReadDeployments]: (input) => delivery.readDeployments(input),
+        [WS_METHODS.deliveryWriteDeployments]: (input) =>
+          delivery.writeDeployments(input, `ws:${currentSession.sessionId}`),
         [WS_METHODS.deliveryReleaseThread]: (input) => delivery.releaseThread(input.threadId),
         [WS_METHODS.deliverySetThreadLineup]: (input) =>
           refuseServerOwnedTeam(input.threadId, threadManagement.getThreadShell).pipe(

@@ -73,6 +73,7 @@ export * from "./linkedDelivery.ts";
 export * from "./boardThreadTasks.ts";
 export * from "./boardAgentTools.ts";
 export * from "./deployments.ts";
+export * from "./deploymentAgentTools.ts";
 export * from "./boardDelivery.ts";
 export * from "./scheduledTask.ts";
 export * from "./milestones.ts";

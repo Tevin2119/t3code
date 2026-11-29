@@ -55,7 +55,7 @@ const boardWrite = <P, A>(
         if (missing !== null)
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
-            message: `This caller cannot ${action === "maintain" ? "stop or restart the engine" : "change boards or tasks"} here: it needs ${missing}.`,
+            message: `This caller cannot ${action === "maintain" ? "use the saved delivery approval key" : "change boards or tasks"} here: it needs ${missing}.`,
           });
         const service = yield* BoardAgentTools.BoardAgentTools;
         return yield* run(service, caller.scope, params);
@@ -77,6 +77,11 @@ const handlers = {
           }),
       ),
     ),
+  ),
+  delivery_deployments: McpToolAccess.either(
+    (input) => input.action === "list" || input.action === "get",
+    boardRead((service, scope, input) => service.deployments(scope, input)),
+    boardWrite("maintain", (service, scope, input) => service.deployments(scope, input)),
   ),
   delivery_board: McpToolAccess.either(
     (input) => input.action === "list",

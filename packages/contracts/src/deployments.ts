@@ -48,7 +48,7 @@ export const FirebaseHostingCommands = Schema.Struct({
   qualify: Schema.optional(CommandArgv),
 });
 // The saved steps as the engine reports them, for any adapter.
-const SavedCommands = Schema.Struct({
+export const SavedDeploymentCommands = Schema.Struct({
   setup: Schema.optional(CommandArgv),
   qualify: Schema.optional(CommandArgv),
   deploy: Schema.optional(CommandArgv),
@@ -97,7 +97,7 @@ export const DeploymentProject = Schema.Struct({
   problem: Problem,
   liveProblem: Problem,
   liveObservedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  commands: Schema.optional(Schema.NullOr(SavedCommands)),
+  commands: Schema.optional(Schema.NullOr(SavedDeploymentCommands)),
   firebase: Schema.optional(Schema.NullOr(FirebaseHosting)),
   // Live facts as the engine derived them; T3 shows them and derives none.
   liveCandidate: Schema.optional(Schema.NullOr(Schema.String)),

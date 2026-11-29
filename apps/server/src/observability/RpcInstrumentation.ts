@@ -47,6 +47,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.deliveryBoardApprovalKey]: "delivery",
   [WS_METHODS.deliverySetBoardApprovalKey]: "delivery",
   [WS_METHODS.deliveryEngineControl]: "delivery",
+  [WS_METHODS.deliveryReadDeployments]: "delivery",
+  [WS_METHODS.deliveryWriteDeployments]: "delivery",
   [WS_METHODS.deliveryReleaseThread]: "delivery",
   [WS_METHODS.deliverySetThreadLineup]: "delivery",
   [WS_METHODS.deliveryLimitedSeats]: "delivery",

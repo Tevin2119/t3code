@@ -108,8 +108,8 @@ qualified, deployed and verified.
 Start with **Manual** mode to approve each step. **Auto-qualify** checks new
 candidates and waits before deployment. **Full auto** also deploys and verifies;
 changing to it requires explicit consent. Dependencies can require another
-release to be live first. Every deployment change asks for the engine's approval
-passphrase, even while an approval window is open. While one release for an
+release to be live first. The Deployments page asks for the engine's approval
+passphrase on each change, even while an approval window is open. While one release for an
 environment is running, the others there can only be cancelled.
 
 For a Firebase Hosting site, choose the **Firebase Hosting** adapter. After you
@@ -128,6 +128,14 @@ configuration. Leaving commands blank keeps the saved ones. The built-in engine
 adapter is offered only for the engine's own checkout in production, when the
 engine has it configured. A missing command configuration or a failed check
 appears on the deployment rather than being reported as a successful release.
+
+Ask an agent in a local full-access thread to configure an instance or run a deployment.
+It uses the approval key saved in **Settings → Threads → Board**. Review its dry run
+and give your explicit approval and name before it changes saved commands, the adapter,
+or the target, enables automatic work, adopts an unknown release, deploys, or promotes.
+The preview shows the instance's configured command arguments and marks any truncation.
+Steps managed by the adapter may have no configured arguments. You can ask an agent to
+inspect deployment status without saving a key.
 
 ### Link a board and follow a task's deployment
 

@@ -10,6 +10,9 @@ import {
   DeliveryEngineLifecycleInput,
   DeliveryEngineLifecycleReceipt,
   BoardTaskOutcome,
+  DeploymentAgentToolInput,
+  DeploymentAgentReadResult,
+  DeploymentAgentWriteResult,
   DeliveryDiscoveryInput,
   DeliveryDiscoverySnapshot,
   DeliveryNativeBuildStepInput,
@@ -510,6 +513,19 @@ const TasksTool = Tool.make("delivery_tasks", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
 
+const DeploymentsTool = Tool.make("delivery_deployments", {
+  description:
+    "args: projectId, candidateId/commit, from/to, repository/branch/environment/mode/adapter/target/commands/promotesTo. by: approving person's name. Deploy/promote, auto modes, unknown adoption and command/adapter/target changes preview first. With explicit go and name, resend with confirm: true and dryRunToken.",
+  parameters: DeploymentAgentToolInput,
+  success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: boardDependencies,
+})
+  .annotate(Tool.Title, "Manage deployments")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
+
 const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   description:
     "Stop or restart the delivery engine with the saved approval key; owner only. Running seats pause until it is back. Returns acceptance, not completion.",
@@ -525,6 +541,7 @@ const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
 
 export const OrchestratorToolkit = Toolkit.make(
   EngineLifecycleTool,
+  DeploymentsTool,
   DeliveryReadTool,
   NativeBuildStepTool,
   FileBoardTaskTool,

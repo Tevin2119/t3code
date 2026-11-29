@@ -82,12 +82,16 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       WS_METHODS.deliverySetBoardApprovalKey,
       WS_METHODS.deliveryEngineControl,
+      WS_METHODS.deliveryWriteDeployments,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthEnvironmentMaintainScope);
     }
-    expect(requiredScopeForRpcMethod(WS_METHODS.deliveryBoardApprovalKey)).toBe(
-      AuthOrchestrationReadScope,
-    );
+    for (const method of [
+      WS_METHODS.deliveryBoardApprovalKey,
+      WS_METHODS.deliveryReadDeployments,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
   });
 
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
