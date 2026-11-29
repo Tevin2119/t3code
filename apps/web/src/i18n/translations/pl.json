@@ -13330,5 +13330,300 @@
   "7f9902f962ef2a52": "silnik dostaw tablica zadania hasło sekret zatwierdzanie klucz",
   "ca2433532ac165f3": "Kolejność ulubionych",
   "d4d698b21dabc43d": "modele z gwiazdką kolejność zamiana ograniczone stanowisko zastępstwo limit użycia",
-  "8d5bd6a7ea14ff09": "{count, plural, one {{formatted} sesja tych harnessów} few {{formatted} sesje tych harnessów} many {{formatted} sesji tych harnessów} other {{formatted} sesji tych harnessów}}"
+  "8d5bd6a7ea14ff09": "{count, plural, one {{formatted} sesja tych harnessów} few {{formatted} sesje tych harnessów} many {{formatted} sesji tych harnessów} other {{formatted} sesji tych harnessów}}",
+  "c40bb6e8d7ad5568": "Couldn't open the folder picker",
+  "c7f8c4c950ab5a22": "Attach files or a folder",
+  "4b560e8031503fc3": "Attach files or a folder",
+  "5f1018e6ac1d0b37": "Files…",
+  "5170ee5a3814cc69": "Folder…",
+  "f55c5e2d516fc269": "Nie rozpoczęto",
+  "07e44eb170a90112": "Zatrzymane przez użytkownika",
+  "5ddcf0d3bb87225f": "Zatrzymane przez dostawcę",
+  "a0f7092265ddd953": "Plik jest gotowy do skopiowania. Ponownie użyj polecenia „Kopiuj”.",
+  "175fd48b1f788f46": "Zezwól na dostęp do użycia, aby zobaczyć limity tego agenta.",
+  "e69560805f86c879": "Skonfiguruj",
+  "ffbe05f2f405850a": "Dostęp do użycia",
+  "40b7d767de71d529": "Dostęp do użycia dla {provider}",
+  "b1407315384f1c1b": "Nie udało się zapisać dostępu do użycia",
+  "d0eb90f0a42166b7": "Nie zezwalaj",
+  "c23c1f8ee3808edb": "Zezwól",
+  "53d6f3510e1d2505": "Zaimportuj swoje projekty",
+  "f38cfff76578bff1": "Znajdź moje projekty",
+  "845c5d64893a2cd1": "Odczytuje historię sesji oraz dane logowania, aby zapytać xAI o Twoje kredyty.",
+  "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
+  "53e3445f40979e50": "Odczytuje historię konwersacji.",
+  "a7990527035b13c7": "Pyta Cursor o użycie Twojego konta przy użyciu klucza API podanego w T3 Code.",
+  "dd05e52097323d6a": "Odczytuje historię sesji.",
+  "1c90379ba4454864": "Pokaż też moje statystyki użycia z tych agentów, co może odczytać ich dane logowania w celu sprawdzenia limitów",
+  "16d657e5243b12c1": [
+    "T3 Code może odczytać historię sesji ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", aby znaleźć foldery, w których pracowano, oraz ich zdalne repozytoria git."
+  ],
+  "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
+  "8d802467f2a7f93b": "Pokazać użycie agentów?",
+  "7722abfa18e471c0": "T3 Code odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
+  "0ef08693f1224444": "Historia sesji i dane logowania",
+  "bb9866823586b67a": "Baza danych użycia i klucz Go",
+  "8380d6f1828fe191": "Historia konwersacji",
+  "1f2036cf25caaf16": "Użycie konta z Cursor",
+  "51aa7700c1f967d2": "Historia sesji",
+  "447d5aeabd07566d": "Prawie brak miejsca na dysku",
+  "84930cd1713e96e5": "Maszyna przeciążona",
+  "9ca8e667746136de": "Na {name} prawie brak miejsca na dysku",
+  "176aba8a861db321": "{agent} (współdzielony)",
+  "12ea247d59a97dbd": "Pamięć spowalnia agentów na {name}",
+  "cf9874a4670a6222": "Pamięć spowalnia agentów",
+  "35da0095824a8cc6": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
+  "4eea40e490415662": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
+  "2f2b0cbe90c3cc0e": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
+  "91316984b6b05675": "Zostało {free} tam, gdzie T3 Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree.",
+  "a349392bbf6b17e8": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
+  "10970ce8145804c6": "{name} jest przeciążona",
+  "e0abcc7d6ecd020e": "{count, plural, one {{count} rdzeń} few {{count} rdzenie} many {{count} rdzeni} other {{count} rdzenia}}",
+  "b2595cc6ae823b8e": "{count, plural, one {{count} maszyna wymaga uwagi} few {{count} maszyny wymagają uwagi} many {{count} maszyn wymaga uwagi} other {{count} maszyny wymagają uwagi}}",
+  "ebf5fc9e10d0ac80": "{count, plural, one {Pamięć spowalnia agentów na {count} maszynie} other {Pamięć spowalnia agentów na {count} maszynach}}",
+  "5d9bc70d1cb3b596": "{count, plural, one {Na {count} maszynie prawie brak miejsca na dysku} other {Na {count} maszynach prawie brak miejsca na dysku}}",
+  "7bb6d3c4fe5cea0f": "{count, plural, one {{count} maszyna jest przeciążona} few {{count} maszyny są przeciążone} many {{count} maszyn jest przeciążonych} other {{count} maszyny są przeciążone}}",
+  "b48a4b390016a4f0": "Zajmuje {usage}, gdy pamięć spowalnia agentów. Zatrzymanie go pomoże pozostałym.",
+  "0d23483df1d6fc87": "Zajmuje {usage}, gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym.",
+  "aa178bd3094f0e60": "Wolne: {free}",
+  "4c5abe08ddf306a2": "Dysk",
+  "09d64bd5fdc06a60": "{count, plural, one {{count} procesor} few {{count} procesory} many {{count} procesorów} other {{count} procesora}}",
+  "c51c980459a069c6": "Pamięć",
+  "f2794ede6bf61adb": "Dostępne: {available}",
+  "7bf57d0b2a7d6fa1": "Obciążenie maszyny",
+  "393308c663f983cb": "Obciążenie maszyny",
+  "236911500e5aff7c": "Agenci ciągle czekają, aż system zwolni pamięć.",
+  "81aafe06d7fede9a": "Miejsce, w którym T3 Code trzyma dane i worktree",
+  "9429f8ff8866edac": "CPU",
+  "79a21371b8db96da": "Praca czeka na wolny procesor lub na dysk, więc agenci działają wolno.",
+  "4845d80ee1fe19a3": "Do ustąpienia problemu",
+  "8ecce321b138f497": "Na 1 godzinę",
+  "ade891d044b9530c": "Do jutra",
+  "c49a17fe2c9e1346": "Odrzuć powiadomienie",
+  "fe6372b4b9181be1": "{mode} jest niedostępny u tego dostawcy. {reason}",
+  "1dbcfdef6a3158f7": "Nie udało się otworzyć wątku",
+  "0a05c8015f2c74d0": "Wątek został usunięty",
+  "219078ee7ed2c018": "W innym środowisku. Połącz się z nim, aby otworzyć wątek.",
+  "c853f1d682049bff": "Powiązane wątki",
+  "fda83a6b3294a29c": "Hasło zatwierdzania lub klucz terminala",
+  "e2b2aaae906c6e67": "Ostatnia zmiana",
+  "04385a66a5c67804": "Co można zrobić z #{number}",
+  "e18edd65c6de2ffe": "Zwiń {title}",
+  "3b236c3471de197f": "Widoczność tablicy dla połączonych maszyn",
+  "c093c0bb6dbb6160": "Udostępniona połączonym maszynom",
+  "52d06e856c3ed277": "Połączone maszyny",
+  "b383ca29c24ee6e9": "Udostępniona połączonym maszynom oznacza, że każdy na maszynie połączonej z tą może widzieć tę tablicę i na niej działać. Prywatna oznacza, że żadna połączona maszyna jej nie widzi.",
+  "9c638fc860071788": "To połączenie nie może zmienić widoczności tablicy.",
+  "193bebb3e3a4594d": "{count, plural, one {{count} zadanie} few {{count} zadania} many {{count} zadań} other {{count} zadania}}",
+  "447a508babfb7c12": " · {count} czeka na Ciebie",
+  "bb30838fe2e2a6fe": " · pytania: {count}",
+  "2b2b4a84516ac6a5": " · udostępnione tablice",
+  "e7a16603afd75e38": "To połączenie jest tylko do odczytu.",
+  "f14e6f595602b66a": "To środowisko jest niedostępne. Wybierz dodane środowisko lub otwórz ustawienia połączeń.",
+  "584a3bfeed5ad428": "Nie udało się odczytać połączonych maszyn. ",
+  "591b50bb9feeaa3f": [
+    "Tablice, które ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " udostępnia połączonym z nią maszynom. Maszyna będąca właścicielem tablicy decyduje, czy ją udostępnić."
+  ],
+  "9d57886b369c5d6c": [
+    "Odczytywanie tablic maszyny ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "..."
+  ],
+  "29f968465efbebe3": [
+    "Żadne tablice nie są udostępnione tej maszynie. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " decyduje, które tablice udostępnia."
+  ],
+  "b4e1c41c8deed03a": "Odczytaj maszyny ponownie",
+  "016bc24407015f6b": "Wyszukiwanie...",
+  "c9266e305ae713eb": "Brak pasujących zadań.",
+  "7ca99f76a119768b": "Zadanie przeniesione.",
+  "beb3475dedefd82a": "Zadanie zostało przywrócone na maszynie źródłowej.",
+  "cd32ec2e24f6df78": "{source} przechowuje zamrożone zadanie źródłowe.",
+  "c683cb8ae310ff95": "{source} nie potwierdziła stanu zadania źródłowego.",
+  "8c768e3e9d14c2fd": "{destination} przechowuje wstrzymaną kopię.",
+  "c11edd968ecd139f": "{destination} potwierdziła, że zadanie nie dotarło.",
+  "ee12b2fe4b107a0c": "{destination} ma już pracę z tymi identyfikatorami zadań.",
+  "8ef35302f4f4be73": "{destination} nie potwierdziła odbioru.",
+  "2093936733fa43b0": "Przeniesienie możesz dokończyć później w sekcji Przeniesienia zadań na tablicy.",
+  "f06ac78671907a0e": "Zadanie przeniesione",
+  "a400da85c6d08f64": "Przenieś na tę maszynę",
+  "0ea646ae9c18bc9b": "Tablica docelowa",
+  "2c847b6933a5d474": "Wybierz tablicę",
+  "1866d4264993fe34": "Maszyna docelowa",
+  "0a7854f0f445fbfe": "Wybierz udostępnioną tablicę",
+  "0cd296dfc41f762f": " Stanie się widoczne dla maszyn połączonych z {machine}.",
+  "ca939419aebccd4f": "Przeniesienia zadań",
+  "8d4abd050ce60cf9": "{task} · z {machine}",
+  "1048c73fd336b183": "{task} · do {machine}",
+  "e8160af41ecb5aa8": "Ponów przeniesienie",
+  "32e9b4a4f152f009": "Rozstrzygnij przeniesienie",
+  "afb0cccffb05c6d1": "Spróbuj wysłać zadanie ponownie.",
+  "876721ad2962626c": "Sprawdź, która maszyna przechowuje zadanie. Jeśli nigdy nie dotarło, przywróć je na maszynie źródłowej.",
+  "a3385bc3bd67537c": "Użyj hasła zatwierdzania lub klucza terminala tej maszyny.",
+  "0b8084c125eb1207": "Przenieś na tę maszynę",
+  "f972146508ff1040": [
+    "Zadanie dotrze wstrzymane na",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "i przyjmie jej widoczność (",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    ")."
+  ],
+  "4aa4720e0ed97a08": "Silnik dostarczania zwrócił niezgodną listę tablic.",
+  "c3cf9a6388ced893": "Ta maszyna nie ma tablic docelowych.",
+  "f2ed4fff3c94994f": "Odeślij",
+  "81c727916404fb7a": "Wyślij na połączoną maszynę",
+  "f187e54e90500224": "Szukanie oryginalnej tablicy…",
+  "b28d8064e30e2024": "Oryginalna maszyna lub tablica jest nieznana albo nieosiągalna.",
+  "d21d295475e5ead3": [
+    "Oryginalna tablica ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " na ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "ade69df6b4e69a5d": "Maszyna docelowa jest nieosiągalna lub nie jest już połączona.",
+  "8e4d6441c0d1065c": "Brak dostępnych połączonych maszyn.",
+  "e3f992fffddf1e43": [
+    "Połączenie z ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " jest tylko do odczytu."
+  ],
+  "c51bc15963444033": "Oryginalna tablica jest niedostępna. Może być prywatna.",
+  "2f9237052b373b9f": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " nie ma udostępnionych tablic."
+  ],
+  "712743645ff77dab": [
+    "Zadanie dotrze wstrzymane na",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "na",
+    " ",
+    {
+      "t": "strong",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "k": "_gt_value_4",
+        "v": "v"
+      }
+    },
+    ", udostępnione połączonym maszynom."
+  ],
+  "e246ad25787de0d6": "To zadanie jest tutaj ukryte przed połączonymi maszynami.",
+  "85edb498fdbb0d87": "Przeniesienia zadań",
+  "35f741a9206a7ddf": "Odczytywanie przeniesień zadań…",
+  "77f77fd9f72e02d3": "Na maszynach, które odpowiedziały, nie ma przerwanych przeniesień.",
+  "e37e4ab76d0c08a1": [
+    "Nie udało się odczytać przeniesień z",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "efb0f64eb34557ae": "Połączenie jest tylko do odczytu.",
+  "9f52ea3133da8ea4": "Zadanie",
+  "90ff7a348a250358": "Odśwież zadanie",
+  "e60babeba5c766ef": "To środowisko jest niedostępne. Wybierz dodane środowisko.",
+  "20ee89cd86edf5ab": "To połączenie jest tylko do odczytu.",
+  "3da7ba25e64c69d9": "To połączenie nie może działać na zadaniach na tamtej maszynie.",
+  "8cfaa098250ffd84": "Priorytet",
+  "af4706ab3403ca6c": "Teraz",
+  "0538b6bc1ade7217": "Zablokowane przez",
+  "ab5093cfaea3c0ae": "Tagi",
+  "e97e409bef7c68db": "Właściciel",
+  "cba14589b921cce4": "Odpowiedz na pytanie {question}",
+  "079116dae2b24bdb": "{author}, zespół",
+  "d1c3ffafc43f060f": "Napisz do zadania",
+  "4ecfb0cc1ac4d556": "Napisz do zadania: wiadomość do zapisu lub polecenie dla pracy",
+  "85f00c37ec048927": "Nie udało się odczytać zadania. ",
+  "ba4f61d54be0e36c": "Wróć do tablicy",
+  "26fd2dba1aa7dec3": "Pytania",
+  "2a30fc2634766ea1": "Rozmowa",
+  "82f70a50364b9d1d": "Oś czasu",
+  "f40e138b5124280c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pyta · ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "23cedadd195e727a": "Odpowiedz własnymi słowami",
+  "b8591f901daf77a1": "Wyślij odpowiedź",
+  "2750acd6cf1c03c1": "Wyślij wiadomość",
+  "76d2be8ba55dd53e": "Wydaj polecenie",
+  "4ef37f3ba7c9e6ba": "Polecenie trafia do każdego pracującego stanowiska; krok zaczyna się od nowa z nim, gdy wszystkie skończą.",
+  "70fe34f2a15ef652": "{count, plural, one {{count} powiadomienie silnika} few {{count} powiadomienia silnika} many {{count} powiadomień silnika} other {{count} powiadomienia silnika}}",
+  "7da55961fff67c3c": "Powiadomienia silnika",
+  "960457d63e89057b": "Silnik pokaże powiadomienie ponownie, jeśli sytuacja się powtórzy.",
+  "e4f757addabe005d": "{count, plural, one {Widziane raz.} few {Widziane {count} razy.} many {Widziane {count} razy.} other {Widziane {count} razy.}}"
 }

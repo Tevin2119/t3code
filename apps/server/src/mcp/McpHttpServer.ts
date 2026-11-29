@@ -300,6 +300,9 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   { status: 403, headers: { "cache-control": "no-store" } },
 );
 
+// Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.
+const FORGE_LOOKUP_WAIT = Duration.seconds(1);
+
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
@@ -345,22 +348,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       ),
     );
   };
-  const threadMetadata = yield* Cache.makeWith(
-    Effect.fn("McpHttpServer.threadMetadata")(function* (threadId: ThreadId) {
+  const threadOrigin = yield* Cache.makeWith(
+    Effect.fn("McpHttpServer.threadOrigin")(function* (threadId: ThreadId) {
       if (Option.isNone(projections)) return null;
       const shell = yield* projections.value
         .getThreadShell(threadId)
         .pipe(Effect.orElseSucceed(() => null));
       if (shell === null || shell.deletedAt !== null) return null;
-      const forge = Option.isNone(pullRequests)
-        ? undefined
-        : yield* pullRequests.value
-            .servesProject(shell.projectId)
-            .pipe(Effect.orElseSucceed(() => undefined));
-      const origin = yield* resolveLinkOrigin(shell, projections.value).pipe(
+      return yield* resolveLinkOrigin(shell, projections.value).pipe(
         Effect.orElseSucceed(() => ({ unknown: true as const })),
       );
-      return { ...origin, forge };
     }),
     {
       capacity: 1_000,
@@ -370,6 +367,23 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           : Duration.zero,
     },
   );
+  const lookupScope = yield* Effect.scope;
+  // Every request reads it, and a remote added mid-thread shows the tools within a minute.
+  const forgeOfThread = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: Duration.minutes(1),
+    lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
+      Option.isNone(pullRequests) || Option.isNone(projections)
+        ? Effect.undefined
+        : projections.value.getThreadShell(threadId).pipe(
+            Effect.flatMap((thread) =>
+              thread === null
+                ? Effect.undefined
+                : pullRequests.value.servesProject(thread.projectId),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          ),
+  });
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
@@ -404,8 +418,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     let thread = limited.thread;
-    const metadata =
-      thread === undefined ? null : yield* Cache.get(threadMetadata, thread.threadId);
+    const metadata = thread === undefined ? null : yield* Cache.get(threadOrigin, thread.threadId);
     if (thread !== undefined) {
       if (
         metadata?.unknown === true ||
@@ -415,7 +428,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       else if (metadata?.linkOrigin !== undefined)
         thread = { ...thread, linkOrigin: metadata.linkOrigin };
     }
-    const forge = metadata?.forge;
+    // A hung forge CLI must not hold the request past the client's connect timeout, and an
+    // abandoned wait must not interrupt the lookup, or every retry starts it over.
+    const forge =
+      limited.thread === undefined
+        ? undefined
+        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
+            Effect.forkIn(lookupScope),
+            Effect.flatMap(Fiber.join),
+            Effect.timeoutOption(FORGE_LOOKUP_WAIT),
+            Effect.map(Option.getOrUndefined),
+          );
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,

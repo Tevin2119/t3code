@@ -38,6 +38,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import {
   mergeOpenCodeUsageLimits,
   readOpenCodeGoUsageLimits,
@@ -278,6 +279,7 @@ export const OpenCodeDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -565,31 +567,38 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     );
 
+    // Reads OpenCode's auth.json and credential table for the Go and Z.AI keys.
     const usageLimitsInput = {
       enabled: effectiveConfig.enabled,
       serverUrl: effectiveConfig.serverUrl,
       environment: processEnv,
     };
-    const zaiUsageLimits = readOpenCodeZaiUsageLimits(usageLimitsInput).pipe(
+    const zaiUsageLimits = withUsageAccess(
+      usageAccess,
+      readOpenCodeZaiUsageLimits(usageLimitsInput),
+    ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, pathService),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(Digest.Digest, digest),
     );
-    const legacyUsageLimits = Effect.all(
-      [
-        readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, pathService),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(Digest.Digest, digest),
+    const legacyUsageLimits = withUsageAccess(
+      usageAccess,
+      Effect.all(
+        [
+          readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(Digest.Digest, digest),
+          ),
+          zaiUsageLimits,
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.map(([goLimits, zaiLimits]) =>
+          mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
         ),
-        zaiUsageLimits,
-      ],
-      { concurrency: "unbounded" },
-    ).pipe(
-      Effect.map(([goLimits, zaiLimits]) =>
-        mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
       ),
     );
     let unsupportedUsageVersion: string | undefined;

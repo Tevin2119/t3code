@@ -358,7 +358,7 @@ const layerDelivery = DeliveryService.layer(
 ).pipe(Layer.provide(layerServerSettings), Layer.provide(ServerSecretStore.layer));
 
 const layerResourceDiagnostics = Layer.mergeAll(
-  HostResources.layer,
+  HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
   layerResourceTelemetry,
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
