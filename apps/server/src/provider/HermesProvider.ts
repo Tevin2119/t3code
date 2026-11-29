@@ -44,43 +44,24 @@ const HERMES_PRESENTATION = {
   supportsConversationRollback: false,
 } as const;
 
-// For a model Hermes was not asked about: the same one entry, with no level named.
-const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
-  optionDescriptors: [
-    {
-      id: "reasoning",
-      label: "Reasoning",
-      type: "select",
-      options: [
-        { id: ACP_OPTION_HARNESS_DEFAULT, label: "Uses Hermes configuration", isDefault: true },
-      ],
-      currentValue: ACP_OPTION_HARNESS_DEFAULT,
-    },
-  ],
-});
-
 // Cold Python startup competes with the other harness probes on Windows.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
 
-/**
- * Stand-in used before the CLI answers, or when its config cannot be read. The
- * slug is the alias that means "whatever Hermes is configured with", so picking
- * it sends no model id over ACP.
- */
-const HERMES_FALLBACK_MODELS: ReadonlyArray<ServerProviderModel> = [
-  {
-    slug: HERMES_DEFAULT_MODEL,
-    name: "Hermes default",
-    isCustom: false,
-    isDefault: true,
-    capabilities: EMPTY_CAPABILITIES,
-  },
-];
+// The option `hermes acp` offers per session (0.23.5). An older Hermes offers none, and a level
+// its session does not list is not sent, so this is what the picker shows and no more.
+const HERMES_REASONING_OPTION_ID = "reasoning_effort";
+const HERMES_REASONING_LEVELS = [
+  ["none", "None"],
+  ["minimal", "Minimal"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra high"],
+  ["max", "Max"],
+  ["ultra", "Ultra"],
+] as const;
 
-// Hermes ACP ignores reasoning flags and has no session option, so the picker sends nothing.
-// Per-model overrides prevent naming a single effective level.
-const HERMES_REASONING_OPTION_ID = "reasoning";
-
+// A level set for one model outranks the general one, so the default then names none.
 export function hermesReasoningCapabilities(
   configured: { readonly level: string | undefined; readonly perModel: boolean } | undefined,
 ): ModelCapabilities {
@@ -97,12 +78,31 @@ export function hermesReasoningCapabilities(
             label: level ? `Uses Hermes configuration (${level})` : "Uses Hermes configuration",
             isDefault: true,
           },
+          ...HERMES_REASONING_LEVELS.map(([id, label]) => ({ id, label })),
         ],
         currentValue: ACP_OPTION_HARNESS_DEFAULT,
       },
     ],
   });
 }
+
+// For a model Hermes was not asked about: the same choices, with no configured level named.
+const EMPTY_CAPABILITIES = hermesReasoningCapabilities(undefined);
+
+/**
+ * Stand-in used before the CLI answers, or when its config cannot be read. The
+ * slug is the alias that means "whatever Hermes is configured with", so picking
+ * it sends no model id over ACP.
+ */
+const HERMES_FALLBACK_MODELS: ReadonlyArray<ServerProviderModel> = [
+  {
+    slug: HERMES_DEFAULT_MODEL,
+    name: "Hermes default",
+    isCustom: false,
+    isDefault: true,
+    capabilities: EMPTY_CAPABILITIES,
+  },
+];
 
 export interface HermesRuntimeConfig {
   readonly provider: string;

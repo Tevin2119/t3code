@@ -132,19 +132,18 @@ export function makeForkAcpAdapter(
             yield* input.runtime.setConfigOption(DEEPSEEK_MODEL_CONFIG_ID, selected);
           else yield* input.runtime.setSessionModel(selected);
         }
-        if (kind !== "hermes") {
-          const option = kind === "kimi" ? "thinking" : "reasoning_effort";
-          const chosen = getModelSelectionStringOptionValue(input.modelSelection, option);
-          const result = yield* applyAcpSessionOption(input.runtime, option, chosen);
-          // Kimi 2.7 replaced its On switch with levels and always thinks, so a saved On that
-          // the session no longer offers asks for the harness default.
-          const retiredOn = kind === "kimi" && chosen === "on" && !result.offered.includes("on");
-          if (chosen && chosen !== "harness-default" && !result.applied && !retiredOn)
-            return yield* new EffectAcpErrors.AcpTransportError({
-              detail: "The harness did not apply the requested reasoning option.",
-              cause: result,
-            });
-        }
+        // Hermes and DeepSeek both name the option `reasoning_effort`.
+        const option = kind === "kimi" ? "thinking" : "reasoning_effort";
+        const chosen = getModelSelectionStringOptionValue(input.modelSelection, option);
+        const result = yield* applyAcpSessionOption(input.runtime, option, chosen);
+        // Kimi 2.7 replaced its On switch with levels and always thinks, so a saved On that
+        // the session no longer offers asks for the harness default.
+        const retiredOn = kind === "kimi" && chosen === "on" && !result.offered.includes("on");
+        if (chosen && chosen !== "harness-default" && !result.applied && !retiredOn)
+          return yield* new EffectAcpErrors.AcpTransportError({
+            detail: "The harness did not apply the requested reasoning option.",
+            cause: result,
+          });
         return selected;
       }),
       makeRuntime: Effect.fn("makeRuntime")(function* (input) {
