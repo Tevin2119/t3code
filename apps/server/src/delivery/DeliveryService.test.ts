@@ -1148,6 +1148,8 @@ it.effect("reads the index again when the store moved since a moment ago", () =>
 
 it.effect.each([
   { name: "missing", header: undefined },
+  { name: "empty", header: "" },
+  { name: "whitespace", header: "   " },
   { name: "garbled", header: "4x" },
   { name: "fractional", header: "4.5" },
 ])("answers retryable for an owner index with a $name generation header", ({ header }) => {
@@ -1169,6 +1171,51 @@ it.effect.each([
     );
     expect(failure).toMatchObject({ code: "peer_visibility_unavailable" });
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-no-generation-" })));
+});
+
+it.effect.each([
+  { name: "index", path: "/api/task-threads", kept: false },
+  { name: "generation", path: "/api/generation", kept: true },
+])("answers retryable when the $name answer is over a second old on arrival", ({ path, kept }) => {
+  const fake = engine();
+  const thread = threadId("plain-filing-thread");
+  fake.generation = 4;
+  fake.replies = { "/api/task-threads": { threads: [] } };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const check = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    if (kept) {
+      yield* check;
+      yield* TestClock.adjust("2 seconds");
+    }
+    fake.beforeRequest = (url) =>
+      url.pathname === path ? TestClock.adjust("1001 millis") : Effect.void;
+    expect(yield* check.pipe(Effect.flip)).toMatchObject({ code: "peer_visibility_unavailable" });
+    // A prompt answer decides again.
+    fake.beforeRequest = () => Effect.void;
+    expect(yield* check).toEqual([thread]);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-late-answer-" })));
+});
+
+it.effect("moves the visibility epoch on every engine write made here", () => {
+  const fake = engine();
+  fake.replies = {
+    "/api/tasks/task-shared/linked-hidden": { task: sharedTask.id, linkedHidden: true },
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const before = yield* delivery.ownerVisibilityEpoch;
+    yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: true });
+    expect(yield* delivery.ownerVisibilityEpoch).toBeGreaterThan(before);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-epoch-" })));
 });
 
 it.effect("shares one generation read across the visibility checks of each second", () => {

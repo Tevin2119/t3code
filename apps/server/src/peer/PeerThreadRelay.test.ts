@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import type * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -91,22 +92,29 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
     getTurnItem: () => Effect.succeed({ item: null }),
   });
   let visibilityChecks = 0;
+  /** How old each generation answer already is, whether the owner hid the thread, and its epoch. */
+  const owner = { generationAge: 0, hidden: false, epoch: 0 };
   const delivery = Layer.effect(
     DeliveryService.DeliveryService,
     Effect.map(DeliveryService.DeliveryService, (service) => ({
       ...service,
+      ownerVisibilityEpoch: Effect.sync(() => owner.epoch),
       ownerTiedThreads: () =>
-        Effect.sync(() => visibilityChecks++).pipe(
-          Effect.andThen(
-            taskThread === "engine-down"
-              ? Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." }))
-              : Effect.succeed(
-                  DeliveryService.ownerThreadIndexFixture(
-                    new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
-                  ),
-                ),
-          ),
-        ),
+        Effect.gen(function* () {
+          visibilityChecks++;
+          if (taskThread === "engine-down") {
+            return yield* new DeliveryError({ reason: "unreachable", detail: "Restarting." });
+          }
+          const ties = new Map<ThreadId, boolean>(
+            owner.hidden
+              ? [[boxThread, false]]
+              : taskThread === "shared"
+                ? [[boxThread, true]]
+                : [],
+          );
+          const now = yield* Clock.currentTimeMillis;
+          return DeliveryService.ownerThreadIndexFixture(ties, 0, now - owner.generationAge);
+        }),
     })),
   ).pipe(Layer.provide(DeliveryService.layerTest));
   const peer = yield* servePeer(box, Layer.empty, LinkThreadHttp.layer).pipe(
@@ -118,7 +126,7 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
       ),
     ),
   );
-  return { ...peer, live, closed, visibilityChecks: () => visibilityChecks };
+  return { ...peer, live, closed, owner, visibilityChecks: () => visibilityChecks };
 });
 
 /** A, holding the link and relaying B's threads to its own clients. */
@@ -215,6 +223,60 @@ it.effect("re-checks a streamed thread's visibility at most once a second", () =
       yield* TestClock.adjust("1 second");
       yield* Queue.offer(b.live, archived(108));
       yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(2);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("re-checks a stream when the generation its verdict came from stops being current", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      // Admitted on a generation answer already 0.9 s old.
+      b.owner.generationAge = 900;
+      const received = yield* Queue.unbounded<unknown>();
+      yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      b.owner.generationAge = 0;
+      yield* TestClock.adjust("99 millis");
+      yield* Queue.offer(b.live, archived(8));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(1);
+      // At 1.0 s into that generation's life, not 1 s after admission.
+      yield* TestClock.adjust("1 millis");
+      yield* Queue.offer(b.live, archived(9));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(2);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("stops a stream on the very next item after a hide made here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      const received = yield* Queue.unbounded<unknown>();
+      const relayed = yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.exit,
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      yield* Queue.offer(b.live, archived(8));
+      yield* Queue.take(received);
+      // A hide written through this machine moves its epoch; no time passes.
+      b.owner.hidden = true;
+      b.owner.epoch++;
+      yield* Queue.offer(b.live, archived(9));
+      yield* Fiber.join(relayed);
+      expect(yield* Queue.size(received)).toBe(0);
       expect(b.visibilityChecks()).toBe(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

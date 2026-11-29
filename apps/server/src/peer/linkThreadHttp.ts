@@ -31,7 +31,6 @@ import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
 /** How soon an open stream ends after its link is revoked here or the beta is turned off. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
-const STREAM_RECHECK_MS = 1_000;
 const NO_STORE = { "cache-control": "no-store" };
 
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
@@ -96,16 +95,28 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   if (!threadId) return refusal(400, "invalid_request");
   const threads = yield* ThreadManagement.ThreadManagementService;
   // The index comes first: while it is unknown, a missing thread and a hidden one answer alike.
+  // Each verdict holds until the generation it came from stops being current, or a write here.
   const visibility = Effect.fn("linkThreadHttp.visibility")(function* (threadId: ThreadId) {
+    const epoch = yield* delivery.ownerVisibilityEpoch;
     const ownerTied = yield* delivery.ownerTiedThreads(environmentId).pipe(Effect.option);
-    if (ownerTied._tag === "None") return "unknown" as const;
+    if (ownerTied._tag === "None") return { seen: "unknown" as const, until: 0, epoch };
+    const until = ownerTied.value.expiresAt;
     const current = yield* threads.getThreadShell(threadId).pipe(Effect.option);
-    if (current._tag === "None") return "unreadable" as const;
-    if (current.value === null || current.value.deletedAt !== null) return "hidden" as const;
-    return yield* peerThreadVisibility(current.value, threads, delivery, ownerTied.value, false);
+    if (current._tag === "None") return { seen: "unreadable" as const, until, epoch };
+    if (current.value === null || current.value.deletedAt !== null) {
+      return { seen: "hidden" as const, until, epoch };
+    }
+    const seen = yield* peerThreadVisibility(
+      current.value,
+      threads,
+      delivery,
+      ownerTied.value,
+      false,
+    );
+    return { seen, until, epoch };
   });
-  const admittedAt = yield* Clock.currentTimeMillis;
-  const admitted = yield* visibility(ThreadId.make(threadId));
+  const verdict = yield* visibility(ThreadId.make(threadId));
+  const admitted = verdict.seen;
   if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
   if (admitted === "unreadable") return refusal(500, "thread_read_failed");
   if (admitted === "hidden") return refusal(404, "thread_not_found");
@@ -114,16 +125,17 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   if (shell.value === null || shell.value.deletedAt !== null) {
     return refusal(404, "thread_not_found");
   }
-  // A stream re-checks at most once a second, so a thread hidden on the owner may keep streaming
-  // for up to 1 s. One whose visibility turns unknown is never served on, so its stream ends.
+  // A stream decides again once its verdict's generation is a second old, so a thread hidden on
+  // the owner may keep streaming for up to 1 s; a write here is seen on the very next item.
   const resolvedId = shell.value.id;
-  let verdict = { at: admittedAt, tied: false };
+  let held: Effect.Success<ReturnType<typeof visibility>> = verdict;
   const deliveryTied = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    if (now - verdict.at < STREAM_RECHECK_MS) return verdict.tied;
-    const tied = (yield* visibility(resolvedId)) !== "visible";
-    verdict = { at: now, tied };
-    return tied;
+    if (now < held.until && (yield* delivery.ownerVisibilityEpoch) === held.epoch) {
+      return held.seen !== "visible";
+    }
+    held = yield* visibility(resolvedId);
+    return held.seen !== "visible";
   });
   return {
     threadId: shell.value.id,
