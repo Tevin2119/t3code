@@ -307,9 +307,7 @@ it.effect.each(["owner", "link", "tied"] as const)(
             shell,
             orchestrator,
             delivery,
-            {
-              ties: new Map([[ancestor, false]]),
-            },
+            DeliveryService.ownerThreadIndexFixture(new Map([[ancestor, false]])),
             true,
           ),
           "hidden",
@@ -327,7 +325,13 @@ it.effect.each(["owner", "link", "tied"] as const)(
       assert.deepEqual(yield* resolveLinkOrigin(surviving, orchestrator), expected);
       if (kind === "tied") {
         assert.equal(
-          yield* peerThreadVisibility(surviving, orchestrator, delivery, { ties: new Map() }, true),
+          yield* peerThreadVisibility(
+            surviving,
+            orchestrator,
+            delivery,
+            DeliveryService.ownerThreadIndexFixture(new Map()),
+            true,
+          ),
           "hidden",
         );
       }

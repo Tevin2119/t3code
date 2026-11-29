@@ -113,7 +113,8 @@ describe("while the owner's engine cannot answer", () => {
 
   it.effect("hides a thread the current index says is hidden, once the engine answers", () =>
     Effect.gen(function* () {
-      const current = () => Effect.succeed({ ties: new Map([[hidden, false]]) });
+      const current = () =>
+        Effect.succeed(DeliveryService.ownerThreadIndexFixture(new Map([[hidden, false]])));
       expect(yield* list([plain, hidden], current)).toEqual([plain]);
     }),
   );

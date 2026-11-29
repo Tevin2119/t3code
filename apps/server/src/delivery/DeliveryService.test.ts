@@ -113,6 +113,8 @@ interface Engine {
   statuses?: Readonly<Record<string, number>>;
   /** The store generation, as the engine names it on reads and at /api/generation. */
   generation?: number;
+  /** Replaces the generation header on reads, as an engine naming it badly would. */
+  generationHeader?: string;
   reply?: (
     request: Engine["requests"][number],
   ) => { status?: number; body: unknown } | "disconnect" | undefined;
@@ -205,9 +207,13 @@ const layer = (
                       "content-length": String(
                         new TextEncoder().encode(JSON.stringify(value)).byteLength,
                       ),
-                      ...(fake.generation === undefined || request.method !== "GET"
+                      ...(request.method !== "GET"
                         ? {}
-                        : { "x-store-generation": String(fake.generation) }),
+                        : fake.generationHeader !== undefined
+                          ? { "x-store-generation": fake.generationHeader }
+                          : fake.generation === undefined
+                            ? {}
+                            : { "x-store-generation": String(fake.generation) }),
                     },
                   }),
                 ),
@@ -851,6 +857,7 @@ it.effect("reads the complete owner thread index and reads it again after a writ
       );
     expect((yield* index).ties).toEqual(expected);
     // Reused only once the store generation says it is still current.
+    yield* TestClock.adjust("1 second");
     expect((yield* index).ties).toEqual(expected);
     expect(fake.requests.map(({ method, path, search }) => [method, path + search])).toEqual([
       ["GET", path],
@@ -883,6 +890,7 @@ it.effect.each([
 
 it.effect("re-reads an owner index invalidated by an overlapping write", () => {
   const fake = engine();
+  fake.generation = 1;
   const path = "/api/task-threads";
   fake.replies = {
     [path]: { threads: [] },
@@ -909,6 +917,7 @@ it.effect(
   "reads past a write that starts during the first index read and ends during its retry",
   () => {
     const fake = engine();
+    fake.generation = 1;
     const path = "/api/task-threads";
     const writePath = "/api/tasks/task-shared/linked-hidden";
     const thread = threadId("newly-hidden-thread");
@@ -963,6 +972,7 @@ it.effect.each([{ enabled: false }, { engineUrl: "http://127.0.0.1:4322" }])(
   "forgets the last good index when delivery changes and reverts %o",
   (change) => {
     const fake = engine();
+    fake.generation = 1;
     fake.replies = { "/api/task-threads": { threads: [] } };
     return Effect.gen(function* () {
       const delivery = yield* DeliveryService.DeliveryService;
@@ -980,6 +990,7 @@ it.effect.each([{ enabled: false }, { engineUrl: "http://127.0.0.1:4322" }])(
 
 it.effect("caches a timed-out owner index refresh for callers queued behind it", () => {
   const fake = engine();
+  fake.generation = 1;
   const path = "/api/task-threads";
   const thread = threadId("filing-thread");
   const other = threadId("private-filing-thread");
@@ -1003,6 +1014,8 @@ it.effect("caches a timed-out owner index refresh for callers queued behind it",
       ]),
     );
     yield* TestClock.adjust("3 seconds");
+    // The store moved, so the kept index must be read again, and that read stalls.
+    fake.generation = 2;
     const started = yield* Deferred.make<void>();
     fake.beforeRequest = (url) =>
       url.pathname === path
@@ -1122,12 +1135,73 @@ it.effect("reads the index again when the store moved since a moment ago", () =>
       Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
     );
     expect(yield* visible).toEqual([thread]);
-    // The board turns private outside this process, with no time passing here.
+    // The board turns private outside this process. Within a second the generation answer is
+    // shared, so the old verdict may stand that long; the next second sees the move.
     linked = false;
     fake.generation = 5;
+    expect(yield* visible).toEqual([thread]);
+    yield* TestClock.adjust("1 second");
     expect(yield* visible).toEqual([]);
     expect(fake.requests.map((request) => request.path)).toEqual([path, "/api/generation", path]);
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-outside-hide-" })));
+});
+
+it.effect.each([
+  { name: "missing", header: undefined },
+  { name: "garbled", header: "4x" },
+  { name: "fractional", header: "4.5" },
+])("answers retryable for an owner index with a $name generation header", ({ header }) => {
+  const fake = engine();
+  const thread = threadId("plain-filing-thread");
+  fake.replies = { "/api/task-threads": { threads: [] } };
+  if (header !== undefined) fake.generationHeader = header;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const failure = yield* filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+      Effect.flip,
+    );
+    expect(failure).toMatchObject({ code: "peer_visibility_unavailable" });
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-no-generation-" })));
+});
+
+it.effect("shares one generation read across the visibility checks of each second", () => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("plain-filing-thread");
+  fake.generation = 4;
+  fake.replies = { [path]: { threads: [] } };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const check = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    const generationReads = () =>
+      fake.requests.filter((request) => request.path === "/api/generation").length;
+    yield* check;
+    yield* TestClock.adjust("2 seconds");
+    // Back to back and at once, one second's checks ask the engine once.
+    yield* check;
+    yield* check;
+    yield* Effect.all([check, check, check], { concurrency: "unbounded" });
+    expect(generationReads()).toBe(1);
+    yield* TestClock.adjust("1 second");
+    yield* Effect.all([check, check], { concurrency: "unbounded" });
+    expect(generationReads()).toBe(2);
+    expect(fake.requests.filter((request) => request.path === path)).toHaveLength(1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-generation-shared-" })));
 });
 
 it.effect.each([

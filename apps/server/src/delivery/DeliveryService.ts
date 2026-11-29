@@ -320,10 +320,33 @@ const queryPath = (path: string, query: Record<string, string | number | undefin
   return params.size === 0 ? path : `${path}?${params}`;
 };
 
-/** The owner's thread ties, as of the engine's current store generation. */
+declare const verifiedOwnerIndex: unique symbol;
+
+/**
+ * The owner's thread ties, read at the engine's current store generation `generation`. Peer
+ * visibility is decided only from one; only the owner index read makes it, so a read without a
+ * usable generation can only be unknown.
+ */
 export type OwnerThreadIndexSnapshot = {
   readonly ties: ReadonlyMap<ThreadId, boolean>;
+  readonly generation: number;
+  readonly [verifiedOwnerIndex]: true;
 };
+
+const ownerThreadIndex = (ties: ReadonlyMap<ThreadId, boolean>, generation: number) =>
+  ({ ties, generation }) as OwnerThreadIndexSnapshot;
+
+/** With delivery off there is no engine and so no ties: only the local fence applies. */
+const NO_ENGINE_GENERATION = -1;
+
+/** Test fixtures only: a snapshot as the owner index read makes one. */
+export const ownerThreadIndexFixture = (
+  ties: ReadonlyMap<ThreadId, boolean> = new Map(),
+  generation = 0,
+) => ownerThreadIndex(ties, generation);
+
+/** One generation answer serves every visibility check in the process for this long. */
+const OWNER_GENERATION_REUSE_MS = 1_000;
 
 export class DeliveryService extends Context.Service<
   DeliveryService,
@@ -470,7 +493,8 @@ export const layerTestWithThreadIndex = (overrides: Partial<TestThreadIndex>) =>
       actLinked: disabled,
       peerHandoff: disabled,
       ownerHandoffRequest: disabled,
-      ownerTiedThreads: overrides.ownerTiedThreads ?? (() => Effect.succeed({ ties: new Map() })),
+      ownerTiedThreads:
+        overrides.ownerTiedThreads ?? (() => Effect.succeed(ownerThreadIndexFixture())),
       setBoardLinkedVisibility: disabled,
       setTaskLinkedHidden: disabled,
       discover: Effect.fn("DeliveryService.discover")(function* (input, caller) {
@@ -688,10 +712,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
     { readonly until: number; readonly error: DeliveryError }
   >();
   /** The last index read, with the store generation it was read at; reused only while it holds. */
-  const lastGoodOwnerThreadIndex = new Map<
-    EnvironmentId,
-    { readonly ties: ReadonlyMap<ThreadId, boolean>; readonly generation: number }
-  >();
+  const lastGoodOwnerThreadIndex = new Map<EnvironmentId, OwnerThreadIndexSnapshot>();
+  /** The engine's newest store generation and when it was asked, shared by every owner index read. */
+  let ownerGenerationSeen: { readonly at: number; readonly generation: number } | null = null;
   let ownerIndexConfiguration:
     | { readonly revision: number; readonly enabled: boolean; readonly engineUrl: string }
     | undefined;
@@ -707,6 +730,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
     if (includeOwnerIndex) {
       ownerIndexGeneration++;
       ownerThreadFailures.clear();
+      ownerGenerationSeen = null;
     }
   };
   /** The store generation each engine answer was served at, from its `x-store-generation`. */
@@ -737,6 +761,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
         ownerIndexConfiguration = { revision, enabled, engineUrl };
         ownerThreadFailures.clear();
         lastGoodOwnerThreadIndex.clear();
+        ownerGenerationSeen = null;
       }
       return ownerIndexConfiguration;
     },
@@ -2416,7 +2441,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
       function* (environmentId) {
         const settings = yield* readOwnerIndexConfiguration();
         if (!settings.enabled || settings.engineUrl.trim() === "")
-          return { ties: new Map<ThreadId, boolean>() };
+          return ownerThreadIndex(new Map(), NO_ENGINE_GENERATION);
         const now = yield* Clock.currentTimeMillis;
         const failed = ownerThreadFailures.get(environmentId);
         if (failed !== undefined && now < failed.until) return yield* failed.error;
@@ -2440,22 +2465,35 @@ const make = Effect.fn("DeliveryService.make")(function* (
             const id = ThreadId.make(entry.threadId);
             index.set(id, entry.linked && index.get(id) !== false);
           }
-          return { ties: index, generation: storeGenerations.get(response) ?? null };
+          const generation = storeGenerations.get(response);
+          if (generation === undefined) {
+            return yield* new DeliveryError({
+              reason: "invalid",
+              detail: "The engine did not name the store generation of its thread index.",
+            });
+          }
+          return ownerThreadIndex(index, generation);
         });
-        // A peer's own call reaches the engine only through the owner index format.
-        const currentGeneration = request(
-          "GET",
-          "/api/generation",
-          undefined,
-          true,
-          undefined,
-          undefined,
-          undefined,
-          "owner-thread-index",
-        ).pipe(
-          Effect.flatMap((response) => decodeGeneration(response.body)),
-          Effect.map(({ generation }) => generation),
-        );
+        // A peer's own call reaches the engine only through the owner index format. Callers hold
+        // the index lock, so one read is in flight at a time and the next ones reuse its answer.
+        const currentGeneration = Effect.gen(function* () {
+          const askedAt = yield* Clock.currentTimeMillis;
+          const seen = ownerGenerationSeen;
+          if (seen !== null && askedAt - seen.at < OWNER_GENERATION_REUSE_MS)
+            return seen.generation;
+          const { generation } = yield* request(
+            "GET",
+            "/api/generation",
+            undefined,
+            true,
+            undefined,
+            undefined,
+            undefined,
+            "owner-thread-index",
+          ).pipe(Effect.flatMap((response) => decodeGeneration(response.body)));
+          ownerGenerationSeen = { at: askedAt, generation };
+          return generation;
+        });
         // Visibility is known only at the engine's current store generation: a kept index is
         // reused while the generation still matches, and anything else is read afresh or fails.
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -2471,19 +2509,17 @@ const make = Effect.fn("DeliveryService.make")(function* (
               return yield* linkedRefusal(404);
             }
             if (ownerWrites !== 0 || generation !== ownerIndexGeneration) continue;
-            if (Exit.isSuccess(current) && current.value === kept.generation) {
-              return { ties: kept.ties };
-            }
+            if (Exit.isSuccess(current) && current.value === kept.generation) return kept;
           }
+          const requestedAt = yield* Clock.currentTimeMillis;
           const answer = yield* Effect.result(read);
           const receivedAt = yield* Clock.currentTimeMillis;
           if ((yield* readOwnerIndexConfiguration()) !== settings) return yield* linkedRefusal(404);
           if (ownerWrites !== 0 || generation !== ownerIndexGeneration) continue;
           if (answer._tag === "Success") {
-            const { ties, generation: storeGeneration } = answer.success;
-            if (storeGeneration === null) lastGoodOwnerThreadIndex.delete(environmentId);
-            else lastGoodOwnerThreadIndex.set(environmentId, { ties, generation: storeGeneration });
-            return { ties };
+            lastGoodOwnerThreadIndex.set(environmentId, answer.success);
+            ownerGenerationSeen = { at: requestedAt, generation: answer.success.generation };
+            return answer.success;
           }
           lastGoodOwnerThreadIndex.delete(environmentId);
           ownerThreadFailures.set(environmentId, {

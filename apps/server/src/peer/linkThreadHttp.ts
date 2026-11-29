@@ -12,6 +12,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,7 @@ import { subscribeOrchestrationV2Thread } from "../ws.ts";
 
 /** How soon an open stream ends after its link is revoked here or the beta is turned off. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
+const STREAM_RECHECK_MS = 1_000;
 const NO_STORE = { "cache-control": "no-store" };
 
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
@@ -102,6 +104,7 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
     if (current.value === null || current.value.deletedAt !== null) return "hidden" as const;
     return yield* peerThreadVisibility(current.value, threads, delivery, ownerTied.value, false);
   });
+  const admittedAt = yield* Clock.currentTimeMillis;
   const admitted = yield* visibility(ThreadId.make(threadId));
   if (admitted === "unknown") return refusal(503, "peer_visibility_unavailable");
   if (admitted === "unreadable") return refusal(500, "thread_read_failed");
@@ -111,8 +114,17 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   if (shell.value === null || shell.value.deletedAt !== null) {
     return refusal(404, "thread_not_found");
   }
-  // A thread whose visibility is unknown is never served, so a stream that loses it ends.
-  const deliveryTied = visibility(shell.value.id).pipe(Effect.map((seen) => seen !== "visible"));
+  // A stream re-checks at most once a second, so a thread hidden on the owner may keep streaming
+  // for up to 1 s. One whose visibility turns unknown is never served on, so its stream ends.
+  const resolvedId = shell.value.id;
+  let verdict = { at: admittedAt, tied: false };
+  const deliveryTied = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (now - verdict.at < STREAM_RECHECK_MS) return verdict.tied;
+    const tied = (yield* visibility(resolvedId)) !== "visible";
+    verdict = { at: now, tied };
+    return tied;
+  });
   return {
     threadId: shell.value.id,
     deliveryTied,

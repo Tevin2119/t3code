@@ -90,16 +90,23 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
       Effect.succeed({ snapshotSequence: 7, items: [], hasMoreHistory: false, nextCursor: cursor }),
     getTurnItem: () => Effect.succeed({ item: null }),
   });
+  let visibilityChecks = 0;
   const delivery = Layer.effect(
     DeliveryService.DeliveryService,
     Effect.map(DeliveryService.DeliveryService, (service) => ({
       ...service,
       ownerTiedThreads: () =>
-        taskThread === "engine-down"
-          ? Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." }))
-          : Effect.succeed({
-              ties: new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
-            }),
+        Effect.sync(() => visibilityChecks++).pipe(
+          Effect.andThen(
+            taskThread === "engine-down"
+              ? Effect.fail(new DeliveryError({ reason: "unreachable", detail: "Restarting." }))
+              : Effect.succeed(
+                  DeliveryService.ownerThreadIndexFixture(
+                    new Map<ThreadId, boolean>(taskThread === "shared" ? [[boxThread, true]] : []),
+                  ),
+                ),
+          ),
+        ),
     })),
   ).pipe(Layer.provide(DeliveryService.layerTest));
   const peer = yield* servePeer(box, Layer.empty, LinkThreadHttp.layer).pipe(
@@ -111,7 +118,7 @@ const serveBoxWithTaskThread = Effect.fn("PeerThreadRelay.test.serveBox")(functi
       ),
     ),
   );
-  return { ...peer, live, closed };
+  return { ...peer, live, closed, visibilityChecks: () => visibilityChecks };
 });
 
 /** A, holding the link and relaying B's threads to its own clients. */
@@ -183,6 +190,32 @@ it.effect("relays a linked thread's snapshot and live items, and stops when the 
         nextCursor: "cursor-1",
       });
       expect(yield* a.relay.item({ ...input, itemId: boxItem })).toEqual({ item: null });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("re-checks a streamed thread's visibility at most once a second", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox;
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "read-only");
+      const received = yield* Queue.unbounded<unknown>();
+      yield* a.relay.subscribe(input).pipe(
+        Stream.runForEach((item) => Queue.offer(received, item)),
+        Effect.forkScoped,
+      );
+      yield* Queue.take(received);
+      // Admission and a hundred items within one second ask the owner index once.
+      for (let sequence = 8; sequence < 108; sequence++)
+        yield* Queue.offer(b.live, archived(sequence));
+      yield* Queue.takeN(received, 100);
+      expect(b.visibilityChecks()).toBe(1);
+      // The next second's first item asks once more.
+      yield* TestClock.adjust("1 second");
+      yield* Queue.offer(b.live, archived(108));
+      yield* Queue.take(received);
+      expect(b.visibilityChecks()).toBe(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -4444,7 +4444,9 @@ describe("OrchestratorMcpService provider resolution", () => {
               Layer.provide(
                 DeliveryService.layerTestWithThreadIndex({
                   ownerTiedThreads: () =>
-                    Effect.succeed({ ties: new Map([[boundThreadId, false]]) }),
+                    Effect.succeed(
+                      DeliveryService.ownerThreadIndexFixture(new Map([[boundThreadId, false]])),
+                    ),
                 }),
               ),
             ),

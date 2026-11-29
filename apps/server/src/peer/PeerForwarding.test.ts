@@ -305,69 +305,100 @@ it.effect(
   },
 );
 
+const swapRemote = EnvironmentId.make("remote");
+const swapBoards = [
+  {
+    id: "work",
+    title: "Shared",
+    icon: null,
+    description: "",
+    counts: { tasks: 0, waitingOnYou: 0, questions: 0 },
+  },
+];
+
+/** Forwarding to a linked owner whose every answer takes 25 s, as through a release swap. */
+const forwardingThroughSwap = (asked: Array<{ tool: string; idempotent?: boolean }>) =>
+  PeerForwarding.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.mock(PeerLinks.PeerLinks)({
+          enabled: Effect.succeed(true),
+          get: () =>
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              return Option.some({
+                environmentId: swapRemote,
+                label: "Remote",
+                urls: ["http://test.invalid"],
+                access: "full-access",
+                linkedAt: DateTime.makeUnsafe(0),
+                expiresAt: DateTime.add(now, { hours: 1 }),
+                lastReachedAt: null,
+                lastError: null,
+              } satisfies PeerLink);
+            }),
+        }),
+        Layer.mock(PeerMcpClient.PeerMcpClient)({
+          call: (request) =>
+            Effect.sync(() =>
+              asked.push({
+                tool: request.tool,
+                ...(request.idempotent === undefined ? {} : { idempotent: request.idempotent }),
+              }),
+            ).pipe(
+              Effect.andThen(Effect.sleep("25 seconds")),
+              Effect.as(
+                (request.tool === "delivery_linked_read"
+                  ? { environmentId: swapRemote, diagnostic: null, data: { boards: swapBoards } }
+                  : { environmentId: swapRemote, error: null, data: { handoffs: [] } }) as never,
+              ),
+            ),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
+      ),
+    ),
+    Layer.provideMerge(
+      Layer.effect(
+        DeliveryService.DeliveryService,
+        Effect.map(DeliveryService.DeliveryService, (service) => ({
+          ...service,
+          ownerHandoffRequest: () => Effect.succeed([]),
+        })),
+      ).pipe(Layer.provide(DeliveryService.layerTest)),
+    ),
+  );
+
 it.effect("waits out a linked owner's release swap that lasts longer than 15 seconds", () => {
-  const remote = EnvironmentId.make("remote");
-  const boards = [
-    {
-      id: "work",
-      title: "Shared",
-      icon: null,
-      description: "",
-      counts: { tasks: 0, waitingOnYou: 0, questions: 0 },
-    },
-  ];
-  const asked: Array<boolean | undefined> = [];
+  const asked: Array<{ tool: string; idempotent?: boolean }> = [];
   return Effect.gen(function* () {
     const forwarding = yield* PeerForwarding.PeerForwarding;
     const read = yield* forwarding
-      .linkedDelivery({ peerEnvironmentId: remote, fresh: true }, { operation: "boards" })
+      .linkedDelivery({ peerEnvironmentId: swapRemote, fresh: true }, { operation: "boards" })
       .pipe(Effect.forkScoped);
-    // The client's own retries carry the read through a 30 second swap there.
+    // The client's own retries carry the read through the swap there.
     yield* TestClock.adjust("30 seconds");
     expect(yield* Fiber.join(read)).toEqual({
-      environmentId: remote,
+      environmentId: swapRemote,
       diagnostic: null,
-      data: { boards },
+      data: { boards: swapBoards },
     });
     // A read is the kind of call the client may send again.
-    expect(asked).toEqual([true]);
-  }).pipe(
-    Effect.provide([
-      PeerForwarding.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            NodeCrypto.layer,
-            Layer.mock(PeerLinks.PeerLinks)({
-              enabled: Effect.succeed(true),
-              get: () =>
-                Effect.gen(function* () {
-                  const now = yield* DateTime.now;
-                  return Option.some({
-                    environmentId: remote,
-                    label: "Remote",
-                    urls: ["http://test.invalid"],
-                    access: "full-access",
-                    linkedAt: DateTime.makeUnsafe(0),
-                    expiresAt: DateTime.add(now, { hours: 1 }),
-                    lastReachedAt: null,
-                    lastError: null,
-                  } satisfies PeerLink);
-                }),
-            }),
-            Layer.mock(PeerMcpClient.PeerMcpClient)({
-              call: (request) =>
-                Effect.sync(() => asked.push(request.idempotent)).pipe(
-                  Effect.andThen(Effect.sleep("25 seconds")),
-                  Effect.as({ environmentId: remote, diagnostic: null, data: { boards } } as never),
-                ),
-            }),
-            Layer.mock(ThreadManagement.ThreadManagementService)({}),
-          ),
-        ),
-      ),
-      DeliveryService.layerTest,
-    ]),
-  );
+    expect(asked).toEqual([{ tool: "delivery_linked_read", idempotent: true }]);
+  }).pipe(Effect.provide(forwardingThroughSwap(asked)));
+});
+
+it.effect("waits out a release swap behind a hand-off list read", () => {
+  const asked: Array<{ tool: string; idempotent?: boolean }> = [];
+  return Effect.gen(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const list = yield* forwarding
+      .listLinkedHandoffs({ peerEnvironmentId: swapRemote })
+      .pipe(Effect.forkScoped);
+    yield* TestClock.adjust("30 seconds");
+    expect(yield* Fiber.join(list)).toEqual({ handoffs: [], unavailablePeers: [] });
+    expect(asked).toEqual([{ tool: "delivery_linked_handoff_read", idempotent: true }]);
+  }).pipe(Effect.provide(forwardingThroughSwap(asked)));
 });
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
@@ -808,7 +839,11 @@ it.effect("uses the owner engine's visibility for linked thread snapshots, lists
               Effect.flatMap((value) =>
                 value === "offline"
                   ? Effect.fail(unavailable)
-                  : Effect.succeed({ ties: new Map([[boxThread, value === "shared"]]) }),
+                  : Effect.succeed(
+                      DeliveryService.ownerThreadIndexFixture(
+                        new Map([[boxThread, value === "shared"]]),
+                      ),
+                    ),
               ),
             ),
         })),

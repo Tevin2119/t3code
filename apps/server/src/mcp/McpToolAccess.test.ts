@@ -644,7 +644,7 @@ it.effect.each([
         visibility === "legacy-descendant"
       )
         index.set(parent, false);
-      return { ties: index };
+      return DeliveryService.ownerThreadIndexFixture(index);
     }),
     threadHasDeliveryBinding: (threadId) =>
       visibility === "binding-unavailable" && threadId === id
