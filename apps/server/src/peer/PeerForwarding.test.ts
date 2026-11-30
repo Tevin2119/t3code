@@ -59,6 +59,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -430,6 +431,13 @@ it.effect.each([
   { name: "keyed idempotent write retries on 502", status: 502, keyed: true, read: false },
   { name: "unkeyed write renews on 404 without resending", status: 404, keyed: false, read: false },
   { name: "read is resent on 404 with the renewed session", status: 404, keyed: false, read: true },
+  {
+    name: "thread read is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: "thread" as const,
+  },
+  { name: "thread read retries on 502", status: 502, keyed: false, read: "thread" as const },
 ])("$name", ({ status, keyed, read }) =>
   Effect.gen(function* () {
     const local = EnvironmentId.make("retry-local");
@@ -457,6 +465,45 @@ it.effect.each([
       lastReachedAt: null,
       lastError: null,
     };
+    const success =
+      read === "thread"
+        ? {
+            thread: {
+              threadId: callerId,
+              projectId: ProjectId.make("project:retry"),
+              title: "Remote thread",
+              createdBy: "user",
+              creationSource: "web",
+              status: "idle",
+              latestRunId: null,
+              activeRunId: null,
+              providerInstanceId: ProviderInstanceId.make("pi"),
+              model: "fixture",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              linkedPullRequest: null,
+              titleRegeneration: null,
+              branch: null,
+              worktreePath: null,
+              parentThreadId: null,
+              relationshipToParent: null,
+              runCount: 0,
+              itemCount: 0,
+              pendingRequestCount: 0,
+              archived: false,
+              settled: false,
+              settledAt: null,
+              snoozed: false,
+              snoozedUntil: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+            recentRuns: [],
+            items: [],
+            nextPosition: null,
+            hasMore: false,
+          }
+        : { ok: true };
     const requests: Array<{
       method: string;
       session: string | undefined;
@@ -483,11 +530,13 @@ it.effect.each([
           request,
           new Response(
             toolCall
-              ? JSON.stringify({ result: { content: [{ type: "text", text: '{"ok":true}' }] } })
+              ? JSON.stringify({
+                  result: { content: [{ type: "text", text: JSON.stringify(success) }] },
+                })
               : "",
             {
               status: toolCall
-                ? calls === 1 || (status === 502 && !keyed)
+                ? calls === 1 || (status === 502 && !keyed && !read)
                   ? status
                   : 200
                 : method === "initialize"
@@ -534,10 +583,20 @@ it.effect.each([
     const forwarding = Context.get(context, PeerForwarding.PeerForwarding);
     const unsafe = !read && !keyed;
     const pending = yield* forwarding
-      .call(scope, read ? retryRead : retryWrite, remote.environmentId, {
-        environmentId: remote.environmentId,
-        ...(keyed ? { clientRequestId: "request-1" } : {}),
-      })
+      .call(
+        scope,
+        read === "thread"
+          ? OrchestratorToolkit.tools.t3_thread_read
+          : read
+            ? retryRead
+            : retryWrite,
+        remote.environmentId,
+        {
+          environmentId: remote.environmentId,
+          ...(keyed ? { clientRequestId: "request-1" } : {}),
+          ...(read === "thread" ? { threadId: callerId } : {}),
+        },
+      )
       .pipe(Effect.result, Effect.forkScoped);
     yield* Queue.take(arrived);
     yield* TestClock.adjust("45 seconds");
@@ -569,7 +628,7 @@ it.effect.each([
         expect(outcomes).toEqual([null, null]);
       }
     } else {
-      expect(result).toEqual(Result.succeed({ ok: true }));
+      expect(result).toEqual(Result.succeed(success));
     }
     if (status === 404) {
       expect(initializations).toBe(2);

@@ -835,7 +835,8 @@ const make = Effect.gen(function* () {
         args,
         // An Idempotent annotation alone cannot protect a write the peer may have applied.
         // Writes repeat only through the scoped clientRequestId checked by the client.
-        Context.get(tool.annotations, Tool.Readonly),
+        // Thread reads only acknowledge delivery, so repeats are safe as in readThread above.
+        tool.name === "t3_thread_read" || Context.get(tool.annotations, Tool.Readonly),
       );
     const newest = newestPage(tool.name, params);
     const forwarded: Effect.Effect<
