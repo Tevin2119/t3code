@@ -419,6 +419,12 @@ const retryWrite = Tool.make("retry_write", {
   failure: OrchestratorMcpFailure,
   failureMode: "return",
 }).annotate(Tool.Idempotent, true);
+const retryCapabilities = Tool.make("orchestrator_capabilities", {
+  parameters: retryWrite.parametersSchema,
+  success: retryWrite.successSchema,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+});
 const retryRead = Tool.make("retry_read", {
   parameters: retryWrite.parametersSchema,
   success: retryWrite.successSchema,
@@ -438,6 +444,18 @@ it.effect.each([
     read: "thread" as const,
   },
   { name: "thread read retries on 502", status: 502, keyed: false, read: "thread" as const },
+  {
+    name: "unannotated capabilities read is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: "capabilities" as const,
+  },
+  {
+    name: "unannotated capabilities read retries on 502",
+    status: 502,
+    keyed: false,
+    read: "capabilities" as const,
+  },
 ])("$name", ({ status, keyed, read }) =>
   Effect.gen(function* () {
     const local = EnvironmentId.make("retry-local");
@@ -448,6 +466,7 @@ it.effect.each([
       capabilities: new Set(["orchestration"]),
       issuedAt: 1,
       requestNamespace: "retry-fixture",
+      client: undefined,
       linkedEnvironments: true,
       thread: {
         threadId: callerId,
@@ -550,7 +569,7 @@ it.effect.each([
     );
     const links = Layer.mock(PeerLinks.PeerLinks)({
       enabled: Effect.succeed(true),
-      get: () => Effect.succeed(Option.some(link)),
+      get: () => Effect.succeedSome(link),
       resolve: () =>
         Effect.succeed({
           link,
@@ -587,9 +606,11 @@ it.effect.each([
         scope,
         read === "thread"
           ? OrchestratorToolkit.tools.t3_thread_read
-          : read
-            ? retryRead
-            : retryWrite,
+          : read === "capabilities"
+            ? retryCapabilities
+            : read
+              ? retryRead
+              : retryWrite,
         remote.environmentId,
         {
           environmentId: remote.environmentId,
