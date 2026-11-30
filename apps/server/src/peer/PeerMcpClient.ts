@@ -135,6 +135,11 @@ const isTransient = (error: { readonly _tag: string }) =>
   error._tag === "TimeoutError" ||
   (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError");
 
+const canRepeat = (input: {
+  readonly idempotent?: boolean;
+  readonly arguments: Record<string, unknown>;
+}) => input.idempotent === true || typeof input.arguments.clientRequestId === "string";
+
 /** The body of an MCP response: JSON, or a single server-sent event carrying JSON. */
 const responseJson = (contentType: string | undefined, text: string) =>
   contentType?.includes("text/event-stream") === true
@@ -295,6 +300,15 @@ const make = Effect.gen(function* () {
       if (response.status === 404) {
         const renewed = yield* openSession(resolved, limitHeader);
         yield* Ref.update(sessions, (current) => new Map(current).set(sessionKey, renewed));
+        if (!canRepeat(input)) {
+          return Result.fail(
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message:
+                "The peer session was lost and renewed. The call was not resent because a repeat is unsafe without a client request id. Whether the first send was applied is unknown.",
+            }),
+          );
+        }
         response = yield* callOnce(renewed);
       }
       if (response.status === 401) {
@@ -396,9 +410,7 @@ const make = Effect.gen(function* () {
       effect.pipe(
         Effect.retry({
           schedule: retrySchedule,
-          while: (error) =>
-            (input.idempotent === true || typeof input.arguments.clientRequestId === "string") &&
-            isTransient(error),
+          while: (error) => canRepeat(input) && isTransient(error),
         }),
         Effect.catchTags({
           PeerUnanswered: (error) =>

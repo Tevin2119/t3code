@@ -20,6 +20,7 @@ import {
   type SourceControlCloneRepositoryInput,
   ProjectId,
   OrchestratorMcpFailure,
+  OrchestratorMcpClientRequestId,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -32,9 +33,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import * as Fiber from "effect/Fiber";
-import { McpSchema, McpServer } from "effect/ai";
+import { McpSchema, McpServer, Tool } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
 import type { ProjectionTimelinePageOptions } from "../orchestration-v2/ProjectionStore.ts";
@@ -400,6 +405,182 @@ it.effect("waits out a release swap behind a hand-off list read", () => {
     expect(asked).toEqual([{ tool: "delivery_linked_handoff_read", idempotent: true }]);
   }).pipe(Effect.provide(forwardingThroughSwap(asked)));
 });
+
+const decodeRetryRequest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ method: Schema.String })),
+);
+const retryWrite = Tool.make("retry_write", {
+  parameters: Schema.Struct({
+    environmentId: EnvironmentId,
+    clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+  }),
+  success: Schema.Struct({ ok: Schema.Boolean }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+}).annotate(Tool.Idempotent, true);
+const retryRead = Tool.make("retry_read", {
+  parameters: retryWrite.parametersSchema,
+  success: retryWrite.successSchema,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+}).annotate(Tool.Readonly, true);
+
+it.effect.each([
+  { name: "unkeyed idempotent write is sent once on 502", status: 502, keyed: false, read: false },
+  { name: "keyed idempotent write retries on 502", status: 502, keyed: true, read: false },
+  { name: "unkeyed write renews on 404 without resending", status: 404, keyed: false, read: false },
+  { name: "read is resent on 404 with the renewed session", status: 404, keyed: false, read: true },
+])("$name", ({ status, keyed, read }) =>
+  Effect.gen(function* () {
+    const local = EnvironmentId.make("retry-local");
+    const remote = descriptorOf("retry-remote", "Remote");
+    const callerId = ThreadId.make("retry-caller");
+    const scope: McpInvocationContext.McpInvocationScope = {
+      environmentId: local,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+      requestNamespace: "retry-fixture",
+      linkedEnvironments: true,
+      thread: {
+        threadId: callerId,
+        providerSessionId: "fixture",
+        providerInstanceId: ProviderInstanceId.make("pi"),
+      },
+    };
+    const link: PeerLink = {
+      environmentId: remote.environmentId,
+      label: remote.label,
+      urls: ["https://peer.example"],
+      access: "full-access",
+      linkedAt: DateTime.makeUnsafe(0),
+      expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+      lastReachedAt: null,
+      lastError: null,
+    };
+    const requests: Array<{
+      method: string;
+      session: string | undefined;
+      responseSession: string | undefined;
+    }> = [];
+    const outcomes: Array<string | null> = [];
+    const arrived = yield* Queue.unbounded<void>();
+    let calls = 0;
+    let initializations = 0;
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        expect(request.body._tag).toBe("Uint8Array");
+        if (request.body._tag !== "Uint8Array") throw new Error("Expected JSON body");
+        const { method } = decodeRetryRequest(new TextDecoder().decode(request.body.body));
+        const responseSession =
+          method === "initialize" ? (initializations++ === 0 ? "old" : "renewed") : undefined;
+        requests.push({ method, session: request.headers["mcp-session-id"], responseSession });
+        const toolCall = method === "tools/call";
+        if (toolCall) {
+          calls++;
+          yield* Queue.offer(arrived, undefined);
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            toolCall
+              ? JSON.stringify({ result: { content: [{ type: "text", text: '{"ok":true}' }] } })
+              : "",
+            {
+              status: toolCall
+                ? calls === 1 || (status === 502 && !keyed)
+                  ? status
+                  : 200
+                : method === "initialize"
+                  ? 200
+                  : 202,
+              headers: responseSession === undefined ? {} : { "mcp-session-id": responseSession },
+            },
+          ),
+        );
+      }),
+    );
+    const links = Layer.mock(PeerLinks.PeerLinks)({
+      enabled: Effect.succeed(true),
+      get: () => Effect.succeed(Option.some(link)),
+      resolve: () =>
+        Effect.succeed({
+          link,
+          url: link.urls[0]!,
+          token: "fixture",
+          capabilities: remote.capabilities,
+        }),
+      recordOutcome: (_, outcome) =>
+        Effect.sync(() => {
+          outcomes.push(outcome.error);
+        }),
+      recordExpiry: () => Effect.void,
+    });
+    const context = yield* Layer.build(
+      PeerForwarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            links,
+            PeerMcpClient.layer.pipe(
+              Layer.provide(Layer.mergeAll(links, Layer.succeed(HttpClient.HttpClient, http))),
+            ),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(liveThreadShell(callerId)),
+            }),
+          ),
+        ),
+      ),
+    );
+    const forwarding = Context.get(context, PeerForwarding.PeerForwarding);
+    const unsafe = !read && !keyed;
+    const pending = yield* forwarding
+      .call(scope, read ? retryRead : retryWrite, remote.environmentId, {
+        environmentId: remote.environmentId,
+        ...(keyed ? { clientRequestId: "request-1" } : {}),
+      })
+      .pipe(Effect.result, Effect.forkScoped);
+    yield* Queue.take(arrived);
+    yield* TestClock.adjust("45 seconds");
+    const result = yield* Fiber.join(pending);
+    expect(calls).toBe(unsafe ? 1 : 2);
+    if (unsafe) {
+      expect(Result.isFailure(result)).toBe(true);
+      if (!Result.isFailure(result)) throw new Error("Expected a failed call");
+      expect(result.failure.code).toBe("orchestration_error");
+      if (status === 404) {
+        expect(result.failure.message).toContain("renewed");
+        expect(result.failure.message).toContain("not resent");
+        expect(result.failure.message).toContain("unknown");
+        expect(outcomes).toEqual([null]);
+        expect(requests).toEqual([
+          { method: "initialize", session: undefined, responseSession: "old" },
+          { method: "notifications/initialized", session: "old", responseSession: undefined },
+          { method: "tools/call", session: "old", responseSession: undefined },
+          { method: "initialize", session: undefined, responseSession: "renewed" },
+          { method: "notifications/initialized", session: "renewed", responseSession: undefined },
+        ]);
+        expect(
+          yield* forwarding.call(scope, retryRead, remote.environmentId, {
+            environmentId: remote.environmentId,
+          }),
+        ).toEqual({ ok: true });
+        expect(initializations).toBe(2);
+        expect(calls).toBe(2);
+        expect(outcomes).toEqual([null, null]);
+      }
+    } else {
+      expect(result).toEqual(Result.succeed({ ok: true }));
+    }
+    if (status === 404) {
+      expect(initializations).toBe(2);
+      expect(requests.at(-1)).toEqual({
+        method: "tools/call",
+        session: "renewed",
+        responseSession: undefined,
+      });
+    }
+  }),
+);
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
