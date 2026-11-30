@@ -130,8 +130,9 @@ export const RetrySchedule = Context.Reference<Schedule.Schedule<unknown>>(
   },
 );
 
-const isTransient = (error: { readonly _tag: string }) =>
+const isTransient = (error: { readonly _tag: string; readonly reason?: unknown }) =>
   error._tag === "PeerUnanswered" ||
+  (error._tag === "PeerLinkError" && error.reason === "unreachable") ||
   error._tag === "TimeoutError" ||
   (HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError");
 
@@ -241,15 +242,7 @@ const make = Effect.gen(function* () {
 
   const call: PeerMcpClient["Service"]["call"] = Effect.fn("PeerMcpClient.call")(
     function* (input) {
-      const resolved = yield* links
-        .resolve(input.environmentId)
-        .pipe(
-          Effect.mapError((error) =>
-            error.reason === "unreachable"
-              ? new PeerUnanswered({ failure: fromLinkError(error), answered: false })
-              : fromLinkError(error),
-          ),
-        );
+      const resolved = yield* links.resolve(input.environmentId);
       const limitHeader = {
         [McpInvocationContext.MODE_LIMIT_HEADER]: `${input.limits.runtimeMode}/${input.limits.interactionMode}`,
       };
@@ -353,7 +346,7 @@ const make = Effect.gen(function* () {
       }
       if (body.result === undefined) {
         return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
+          code: "orchestration_error",
           message: "The linked environment returned no result.",
         });
       }
@@ -407,12 +400,19 @@ const make = Effect.gen(function* () {
               : Effect.fail(error.failure),
         }),
         Effect.tapError((error) =>
-          links.recordOutcome(input.environmentId, { error: error.message }),
+          // Listing checks again whether the peer answers, so a stored
+          // "did not answer" would only outlast the peer waking up.
+          error._tag === "HttpClientError" ||
+          error._tag === "TimeoutError" ||
+          (error._tag === "PeerLinkError" && error.reason === "unreachable")
+            ? Effect.void
+            : links.recordOutcome(input.environmentId, { error: error.message }),
         ),
         // A refusal is still an answer: the link works, so only this call fails.
         Effect.tap(() => links.recordOutcome(input.environmentId, { error: null })),
-        // Recorded above with the transport's own message; the agent hears it plainly.
+        // The agent hears a lost transport plainly.
         Effect.catchTags({
+          PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
           HttpClientError: () => Effect.fail(stoppedAnswering),
           TimeoutError: () => Effect.fail(stoppedAnswering),
         }),

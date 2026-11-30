@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { EventId, NodeId, RunId, TurnItemId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -12,7 +13,10 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as SendFailureNotice from "./SendFailureNotice.ts";
 import * as Fixture from "./SendFailureNotice.testkit.ts";
 
-const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer);
+const stores = Layer.mergeAll(
+  EventStore.layer,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+);
 const infra = Layer.mergeAll(EventSink.layer, IdAllocator.layer).pipe(Layer.provideMerge(stores));
 const layer = SendFailureNotice.layer.pipe(
   Layer.provideMerge(infra),

@@ -38,6 +38,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import {
   mergeOpenCodeUsageLimits,
   readOpenCodeGoUsageLimits,
@@ -278,6 +279,7 @@ export const OpenCodeDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -576,20 +578,24 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(Digest.Digest, digest),
     );
-    const legacyUsageLimits = Effect.all(
-      [
-        readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, pathService),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(Digest.Digest, digest),
+    // Reads OpenCode's auth.json and credential table for the Go and Z.ai keys.
+    const legacyUsageLimits = withUsageAccess(
+      usageAccess,
+      Effect.all(
+        [
+          readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(Digest.Digest, digest),
+          ),
+          zaiUsageLimits,
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.map(([goLimits, zaiLimits]) =>
+          mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
         ),
-        zaiUsageLimits,
-      ],
-      { concurrency: "unbounded" },
-    ).pipe(
-      Effect.map(([goLimits, zaiLimits]) =>
-        mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
       ),
     );
     let unsupportedUsageVersion: string | undefined;
@@ -783,6 +789,7 @@ export const OpenCodeDriver: ProviderDriver<
         makePendingOpenCodeProvider(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
       checkUsageLimits,
+      recoverUsageOnInterval: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) => {
         let enriched = snapshot;
         let catalog: ReadonlyArray<OpenCode2Model> | undefined;
