@@ -15,7 +15,11 @@ import type { IssueAddress } from "./WorkflowForge.ts";
 
 export class WorkflowAgentError extends Schema.TaggedError<WorkflowAgentError>()(
   "WorkflowAgentError",
-  { reason: Schema.String },
+  {
+    reason: Schema.String,
+    // A linked write without a request id must not be repeated by its workflow caller either.
+    retryable: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message(): string {
     return this.reason;

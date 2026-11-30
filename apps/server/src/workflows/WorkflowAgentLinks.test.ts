@@ -11,6 +11,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
+import { WorkflowAgents } from "./WorkflowAgents.ts";
+import { settleTurn } from "./workflowAgent.ts";
 
 const isFailure = Schema.is(OrchestratorMcpFailure);
 
@@ -94,6 +96,46 @@ it.effect.each(["t3_project_create", "t3_thread_interrupt"])(
       if (Result.isFailure(result)) assert.include(result.failure.reason, refusal.message);
     }),
 );
+
+it.effect("a timed-out linked turn does not repeat an unsafe stop", () => {
+  const refusal = new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message:
+      "The peer session was lost and renewed. The call was not resent because a repeat is unsafe without a client request id. Whether the first send was applied is unknown.",
+  });
+  const there = peer({
+    t3_thread_interrupt: [refusal, { status: "interrupt_requested" }],
+  });
+  return Effect.gen(function* () {
+    const links = yield* WorkflowAgentLinks.make;
+    const fiber = yield* settleTurn({
+      agent: {
+        turn: { threadId: "thread-1", turnId: "turn-1", environment: "env-b" },
+        startedAt: 0,
+        timeoutMs: 0,
+        owesOutput: false,
+        onFailure: "pause",
+      },
+    }).pipe(
+      Effect.provideService(
+        WorkflowAgents,
+        WorkflowAgents.of({
+          start: () => Effect.die("unused"),
+          result: () => Effect.never,
+          interrupt: (target) =>
+            links.interrupt(target.threadId, target.environment!, target.turnId),
+        }),
+      ),
+      Effect.forkScoped,
+    );
+    yield* TestClock.adjust("30 seconds");
+    const result = yield* Fiber.join(fiber);
+    assert.equal(there.calls.length, 1);
+    assert.equal(there.calls[0]?.arguments.clientRequestId, undefined);
+    assert.isTrue("lost" in result);
+    if ("lost" in result) assert.include(result.lost, refusal.message);
+  }).pipe(Effect.provide(there.layer));
+});
 
 it.effect("keeps linked workflow launches on their originating machine", () => {
   const there = peer({});

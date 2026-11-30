@@ -81,6 +81,8 @@ export const make = Effect.gen(function* () {
           (error) =>
             new WorkflowAgentError({
               reason: `Environment ${environment} refused ${tool}: ${error.message}`,
+              retryable:
+                (idempotent || typeof args.clientRequestId === "string") && !isFinal(error),
             }),
         ),
       );
