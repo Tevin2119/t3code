@@ -1,19 +1,21 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KimiSettings } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { parseKimiProviderCatalog, probeKimiAuthenticated } from "./KimiProvider.ts";
+import {
+  checkKimiProviderStatus,
+  parseKimiProviderCatalog,
+  probeKimiAuthenticated,
+} from "./KimiProvider.ts";
 
 const decodeKimiSettings = Schema.decodeSync(KimiSettings);
 
-// Captured verbatim from `kimi provider list --json` on Kimi Code CLI 0.42.0.
 const SIGNED_IN_OUTPUT = JSON.stringify({
   providers: {
     "managed:kimi-code": {
@@ -33,11 +35,11 @@ const SIGNED_IN_OUTPUT = JSON.stringify({
   },
 });
 
-it("reads the model catalog and an OAuth login from the CLI", () => {
+it("reads the model catalog without treating an OAuth reference as a verified login", () => {
   const catalog = parseKimiProviderCatalog(SIGNED_IN_OUTPUT);
 
   expect(catalog?.auth).toEqual({
-    status: "authenticated",
+    status: "unknown",
     type: "oauth",
     label: "Kimi account",
   });
@@ -66,7 +68,7 @@ it("treats a provider with no credentials as signed out", () => {
   expect(catalog?.auth).toEqual({ status: "unauthenticated" });
 });
 
-it("reports an API-key login when no OAuth block is stored", () => {
+it("identifies an API key without claiming it is verified", () => {
   const catalog = parseKimiProviderCatalog(
     JSON.stringify({
       providers: { custom: { type: "kimi", apiKey: "sk-live" } },
@@ -75,7 +77,7 @@ it("reports an API-key login when no OAuth block is stored", () => {
   );
 
   expect(catalog?.auth).toEqual({
-    status: "authenticated",
+    status: "unknown",
     type: "api-key",
     label: "API key",
   });
@@ -89,22 +91,49 @@ it("falls back to undefined rather than guessing when the CLI prints no JSON", (
 it("skips a banner line printed before the JSON document", () => {
   const catalog = parseKimiProviderCatalog(`kimi version 0.42.0\n${SIGNED_IN_OUTPUT}`);
 
-  expect(catalog?.auth.status).toBe("authenticated");
+  expect(catalog?.auth.status).toBe("unknown");
 });
 
-it.effect("reads the catalog Kimi 2.7 prints without waiting for the process to exit", () =>
-  Effect.gen(function* () {
-    // Kimi 2.7 prints the catalog at once and then idles before it exits, past the probe timeout.
-    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-linger-"));
-    const binaryPath = NodePath.join(dir, "kimi");
-    NodeFS.writeFileSync(
-      binaryPath,
-      `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(SIGNED_IN_OUTPUT)});\nsetTimeout(() => {}, 600_000);\n`,
-      { mode: 0o755 },
-    );
-    const settings = decodeKimiSettings({ binaryPath });
-
-    expect(yield* probeKimiAuthenticated(settings)).toBe(true);
-    NodeFS.rmSync(dir, { recursive: true, force: true });
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.live.each(["authenticated", "unauthenticated", "unknown"] as const)(
+  "checks Kimi's actual authentication readiness: %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-kimi-auth-" });
+      const binaryPath = writeFakeCli({
+        directory,
+        name: "kimi",
+        source: `
+          import { createInterface } from "node:readline";
+          const args = process.argv.slice(2);
+          if (args[0] === "--version") {
+            console.log("2.8.1");
+          } else if (args[0] === "provider") {
+            console.log(${JSON.stringify(SIGNED_IN_OUTPUT)});
+            process.stdin.resume();
+          } else if (args[0] === "acp") {
+            createInterface({ input: process.stdin }).on("line", line => {
+              const request = JSON.parse(line);
+              if (request.id === undefined) return;
+              const result = request.method === "initialize"
+                ? { protocolVersion: 1, agentCapabilities: {}, authMethods: [{ id: "login", name: "Login", type: "terminal" }] }
+                : {};
+              const error = request.method !== "initialize" && request.method !== "authenticate"
+                ? { code: -32601, message: "Probe must not open a session" }
+                : request.method === "authenticate" && ${JSON.stringify(outcome)} !== "authenticated"
+                  ? { code: ${outcome === "unauthenticated" ? -32000 : -32603}, message: "Not ready" }
+                  : undefined;
+              console.log(JSON.stringify({ jsonrpc: "2.0", id: request.id, ...(error ? { error } : { result }) }));
+            });
+          } else process.exit(1);
+        `,
+      });
+      const settings = decodeKimiSettings({ enabled: true, binaryPath });
+      const snapshot = yield* checkKimiProviderStatus(settings);
+      expect(snapshot.auth.status).toBe(outcome);
+      expect(snapshot.status).toBe(outcome === "authenticated" ? "ready" : "warning");
+      expect(snapshot.setup?.canAuthenticate).toBe(true);
+      expect(snapshot.models.map((model) => model.slug)).toContain("kimi-code/k3");
+      expect(yield* probeKimiAuthenticated(settings)).toBe(outcome === "authenticated");
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

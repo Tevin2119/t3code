@@ -1,4 +1,4 @@
-// Periodic discovery uses short CLI probes without starting the ACP agent.
+// OAuth configuration can outlive a login; ACP verifies readiness without opening a session.
 import type {
   CustomModelSetting,
   KimiSettings,
@@ -9,6 +9,7 @@ import type {
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -16,8 +17,9 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as AcpErrors from "effect-acp/errors";
 
-import { KIMI_DEFAULT_MODEL_SLUG } from "./acp/KimiAcpSupport.ts";
+import { KIMI_DEFAULT_MODEL_SLUG, makeKimiAcpRuntime } from "./acp/KimiAcpSupport.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -69,6 +71,8 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   ],
 });
 
+const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
+
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const MAX_CATALOG_OUTPUT_CHARS = 8 * 1024 * 1024;
 
@@ -118,10 +122,8 @@ export interface KimiCatalog {
 }
 
 /**
- * Turn the CLI's provider config into a model list and a login verdict. A
- * provider entry carrying either an `oauth` block or a non-empty `apiKey`
- * counts as signed in; an empty provider map means the CLI is installed but
- * never logged in.
+ * Config identifies the credential type, but cannot establish whether it works.
+ * Only the ACP readiness probe can promote this to authenticated.
  */
 export function parseKimiProviderCatalog(output: string): KimiCatalog | undefined {
   const parsed = Option.getOrUndefined(
@@ -145,7 +147,7 @@ export function parseKimiProviderCatalog(output: string): KimiCatalog | undefine
     auth:
       credentialed.length > 0
         ? {
-            status: "authenticated",
+            status: "unknown",
             type: usesOauth ? "oauth" : "api-key",
             label: usesOauth ? "Kimi account" : "API key",
           }
@@ -242,16 +244,40 @@ function kimiModelsFromSettings(
  * controller after a sign-in or sign-out, where the full status probe would
  * re-run the version check for nothing.
  */
+const probeKimiAuthStatus = Effect.fn("probeKimiAuthStatus")(function* (
+  kimiSettings: KimiSettings,
+  environment: NodeJS.ProcessEnv = process.env,
+): Effect.fn.Return<
+  ServerProviderAuth["status"],
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom
+> {
+  const result = yield* Effect.gen(function* () {
+    const runtime = yield* makeKimiAcpRuntime({
+      cwd: process.cwd(),
+      clientInfo: { name: "t3-code-auth-probe", version: "0.0.0" },
+      kimiSettings,
+      environment,
+      childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+    });
+    yield* runtime.initialize();
+    // Kimi's authenticate handler only checks ensureAuthed; the interactive
+    // device flow is a separate `kimi login` process. Do not call start().
+    yield* runtime.request("authenticate", { methodId: "login" });
+  }).pipe(Effect.scoped, Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS), Effect.result);
+  if (Result.isFailure(result)) {
+    return isAcpRequestError(result.failure) && result.failure.code === -32000
+      ? "unauthenticated"
+      : "unknown";
+  }
+  return Option.isSome(result.success) ? "authenticated" : "unknown";
+});
+
 export const probeKimiAuthenticated = Effect.fn("probeKimiAuthenticated")(function* (
   kimiSettings: KimiSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<boolean, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const result = yield* readKimiProviderCatalog(kimiSettings, environment).pipe(
-    Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS),
-    Effect.result,
-  );
-  if (Result.isFailure(result) || Option.isNone(result.success)) return false;
-  return result.success.value?.auth.status === "authenticated";
+) {
+  return (yield* probeKimiAuthStatus(kimiSettings, environment)) === "authenticated";
 });
 
 export const buildInitialKimiProviderSnapshot = Effect.fn("buildInitialKimiProviderSnapshot")(
@@ -277,7 +303,11 @@ export const buildInitialKimiProviderSnapshot = Effect.fn("buildInitialKimiProvi
 export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(function* (
   kimiSettings: KimiSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  ServerProviderDraft,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom
+> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = kimiModelsFromSettings(kimiSettings.customModels);
 
@@ -391,8 +421,9 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
     kimiSettings.customModels,
     catalog.models.length > 0 ? catalog.models : KIMI_BUILT_IN_MODELS,
   );
-  const authenticated = catalog.auth.status === "authenticated";
-  return buildServerProvider({
+  const authStatus = yield* probeKimiAuthStatus(kimiSettings, environment);
+  const authenticated = authStatus === "authenticated";
+  return buildKimiProvider({
     presentation: KIMI_PRESENTATION,
     enabled: kimiSettings.enabled,
     checkedAt,
@@ -402,8 +433,15 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
       installed: true,
       version,
       status: authenticated ? "ready" : "warning",
-      auth: catalog.auth,
-      ...(authenticated ? {} : { message: "Sign in with `kimi login` to use Kimi in T3 Code." }),
+      auth: { ...catalog.auth, status: authStatus },
+      ...(authenticated
+        ? {}
+        : {
+            message:
+              authStatus === "unauthenticated"
+                ? "Sign in with `kimi login` to use Kimi in T3 Code."
+                : "Could not verify Kimi authentication. Retry the check or sign in with `kimi login`.",
+          }),
     },
   });
 });

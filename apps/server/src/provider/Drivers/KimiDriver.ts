@@ -176,6 +176,7 @@ export const KimiDriver: ProviderDriver<KimiSettings, KimiDriverEnv, KimiUsageRe
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(SecureRandom.SecureRandom, random),
     );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
@@ -240,6 +241,7 @@ export const KimiDriver: ProviderDriver<KimiSettings, KimiDriverEnv, KimiUsageRe
       },
       verify: probeKimiAuthenticated(effectiveConfig, processEnv).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(SecureRandom.SecureRandom, random),
       ),
       signInHint: "Kimi sign-in did not complete. Start sign-in again.",
       // `kimi acp` advertises `auth.logout`, so sign-out is an ACP request
