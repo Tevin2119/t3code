@@ -59,17 +59,24 @@ export const make = Effect.gen(function* () {
     tool: string,
     success: S,
     args: Record<string, unknown>,
+    idempotent = false,
   ) =>
     peers
       .call({
         environmentId: environment as EnvironmentId,
         tool,
         arguments: args,
+        idempotent,
         limits: LIMITS,
         success,
       })
       .pipe(
-        Effect.retry({ ...retried, while: (error) => !isFinal(error) }),
+        Effect.retry({
+          ...retried,
+          // An outer retry must preserve the peer client's protection against repeating writes.
+          while: (error) =>
+            (idempotent || typeof args.clientRequestId === "string") && !isFinal(error),
+        }),
         Effect.mapError(
           (error) =>
             new WorkflowAgentError({
@@ -91,6 +98,7 @@ export const make = Effect.gen(function* () {
           "t3_project_list",
           ProjectToolkit.tools.t3_project_list.successSchema,
           { cursor, limit: 100 },
+          true,
         );
       const found = page.projects.find(
         (project) => normalizeProjectPathForComparison(project.workspaceRoot) === target,
@@ -133,12 +141,18 @@ export const make = Effect.gen(function* () {
     let last: OrchestratorMcpThreadReadResult["items"][number] | undefined;
     let cursor: { beforePosition?: number; afterPosition?: number } = {};
     while (true) {
-      const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        view: "messages",
-        limit: 100,
-        ...cursor,
-      });
+      const read = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          view: "messages",
+          limit: 100,
+          ...cursor,
+        },
+        true,
+      );
       last =
         read.items.findLast(
           (item) => item.type === "assistant_message" && item.runId === turn.turnId,
@@ -163,12 +177,18 @@ export const make = Effect.gen(function* () {
     let text = last.text ?? "";
     let textOffset = last.textTruncated ? (last.nextTextOffset ?? null) : null;
     while (textOffset !== null) {
-      const rest = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        itemId: last.itemId,
-        textOffset,
-        maxCharsPerItem: 50_000,
-      });
+      const rest = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          itemId: last.itemId,
+          textOffset,
+          maxCharsPerItem: 50_000,
+        },
+        true,
+      );
       const part = rest.items[0];
       if (part === undefined) break;
       text += part.text ?? "";
@@ -260,22 +280,34 @@ export const make = Effect.gen(function* () {
       let counted = turn.turnId;
       while (true) {
         const piece = Math.min(left, Duration.toMillis(WAIT_PIECE));
-        const waited = yield* call(environment, "t3_thread_wait", OrchestratorMcpThreadWaitResult, {
-          threadId: turn.threadId,
-          runId: turn.turnId,
-          untilOutput: true,
-          timeoutMs: piece,
-        });
+        const waited = yield* call(
+          environment,
+          "t3_thread_wait",
+          OrchestratorMcpThreadWaitResult,
+          {
+            threadId: turn.threadId,
+            runId: turn.turnId,
+            untilOutput: true,
+            timeoutMs: piece,
+          },
+          true,
+        );
         if (waited.output !== undefined) return Option.some(waited.output);
         // An environment that does not know `untilOutput` answers at once: nothing to wait on.
         if (!waited.timedOut) return Option.none<Schema.Json>();
         left -= piece;
         if (left > 0) continue;
-        const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-          threadId: turn.threadId,
-          limit: 1,
-          runLimit: 1,
-        });
+        const read = yield* call(
+          environment,
+          "t3_thread_read",
+          OrchestratorMcpThreadReadResult,
+          {
+            threadId: turn.threadId,
+            limit: 1,
+            runLimit: 1,
+          },
+          true,
+        );
         const latest = read.recentRuns[0];
         if (latest === undefined || latest.runId === counted) return Option.none<Schema.Json>();
         // Quiet is counted from the thread's last turn: one under way, or one not yet counted.
@@ -284,17 +316,29 @@ export const make = Effect.gen(function* () {
       }
     });
     while (true) {
-      const waited = yield* call(environment, "t3_thread_wait", OrchestratorMcpThreadWaitResult, {
-        threadId: turn.threadId,
-        runId: turn.turnId,
-        timeoutMs: Duration.toMillis(WAIT_PIECE),
-      });
+      const waited = yield* call(
+        environment,
+        "t3_thread_wait",
+        OrchestratorMcpThreadWaitResult,
+        {
+          threadId: turn.threadId,
+          runId: turn.turnId,
+          timeoutMs: Duration.toMillis(WAIT_PIECE),
+        },
+        true,
+      );
       if (waited.timedOut) continue;
-      const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        limit: 1,
-        runLimit: 50,
-      });
+      const read = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          limit: 1,
+          runLimit: 50,
+        },
+        true,
+      );
       const status = read.recentRuns.find((run) => run.runId === turn.turnId)?.status;
       if (status === undefined) {
         return yield* new WorkflowAgentError({

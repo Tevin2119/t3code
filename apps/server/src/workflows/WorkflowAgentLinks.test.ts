@@ -2,7 +2,9 @@ import { EnvironmentId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -17,6 +19,7 @@ interface Call {
   readonly tool: string;
   readonly arguments: Record<string, unknown>;
   readonly runtimeMode: string;
+  readonly idempotent: boolean;
 }
 
 /** The other environment, played by the test: each tool answers from a list, in order. */
@@ -34,6 +37,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) =
               tool: input.tool,
               arguments: input.arguments,
               runtimeMode: input.limits.runtimeMode,
+              idempotent: input.idempotent === true,
             });
             const answer = left.get(input.tool)?.shift();
             return isFailure(answer) ? Effect.fail(answer) : Effect.succeed(answer as never);
@@ -56,6 +60,41 @@ const input = {
   environment: "env-b",
   thread: undefined,
 };
+
+it.effect.each(["t3_project_create", "t3_thread_interrupt"])(
+  "does not retry an unkeyed %s after session renewal",
+  (tool) =>
+    Effect.gen(function* () {
+      const refusal = new OrchestratorMcpFailure({
+        code: "orchestration_error",
+        message:
+          "The peer session was lost and renewed. The call was not resent because a repeat is unsafe without a client request id. Whether the first send was applied is unknown.",
+      });
+      const there = peer({
+        t3_project_list: [
+          { projects: [], nextCursor: null },
+          { projects: [], nextCursor: null },
+        ],
+        t3_project_create: [refusal, { id: "p-new" }],
+        t3_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
+        t3_thread_interrupt: [refusal, { status: "interrupt_requested" }],
+      });
+      const fiber = yield* Effect.gen(function* () {
+        const links = yield* WorkflowAgentLinks.make;
+        return yield* (
+          tool === "t3_project_create"
+            ? links.start(input, "env-b", "workflow:k", EnvironmentId.make("env-a"))
+            : links.interrupt("thread-1", "env-b", "turn-1")
+        ).pipe(Effect.result);
+      }).pipe(Effect.provide(there.layer), Effect.forkScoped);
+      yield* TestClock.adjust("30 seconds");
+      const result = yield* Fiber.join(fiber);
+      assert.equal(there.calls.filter((call) => call.tool === tool).length, 1);
+      assert.isTrue(Result.isFailure(result));
+      if (Result.isFailure(result)) assert.include(result.failure.reason, refusal.message);
+    }),
+);
+
 it.effect("keeps linked workflow launches on their originating machine", () => {
   const there = peer({});
   return Effect.gen(function* () {
@@ -75,6 +114,36 @@ it.effect("keeps linked workflow launches on their originating machine", () => {
     assert.deepStrictEqual(there.calls, []);
   }).pipe(Effect.provide(there.layer));
 });
+
+it.effect("still retries a workflow write carrying its client request id", () =>
+  Effect.gen(function* () {
+    const there = peer({
+      t3_thread_send: [
+        new OrchestratorMcpFailure({ code: "orchestration_error", message: "unreachable" }),
+        { threadId: "thread-1", runId: "turn-1" },
+      ],
+    });
+    const fiber = yield* Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+      links.start(
+        { ...input, thread: "thread-1" },
+        "env-b",
+        "workflow:k",
+        EnvironmentId.make("env-a"),
+      ),
+    ).pipe(Effect.provide(there.layer), Effect.forkScoped);
+    yield* TestClock.adjust("30 seconds");
+    assert.deepStrictEqual(yield* Fiber.join(fiber), {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      environment: "env-b",
+    });
+    assert.equal(there.calls.length, 2);
+    assert.deepStrictEqual(
+      there.calls.map((call) => call.arguments.clientRequestId),
+      ["workflow:k", "workflow:k"],
+    );
+  }),
+);
 
 const run = (status: string) => ({ recentRuns: [{ runId: "turn-1", status }], items: [] });
 const waited = { threadId: "thread-1", runId: "turn-1", status: "idle" };
@@ -277,6 +346,7 @@ it.effect("waits in pieces, rides out a dropped route, and returns the output an
       output: { branch: "fix/1" },
     });
     assert.equal(there.calls.filter((call) => call.tool === "t3_thread_wait").length, 3);
+    assert.isTrue(there.calls.every((call) => call.idempotent));
   }),
 );
 
