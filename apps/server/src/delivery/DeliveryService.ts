@@ -628,11 +628,12 @@ const make = Effect.fn("DeliveryService.make")(function* (
   let lastWrittenOwnerTies: string | undefined;
   const ownerTiesWrites = yield* Semaphore.make(1);
   const loadedOwnerTies = yield* fileSystem.readFileString(ownerTiesPath).pipe(
-    Effect.catch((error) =>
-      error.reason._tag === "NotFound" ? Effect.succeed(undefined) : Effect.fail(error),
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.undefined,
     ),
     Effect.flatMap((contents) =>
-      contents === undefined ? Effect.succeed(undefined) : decodeOwnerTies(contents),
+      contents === undefined ? Effect.undefined : decodeOwnerTies(contents),
     ),
     Effect.result,
   );
