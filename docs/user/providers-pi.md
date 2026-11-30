@@ -20,11 +20,9 @@ Run your existing [Pi](https://pi.dev) (**0.84.3+**, Node.js **22.19+**) install
 
 ## Permission modes
 
-- **Supervised**: Asks before commands, file edits, and extension tools (reads proceed).
-- **Auto-accept edits**: Allows Pi's edit/write tools; asks for commands and extension tools.
-- **Full access**: Allows all tool calls without prompts.
+Pi runs in **Full access** only: tool calls run without approval prompts. Pi has no way to ask before it acts and no sandbox; it also has no reviewer to approve routine actions in Auto.
 
-**Auto** is not supported (behaves as Supervised). Changing modes restarts the Pi session and resumes the same conversation. Note that permissions govern Pi tool calls—not an OS sandbox.
+An existing thread in another mode keeps that mode and cannot send until you switch it to **Full access**. Permission modes do not provide an OS sandbox.
 
 ## Troubleshooting
 

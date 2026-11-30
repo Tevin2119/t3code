@@ -676,7 +676,8 @@ export function installFakeEnvironment(
     })),
   ];
   holdCommand = options?.holdCommand ?? (() => false);
-  const ownSettings = (options?.hiddenThreadTags?.length ?? 0) > 0;
+  const ownSettings =
+    options?.providers !== undefined || (options?.hiddenThreadTags?.length ?? 0) > 0;
   if (ownSettings) pushConfig();
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);

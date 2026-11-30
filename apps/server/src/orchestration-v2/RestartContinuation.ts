@@ -368,6 +368,11 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
               projectId: error.projectId,
               instanceId: error.instanceId,
             }),
+          OrchestratorRuntimeModeRefusedError: () =>
+            Effect.logInfo("orchestration-v2.restart-continuation.mode-unavailable", {
+              threadId: input.threadId,
+              sourceRunId: input.sourceRunId,
+            }),
           OrchestratorRuntimeModeAboveCeilingError: () =>
             Effect.logInfo("orchestration-v2.restart-continuation.above-ceiling", {
               threadId: input.threadId,

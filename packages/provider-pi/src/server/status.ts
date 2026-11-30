@@ -60,7 +60,7 @@ import {
 const PI_PRESENTATION = {
   displayName: "Pi",
   showInteractionModeToggle: false,
-  supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+  supportedRuntimeModes: ["full-access"],
   runtimeModes: PI_RUNTIME_MODES,
   reportsContextWindow: true,
 } as const;

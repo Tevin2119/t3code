@@ -18,6 +18,7 @@ import { useComposerMenuProps } from "./chat/composerEventScope";
 import { useComposerMenuState } from "./chat/useComposerMenuState";
 import {
   resolveCompatibleRuntimeMode,
+  providerRuntimeModeRefusal,
   resolveRuntimeModeOptions,
   runtimeModeConfig,
   type RuntimeModeSupport,
@@ -43,10 +44,16 @@ export function ComposerContextPermissions(props: {
     useAtomValue(primaryServerKeybindingsAtom),
     "composer.mode",
   );
-  const { mode, modes } = resolveCompatibleRuntimeMode(
+  const { mode: compatibleMode, modes } = resolveCompatibleRuntimeMode(
     props.runtimeMode,
     props.supportedRuntimeModes,
   );
+  const mode = providerRuntimeModeRefusal(props.runtimeMode, {
+    runtimeModes: props.runtimeModeSupport,
+    supportedRuntimeModes: props.supportedRuntimeModes,
+  })
+    ? props.runtimeMode
+    : compatibleMode;
   const limitsFor = runtimeModeLimitsTarget(props.environmentId, props.instanceId, props.cwd);
   const options = resolveRuntimeModeOptions(
     modes,

@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RuntimeMode,
+  type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -13,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { runtimeModeProblem } from "@t3tools/provider-core/server/runtimeModeSupport";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -54,9 +57,26 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
 
 export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
 
+export class RuntimePolicyModeRefusedError extends Schema.TaggedError<RuntimePolicyModeRefusedError>()(
+  "RuntimePolicyModeRefusedError",
+  {
+    threadId: ThreadId,
+    runtimeMode: RuntimeMode,
+    providerInstanceId: ProviderInstanceId,
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `${this.reason} Switch this thread's mode to continue.`;
+  }
+}
+
+export const isRuntimePolicyModeRefusedError = Schema.is(RuntimePolicyModeRefusedError);
+
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
+  RuntimePolicyModeRefusedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 
@@ -128,6 +148,48 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+const refuseUnavailableRuntimeMode = (
+  snapshot: ServerProvider | undefined,
+  thread: OrchestrationV2AppThread,
+  providerInstanceId: ProviderInstanceId,
+) => {
+  const modes = snapshot?.supportedRuntimeModes;
+  const reason = runtimeModeProblem(snapshot?.runtimeModes, thread.runtimeMode);
+  return modes !== undefined &&
+    modes.length > 0 &&
+    !modes.includes(thread.runtimeMode) &&
+    reason !== undefined
+    ? Effect.fail(
+        new RuntimePolicyModeRefusedError({
+          threadId: thread.id,
+          runtimeMode: thread.runtimeMode,
+          providerInstanceId,
+          reason,
+        }),
+      )
+    : Effect.void;
+};
+
+export const layerEnforcingModeAvailability = Layer.effect(
+  RuntimePolicyV2,
+  Effect.gen(function* () {
+    const base = yield* RuntimePolicyV2;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    return RuntimePolicyV2.of({
+      resolve: Effect.fn("RuntimePolicyV2.resolveAvailableMode")(function* (input) {
+        const instance = yield* instances.getInstance(input.modelSelection.instanceId);
+        const snapshot = instance === undefined ? undefined : yield* instance.snapshot.getSnapshot;
+        yield* refuseUnavailableRuntimeMode(
+          snapshot,
+          input.thread,
+          input.modelSelection.instanceId,
+        );
+        return yield* base.resolve(input);
+      }),
+    });
+  }),
+);
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -148,10 +210,13 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
-        const supportedRuntimeModes =
-          instance === undefined
-            ? undefined
-            : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
+        const snapshot = instance === undefined ? undefined : yield* instance.snapshot.getSnapshot;
+        const supportedRuntimeModes = snapshot?.supportedRuntimeModes;
+        yield* refuseUnavailableRuntimeMode(
+          snapshot,
+          input.thread,
+          input.modelSelection.instanceId,
+        );
         const cwd =
           input.thread.worktreePath ??
           (yield* projects.get(input.thread.projectId).pipe(

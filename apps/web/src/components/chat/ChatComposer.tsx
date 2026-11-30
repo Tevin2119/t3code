@@ -1047,10 +1047,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         providerStatuses,
       ),
     );
+  // A chosen mode the picked provider cannot run is refused, never run as another one.
+  const providerModeRefusal =
+    multipleModelSelections === null
+      ? providerRuntimeModeRefusal(runtimeMode, selectedProviderEntry?.snapshot)
+      : undefined;
   // Modes above an administrator's ceiling, or that the provider cannot run in this folder,
   // stay listed, disabled with the reason.
   const compatibleRuntimeModeOptions = resolveRuntimeModeOptions(
-    compatibleRuntimeModes,
+    providerModeRefusal !== undefined && !compatibleRuntimeModes.includes(runtimeMode)
+      ? [...compatibleRuntimeModes, runtimeMode]
+      : compatibleRuntimeModes,
     managedPolicy,
     m,
     runtimeModeLimits,
@@ -1062,16 +1069,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? undefined
       : clampManagedRuntimeMode(managedPolicy, compatibleRuntimeMode, compatibleRuntimeModes);
 
-  // A chosen mode the picked provider cannot run is refused, never run as another one.
-  const providerModeRefusal =
-    multipleModelSelections === null
-      ? providerRuntimeModeRefusal(compatibleRuntimeMode, selectedProviderEntry?.snapshot)
-      : undefined;
   const providerModeDenial =
     providerModeRefusal === undefined
       ? undefined
       : gt("{mode} is unavailable on this provider. {reason}", {
-          mode: m(runtimeModeConfig[compatibleRuntimeMode].label),
+          mode: m(runtimeModeConfig[runtimeMode].label),
           reason: providerModeRefusal.reason,
         });
 
@@ -3002,7 +3004,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reportedModelSelection={reportedModelSelection}
         promptUltrathink={promptUltrathink}
         onPromptEdit={editPromptFromTraitsStable}
-        compatibleRuntimeMode={compatibleRuntimeMode}
+        compatibleRuntimeMode={
+          providerModeRefusal === undefined ? compatibleRuntimeMode : runtimeMode
+        }
         defaultRuntimeMode={props.defaultRuntimeMode}
         compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
         handleRuntimeModeChange={handleRuntimeModeChange}

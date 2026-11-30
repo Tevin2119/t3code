@@ -12,7 +12,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { checkPiProviderStatus } from "./status.ts";
+import { PI_RUNTIME_MODES } from "@t3tools/provider-core/server/runtimeModeSupport";
+import { checkPiProviderStatus, buildInitialPiProviderSnapshot } from "./status.ts";
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -182,6 +183,18 @@ const BROKEN_ADVISORY = {
 } as const;
 
 describe("PiProvider", () => {
+  it.effect("advertises only Full access and preserves its unavailable-mode reasons", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* buildInitialPiProviderSnapshot({
+        enabled: true,
+        binaryPath: "pi",
+        launchArgs: "",
+        customModels: [],
+      });
+      assert.deepEqual(snapshot.supportedRuntimeModes, ["full-access"]);
+      assert.deepEqual(snapshot.runtimeModes, PI_RUNTIME_MODES);
+    }),
+  );
   it.effect("reports a version the policy rates broken as an error", () =>
     Effect.gen(function* () {
       const snapshot = yield* checkPiProviderStatus(settings, undefined, undefined, () =>

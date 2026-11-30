@@ -1057,6 +1057,16 @@ export const layer: Layer.Layer<
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
+        if (error._tag === "RuntimePolicyModeRefusedError") {
+          yield* settleStartFailure({
+            signal: "runtime-mode-unavailable",
+            class: "provider_error",
+            title: "Thread mode is unavailable on this provider",
+            error,
+            message: error.message,
+          });
+          return;
+        }
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
         yield* settleStartFailure({
           signal: "runtime-mode-above-ceiling",

@@ -90,3 +90,73 @@ it("a started Supervised thread on a provider that runs only Full access keeps i
     expect.objectContaining({ runtimeMode: "full-access" }),
   ]);
 });
+
+const PI_APPROVAL =
+  "pi has no way to ask a person before it acts, and no sandbox. It would run with full access.";
+const PI_AUTO =
+  "pi has no reviewer of its own, no way to ask a person, and no sandbox. It would run with full access.";
+const piProvider = {
+  ...CODEX_PROVIDER,
+  supportedRuntimeModes: ["full-access"],
+  runtimeModes: [
+    { mode: "approval-required", available: false, reason: PI_APPROVAL },
+    { mode: "auto-accept-edits", available: false, reason: PI_APPROVAL },
+    { mode: "auto", available: false, reason: PI_AUTO },
+    { mode: "full-access", available: true },
+  ],
+};
+it.each([
+  ["approval-required", "Supervised", PI_APPROVAL],
+  ["auto-accept-edits", "Auto-accept edits", PI_APPROVAL],
+  ["auto", "Auto", PI_AUTO],
+] as const)(
+  "a Pi thread stored in %s refuses until explicitly switched",
+  async (mode, label, reason) => {
+    const thread: FakeThread = {
+      ...threadWithHistory(`pi-${mode}`, 1),
+      runtimeMode: mode,
+    };
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      providers: [piProvider],
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByText(`${thread.id}: question 0`)).toBeVisible();
+
+    const refusal = `${label} is unavailable on this provider. ${reason}`;
+    await expect.element(page.getByText(refusal)).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    await userEvent.keyboard("still there?");
+    await vi.waitFor(() => expect(editor.element().textContent).toContain("still there?"));
+    const permissionLabels = Array.from(
+      document.querySelectorAll('button[aria-label^="Permissions:"]'),
+      (button) => button.getAttribute("aria-label"),
+    );
+    expect(permissionLabels).toEqual([`Permissions: ${label}`]);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText(refusal)).toBeVisible();
+    expect(commandsOf("message.dispatch")).toEqual([]);
+    expect(commandsOf("thread.runtime-mode.set")).toEqual([]);
+
+    // Switching is the person's action, and only then does the turn run, in Full access.
+    await page.getByRole("button", { name: "Switch to Full access" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText(refusal)).not.toBeInTheDocument();
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(commandsOf("message.dispatch")).toHaveLength(1));
+    expect(commandsOf("message.dispatch")[0]).toMatchObject({ text: "still there?" });
+    expect(commandsOf("thread.runtime-mode.set")).toEqual([
+      expect.objectContaining({ runtimeMode: "full-access" }),
+    ]);
+  },
+);

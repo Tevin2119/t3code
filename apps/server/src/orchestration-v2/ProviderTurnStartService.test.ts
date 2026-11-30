@@ -1,3 +1,7 @@
+import {
+  PI_RUNTIME_MODES,
+  runtimeModeProblem,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 import * as SendFailureNotice from "./SendFailureNotice.ts";
 import {
   serializeAssistantCitation,
@@ -1305,7 +1309,7 @@ function makeLocalCommandHarness(input: {
             return { committed, storedEvents: [] };
           }),
   );
-  const resolveRuntimePolicy = vi.fn(
+  const resolveRuntimePolicy = vi.fn<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>(
     ({ thread }: Parameters<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>[0]) =>
       Effect.succeed({
         cwd: thread.worktreePath ?? "/tmp/native-account-command",
@@ -3984,4 +3988,33 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect.each(["approval-required", "auto-accept-edits", "auto"] as const)(
+  "settles a resumed Pi start refused in %s without a session",
+  (runtimeMode) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Continue" });
+      const error = new RuntimePolicy.RuntimePolicyModeRefusedError({
+        threadId: harness.projection().thread.id,
+        providerInstanceId: ProviderInstanceId.make("pi"),
+        runtimeMode,
+        reason: runtimeModeProblem(PI_RUNTIME_MODES, runtimeMode)!,
+      });
+      harness.resolveRuntimePolicy.mockReturnValue(Effect.fail(error));
+      yield* harness.start;
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "error", failure: { class: "provider_error", message: error.message } },
+      ]);
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems[0]?.id).toBe(
+        IdAllocator.derive.runSignalTurnItem({
+          runId: harness.projection().runs.at(-1)!.id,
+          signal: "runtime-mode-unavailable",
+        }),
+      );
+    }),
 );

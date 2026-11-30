@@ -1,3 +1,8 @@
+import { buildInitialPiProviderSnapshot } from "@t3tools/provider-pi/testing";
+import {
+  PI_RUNTIME_MODES,
+  runtimeModeProblem,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -76,9 +81,21 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     snapshot: {
-      getSnapshot: Effect.succeed({
-        supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
-      } as ServerProvider),
+      getSnapshot:
+        instanceId === ProviderInstanceId.make("pi")
+          ? buildInitialPiProviderSnapshot({
+              enabled: true,
+              binaryPath: "pi",
+              launchArgs: "",
+              customModels: [],
+            }).pipe(
+              Effect.map(
+                (snapshot) => ({ ...snapshot, instanceId, driver: "pi" }) as ServerProvider,
+              ),
+            )
+          : Effect.succeed({
+              supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
+            } as ServerProvider),
     },
   }) as ProviderInstance;
 
@@ -166,6 +183,31 @@ const layerTaskFolderPolicy = layerWithPolicy(
 ).pipe(Layer.provideMerge(layerTaskFolderStore));
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {
+  it.effect.each(["approval-required", "auto-accept-edits", "auto", "full-access"] as const)(
+    "checks Pi's stored %s before provider fallback",
+    (runtimeMode) =>
+      Effect.gen(function* () {
+        const policy = yield* RuntimePolicy.RuntimePolicyV2;
+        const thread = makeThread({ now: yield* DateTime.now, worktreePath: null, runtimeMode });
+        const instanceId = ProviderInstanceId.make("pi");
+        const resolved = policy.resolve({
+          thread,
+          modelSelection: { instanceId, model: "default" },
+        });
+        if (runtimeMode === "full-access") {
+          assert.equal((yield* resolved).runtimeMode, "full-access");
+        } else {
+          const error = yield* resolved.pipe(Effect.flip);
+          assert.ok(RuntimePolicy.isRuntimePolicyModeRefusedError(error));
+          assert.equal(error.runtimeMode, runtimeMode);
+          assert.equal(error.providerInstanceId, instanceId);
+          assert.equal(error.reason, runtimeModeProblem(PI_RUNTIME_MODES, runtimeMode));
+          assert.include(error.message, error.reason);
+          assert.equal(thread.runtimeMode, runtimeMode);
+        }
+      }),
+  );
+
   it.effect("asks for Antigravity command approval when a stored Auto thread falls back", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;

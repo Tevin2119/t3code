@@ -1,4 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
+import {
+  PI_RUNTIME_MODES,
+  runtimeModeProblem,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
@@ -329,17 +333,19 @@ it.effect(
 
 it.effect("a launch steps an inherited mode down to the provider's, and refuses one it lacks", () =>
   Effect.gen(function* () {
-    // Pi offers no Auto; a mode a provider lacks would run as Supervised.
-    const pi = ProviderInstanceId.make("pi");
-    const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
+    // Antigravity still offers a middle mode for inherited-mode stepping.
+    const antigravity = ProviderInstanceId.make("antigravity");
+    const launchAntigravity = Effect.fn("test.launchAntigravity")(function* (
+      runtimeMode?: RuntimeMode,
+    ) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { projectId, dependencies } = clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         providers: [
           {
-            instanceId: pi,
-            driver: ProviderDriverKind.make("pi"),
+            instanceId: antigravity,
+            driver: ProviderDriverKind.make("antigravity"),
             enabled: true,
             installed: true,
             status: "ready",
@@ -364,6 +370,62 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
         .handle("t3_thread_launch", {
           projectId,
           title: "Fix",
+          modelSelection: { instanceId: antigravity, model: "antigravity-model" },
+          ...(runtimeMode === undefined ? {} : { runtimeMode }),
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return { result: result.at(-1)?.result, launched };
+    });
+
+    const inherited = yield* launchAntigravity();
+    expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
+
+    const requested = yield* launchAntigravity("auto");
+    expect(requested.result).toMatchObject({ code: "invalid_request" });
+    expect(requested.launched).toHaveLength(0);
+
+    const offered = yield* launchAntigravity("approval-required");
+    expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
+  }),
+);
+
+it.effect("a Pi launch refuses inherited escalation and explicitly unavailable modes", () =>
+  Effect.gen(function* () {
+    const pi = ProviderInstanceId.make("pi");
+    const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        providers: [
+          {
+            instanceId: pi,
+            driver: ProviderDriverKind.make("pi"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+            supportedRuntimeModes: ["full-access"],
+            runtimeModes: PI_RUNTIME_MODES,
+          },
+        ],
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      const result = yield* toolkit
+        .handle("t3_thread_launch", {
+          projectId,
+          title: "Fix",
           modelSelection: { instanceId: pi, model: "pi-model" },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
         })
@@ -372,14 +434,22 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
     });
 
     const inherited = yield* launchPi();
-    expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
+    expect(inherited.result).toMatchObject({ code: "runtime_mode_escalation_denied" });
+    expect(inherited.launched).toHaveLength(0);
 
     const requested = yield* launchPi("auto");
-    expect(requested.result).toMatchObject({ code: "invalid_request" });
+    expect(requested.result).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining(runtimeModeProblem(PI_RUNTIME_MODES, "auto")!),
+    });
     expect(requested.launched).toHaveLength(0);
 
     const offered = yield* launchPi("approval-required");
-    expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
+    expect(offered.result).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining(runtimeModeProblem(PI_RUNTIME_MODES, "approval-required")!),
+    });
+    expect(offered.launched).toHaveLength(0);
   }),
 );
 

@@ -2191,7 +2191,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               driver: ProviderDriverKind.make("pi"),
               model: "pi-model",
             }),
-            supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            supportedRuntimeModes: ["full-access"],
             runtimeModes: PI_RUNTIME_MODES,
           },
           {

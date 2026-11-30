@@ -211,7 +211,11 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
-import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import {
+  isRuntimePolicyAboveCeilingError,
+  isRuntimePolicyModeRefusedError,
+  RuntimePolicyV2,
+} from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -375,6 +379,27 @@ function runtimePolicyCeilingCause(error: unknown) {
   return isRuntimePolicyAboveCeilingError(current) ? current : undefined;
 }
 
+function runtimePolicyModeRefusedCause(error: unknown) {
+  let current = error;
+  while (isOrchestratorDispatchError(current)) current = current.cause;
+  return isRuntimePolicyModeRefusedError(current) ? current : undefined;
+}
+
+export class OrchestratorRuntimeModeRefusedError extends Schema.TaggedError<OrchestratorRuntimeModeRefusedError>()(
+  "OrchestratorRuntimeModeRefusedError",
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    refused: Schema.Literal("turn"),
+    runtimeMode: RuntimeMode,
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `${this.reason} Switch this thread's mode to continue.`;
+  }
+}
+
 export class OrchestratorRuntimeModeAboveCeilingError extends Schema.TaggedError<OrchestratorRuntimeModeAboveCeilingError>()(
   "OrchestratorRuntimeModeAboveCeilingError",
   {
@@ -434,6 +459,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorRuntimeModeRefusedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -16980,7 +17006,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes the user can change; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorRuntimeModeRefusedError"
           ) {
             return yield* cause;
           }
@@ -16995,6 +17022,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runtimeMode,
               maxRuntimeMode,
               organization,
+            });
+          }
+          const unavailable = runtimePolicyModeRefusedCause(cause);
+          if (unavailable !== undefined) {
+            return yield* new OrchestratorRuntimeModeRefusedError({
+              commandId: command.commandId,
+              threadId: unavailable.threadId,
+              refused: "turn",
+              runtimeMode: unavailable.runtimeMode,
+              reason: unavailable.reason,
             });
           }
           const rejectedAt = yield* DateTime.now;
