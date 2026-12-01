@@ -122,12 +122,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   /**
    * Offers "Orchestrator" as the first entry beside the harnesses: a whole
    * team in place of one model. Its setup is shown where the models of a
-   * harness are. The setup owns the explicit return to ordinary chat.
+   * harness are. Draft composers can leave setup when a harness is selected.
    */
   orchestrator?:
     | {
         readonly active: boolean;
         readonly onSelect: () => void;
+        readonly onHarnessSelect?: () => void;
         readonly panel: ReactNode;
       }
     | undefined;
