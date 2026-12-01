@@ -38,6 +38,7 @@ import {
   useDeliveryEnabled,
   useDeliveryRead,
   useMinuteClock,
+  useStaleReading,
 } from "../../state/delivery";
 import { useDeliveryEnvironmentId } from "../../state/delivery";
 import { useEnvironments } from "../../state/environments";
@@ -60,6 +61,9 @@ import {
 import { BoardSwitcherRows } from "./BoardSwitcher";
 import { Age, CardSigns, laneTone, PriorityPill } from "./taskParts";
 import { BoardIcon } from "./BoardIcon";
+import { BoardDeploymentControls } from "./BoardDeploymentControls";
+import { BoardLinkedVisibilityControls } from "./BoardLinkedVisibilityControls";
+import { MergePermissionControls } from "./MergePermissionControls";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { EngineDownNotice } from "./EnginePanel";
 import { relatedTaskGroups, taskHasLineage } from "./relatedTaskGroups";
@@ -339,7 +343,12 @@ function EnvironmentBoardSidebar({
   const location = useLocation({
     select: (at) => ({
       pathname: at.pathname,
-      search: at.search as { task?: string; thread?: string; linked?: string },
+      search: at.search as {
+        task?: string;
+        thread?: string;
+        linked?: string;
+        settings?: boolean;
+      },
     }),
   });
   const selected = location.search.task ?? location.search.thread ?? null;
@@ -379,6 +388,7 @@ function EnvironmentBoardSidebar({
     },
   );
   const board = useMemo(() => parseBoard(lanesRead.body), [lanesRead.body]);
+  const stale = useStaleReading(lanesRead.readAt);
   const laneChoices = useMemo(
     () =>
       (board?.lanes ?? []).map((lane) => ({
@@ -731,6 +741,55 @@ function EnvironmentBoardSidebar({
       build {APP_BUILD}
     </p>
   );
+
+  // With the board's delivery settings open the column holds them, and the page its deployments.
+  const settingsBoard =
+    location.pathname === "/board" && location.search.settings === true
+      ? (board?.sets.find((item) => item.id === boardSet && item.kind === "own") ?? null)
+      : null;
+  if (settingsBoard && environmentId)
+    return (
+      <SidebarContent className="overflow-x-hidden" data-board-panel data-board-panel-settings>
+        {backRow}
+        <SidebarGroup>
+          <p className="px-1 text-xs font-medium">{settingsBoard.title}</p>
+        </SidebarGroup>
+        <SidebarGroup>
+          <div className="px-1">
+            <BoardDeploymentControls
+              environmentId={environmentId}
+              board={settingsBoard.id}
+              target={settingsBoard.target}
+              link={settingsBoard.deployment}
+              stale={stale}
+              onDone={lanesRead.refresh}
+            />
+          </div>
+        </SidebarGroup>
+        <SidebarGroup>
+          <div className="px-1">
+            <MergePermissionControls
+              environmentId={environmentId}
+              path={`/api/boards/${settingsBoard.id}/merge-permission`}
+              policy={settingsBoard.mergePermission}
+              stale={stale}
+              onDone={lanesRead.refresh}
+            />
+          </div>
+        </SidebarGroup>
+        <SidebarGroup>
+          <div className="px-1">
+            <BoardLinkedVisibilityControls
+              environmentId={environmentId}
+              board={settingsBoard.id}
+              visibility={settingsBoard.linkedVisibility}
+              onDone={lanesRead.refresh}
+            />
+          </div>
+        </SidebarGroup>
+        {build}
+      </SidebarContent>
+    );
 
   // With a task open the column is the task's: its facts, then the tasks one fold away.
   if (switching)

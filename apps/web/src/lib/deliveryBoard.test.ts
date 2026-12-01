@@ -58,6 +58,13 @@ describe("environment-scoped board links", () => {
       task: "task-0a1b2c3d4e",
     });
     expect(parseBoardSearch({ environment: "windows" })).toEqual({ environment: "windows" });
+    expect(parseBoardSearch({ environment: "windows", settings: true })).toEqual({
+      environment: "windows",
+      settings: true,
+    });
+    expect(parseBoardSearch({ task: "task-0a1b2c3d4e", settings: true })).toEqual({
+      task: "task-0a1b2c3d4e",
+    });
     expect(parseBoardSearch({ environment: "mac", new: true, from: "mac/thread" })).toEqual({
       environment: "mac",
       new: true,
