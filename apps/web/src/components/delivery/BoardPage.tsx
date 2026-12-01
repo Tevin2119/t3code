@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { XIcon } from "lucide-react";
+import { ArrowLeftIcon, Settings2Icon, XIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -74,6 +74,7 @@ import { DeploymentSnapshotStale } from "./TaskDeploymentStatus";
 import { DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
 import { deliveryReadDiagnostic } from "../../lib/deliveryStates";
 import { TaskDisclosure } from "./TaskDisclosure";
+import { Button } from "../ui/button";
 
 /**
  * The delivery board. A lane is where the engine put a card. A card that is
@@ -352,6 +353,7 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
     board.refresh();
   };
   const shown = lanes.reduce((sum, lane) => sum + lane.cards.length, 0);
+  const showSettings = settingsOpen && chosenBoard?.kind === "own";
 
   if (search.new) {
     return (
@@ -522,7 +524,10 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 </button>
               </p>
             ) : null}
-            {chosenBoard && chosenBoard.id !== "unsorted" && chosenBoard.description ? (
+            {!showSettings &&
+            chosenBoard &&
+            chosenBoard.id !== "unsorted" &&
+            chosenBoard.description ? (
               <p
                 className="hidden px-4 pt-2 text-xs text-muted-foreground md:block"
                 data-board-set-note
@@ -530,7 +535,9 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 {chosenBoard.title}: {chosenBoard.description}
               </p>
             ) : null}
-            {parsed !== null && parsed.lanes.every((lane) => lane.cards.length === 0) ? (
+            {!showSettings &&
+            parsed !== null &&
+            parsed.lanes.every((lane) => lane.cards.length === 0) ? (
               <p className="px-4 pt-2 text-xs text-muted-foreground" data-board-empty-pilot>
                 {chosenBoard?.kind === "own"
                   ? `Nothing on ${chosenBoard.title} yet. A task made while it is chosen goes on it.`
@@ -580,53 +587,25 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
               />
             ) : null}
             {chosenBoard?.kind === "own" ? (
-              <div
-                key={chosenBoard.id}
-                className="mx-4 mt-2 shrink-0 rounded-lg border border-border p-3"
-              >
-                <TaskDisclosure
-                  title={
-                    <>
-                      Board delivery settings ·{" "}
-                      <BoardDeploymentSummary link={chosenBoard.deployment} />
-                    </>
-                  }
-                  open={settingsOpen}
-                  onOpenChange={setSettingsOpen}
+              <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden px-4 pt-2">
+                <Button
+                  size="xs"
+                  variant={settingsOpen ? "secondary" : "ghost"}
+                  aria-pressed={settingsOpen}
+                  data-board-settings-toggle
+                  onClick={() => setSettingsOpen(!settingsOpen)}
                 >
-                  <div className="mt-3 grid max-h-80 min-w-0 gap-4 overflow-y-auto md:grid-cols-2">
-                    <BoardDeploymentControls
-                      environmentId={environmentId}
-                      board={chosenBoard.id}
-                      target={chosenBoard.target}
-                      link={chosenBoard.deployment}
-                      stale={stale}
-                      onDone={board.refresh}
-                    />
-                    <MergePermissionControls
-                      environmentId={environmentId}
-                      path={`/api/boards/${chosenBoard.id}/merge-permission`}
-                      policy={chosenBoard.mergePermission}
-                      stale={stale}
-                      onDone={board.refresh}
-                    />
-                    <BoardLinkedVisibilityControls
-                      environmentId={environmentId}
-                      board={chosenBoard.id}
-                      visibility={chosenBoard.linkedVisibility}
-                      onDone={board.refresh}
-                    />
-                  </div>
-                  {settingsOpen ? (
-                    <div className="mt-4 max-h-[60vh] min-w-0 overflow-y-auto border-t border-border pt-4">
-                      <BoardDeployments
-                        environmentId={environmentId}
-                        board={chosenBoard.id}
-                        target={chosenBoard.target}
-                      />
-                    </div>
-                  ) : null}
-                </TaskDisclosure>
+                  {settingsOpen ? <ArrowLeftIcon /> : <Settings2Icon />}
+                  <span className="min-w-0 truncate">
+                    {settingsOpen ? (
+                      "Back to board"
+                    ) : (
+                      <>
+                        Delivery settings · <BoardDeploymentSummary link={chosenBoard.deployment} />
+                      </>
+                    )}
+                  </span>
+                </Button>
               </div>
             ) : chosenBoard?.mergePermission ? (
               <div className="mx-4 mt-2 shrink-0 text-xs">
@@ -638,28 +617,70 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 </TaskDisclosure>
               </div>
             ) : null}
-            <EngineAttentionBar environmentId={environmentId} />
-            {parsed?.note ? (
-              <BoardNotice summary={parsed.note}>
-                <p className="px-4 pt-2 text-xs text-muted-foreground">{parsed.note}</p>
-              </BoardNotice>
-            ) : null}
-            <BoardNotices
-              environmentId={environmentId}
-              notices={parsed?.notices ?? []}
-              onClosed={board.refresh}
-            />
-            <DeploymentSnapshotStale value={stale}>
-              <BoardColumns
-                environmentId={environmentId}
-                lanes={lanes}
-                all={boardLanes}
-                busy={actions.busy}
-                onOpen={(card) => open(card.id)}
-                onAction={actions.run}
-                onMove={(card, lane, before) => actions.moveTo(card, lane, before)}
-              />
-            </DeploymentSnapshotStale>
+            {showSettings ? (
+              // The settings take the board's place, so the deployments get the page's height.
+              <div
+                key={chosenBoard.id}
+                className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+                data-board-settings
+              >
+                <div className="grid min-w-0 shrink-0 gap-4 md:grid-cols-3">
+                  <BoardDeploymentControls
+                    environmentId={environmentId}
+                    board={chosenBoard.id}
+                    target={chosenBoard.target}
+                    link={chosenBoard.deployment}
+                    stale={stale}
+                    onDone={board.refresh}
+                  />
+                  <MergePermissionControls
+                    environmentId={environmentId}
+                    path={`/api/boards/${chosenBoard.id}/merge-permission`}
+                    policy={chosenBoard.mergePermission}
+                    stale={stale}
+                    onDone={board.refresh}
+                  />
+                  <BoardLinkedVisibilityControls
+                    environmentId={environmentId}
+                    board={chosenBoard.id}
+                    visibility={chosenBoard.linkedVisibility}
+                    onDone={board.refresh}
+                  />
+                </div>
+                <div className="min-w-0 border-t border-border pt-4">
+                  <BoardDeployments
+                    environmentId={environmentId}
+                    board={chosenBoard.id}
+                    target={chosenBoard.target}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <EngineAttentionBar environmentId={environmentId} />
+                {parsed?.note ? (
+                  <BoardNotice summary={parsed.note}>
+                    <p className="px-4 pt-2 text-xs text-muted-foreground">{parsed.note}</p>
+                  </BoardNotice>
+                ) : null}
+                <BoardNotices
+                  environmentId={environmentId}
+                  notices={parsed?.notices ?? []}
+                  onClosed={board.refresh}
+                />
+                <DeploymentSnapshotStale value={stale}>
+                  <BoardColumns
+                    environmentId={environmentId}
+                    lanes={lanes}
+                    all={boardLanes}
+                    busy={actions.busy}
+                    onOpen={(card) => open(card.id)}
+                    onAction={actions.run}
+                    onMove={(card, lane, before) => actions.moveTo(card, lane, before)}
+                  />
+                </DeploymentSnapshotStale>
+              </>
+            )}
           </>
         )}
       </div>
