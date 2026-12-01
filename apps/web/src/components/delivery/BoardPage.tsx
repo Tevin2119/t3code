@@ -52,7 +52,7 @@ import {
 import { EngineAttentionBar } from "./EnginePanel";
 import { ArchivedBoardThreads } from "./ArchivedBoardThreads";
 import { BoardToolbar } from "./BoardToolbar";
-import { SidebarInset } from "../ui/sidebar";
+import { SidebarInset, useSidebarVisibility } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { useTaskActions } from "./taskActions";
 import { TaskEditor } from "./TaskEditor";
@@ -216,7 +216,16 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
   } | null>(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   // The deployments section reads the engine only while the settings are open.
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsOpen = search.settings === true;
+  const setSettingsOpen = (next: boolean) =>
+    void navigate({
+      to: "/board",
+      search: {
+        ...(environmentId ? { environment: environmentId } : {}),
+        ...(next ? { settings: true } : {}),
+      },
+    });
+  const sidebarVisible = useSidebarVisibility();
   const [seatsFor, setSeatsFor] = useState<{ readonly id: string; readonly title: string } | null>(
     null,
   );
@@ -586,7 +595,7 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 onClose={() => setSeatsFor(null)}
               />
             ) : null}
-            {chosenBoard?.kind === "own" ? (
+            {showSettings && sidebarVisible ? null : chosenBoard?.kind === "own" ? (
               <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden px-4 pt-2">
                 <Button
                   size="xs"
@@ -624,30 +633,33 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                 className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
                 data-board-settings
               >
-                <div className="grid min-w-0 shrink-0 gap-4 md:grid-cols-3">
-                  <BoardDeploymentControls
-                    environmentId={environmentId}
-                    board={chosenBoard.id}
-                    target={chosenBoard.target}
-                    link={chosenBoard.deployment}
-                    stale={stale}
-                    onDone={board.refresh}
-                  />
-                  <MergePermissionControls
-                    environmentId={environmentId}
-                    path={`/api/boards/${chosenBoard.id}/merge-permission`}
-                    policy={chosenBoard.mergePermission}
-                    stale={stale}
-                    onDone={board.refresh}
-                  />
-                  <BoardLinkedVisibilityControls
-                    environmentId={environmentId}
-                    board={chosenBoard.id}
-                    visibility={chosenBoard.linkedVisibility}
-                    onDone={board.refresh}
-                  />
-                </div>
-                <div className="min-w-0 border-t border-border pt-4">
+                {/* The sidebar holds the settings while it shows; without it they sit above. */}
+                {sidebarVisible ? null : (
+                  <div className="grid min-w-0 shrink-0 gap-4 md:grid-cols-3">
+                    <BoardDeploymentControls
+                      environmentId={environmentId}
+                      board={chosenBoard.id}
+                      target={chosenBoard.target}
+                      link={chosenBoard.deployment}
+                      stale={stale}
+                      onDone={board.refresh}
+                    />
+                    <MergePermissionControls
+                      environmentId={environmentId}
+                      path={`/api/boards/${chosenBoard.id}/merge-permission`}
+                      policy={chosenBoard.mergePermission}
+                      stale={stale}
+                      onDone={board.refresh}
+                    />
+                    <BoardLinkedVisibilityControls
+                      environmentId={environmentId}
+                      board={chosenBoard.id}
+                      visibility={chosenBoard.linkedVisibility}
+                      onDone={board.refresh}
+                    />
+                  </div>
+                )}
+                <div className={sidebarVisible ? "min-w-0" : "min-w-0 border-t border-border pt-4"}>
                   <BoardDeployments
                     environmentId={environmentId}
                     board={chosenBoard.id}

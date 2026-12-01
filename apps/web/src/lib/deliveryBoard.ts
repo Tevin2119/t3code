@@ -16,6 +16,8 @@ export interface DeliveryBoardSearch {
   readonly linked?: string;
   /** The board of the linked machine that is shown. */
   readonly linkedBoard?: string;
+  /** The chosen board's delivery settings and deployments, in place of its columns. */
+  readonly settings?: boolean;
 }
 
 /** A board id as the engine gives one: word characters, at most 256 of them. */
@@ -41,6 +43,7 @@ export function parseBoardSearch(raw: Record<string, unknown>): DeliveryBoardSea
       new: true,
       ...(isConversationRef(raw.from) ? { from: raw.from } : {}),
     };
+  if (raw.settings === true && !isMachineId(raw.linked)) return { ...environment, settings: true };
   return { ...environment, ...linked, ...linkedBoard };
 }
 
