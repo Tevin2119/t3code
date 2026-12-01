@@ -46,6 +46,27 @@ const HERMES_PRESENTATION = {
 
 // Cold Python startup competes with the other harness probes on Windows.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
+const VERSION_PROBE_TIMED_OUT =
+  "Hermes Agent CLI is installed but timed out while running `hermes --version`.";
+const VERSION_TIMEOUTS_HELD = 2;
+
+// A version probe that timed out says the CLI started slowly, not that Hermes changed, so the last
+// answer stands until several in a row time out.
+export const makeHermesVersionTimeoutHold = <
+  Snapshot extends { readonly message?: string | null | undefined },
+>() => {
+  let lastAnswer: Snapshot | undefined;
+  let timeouts = 0;
+  return (snapshot: Snapshot): Snapshot => {
+    if (snapshot.message !== VERSION_PROBE_TIMED_OUT) {
+      lastAnswer = snapshot;
+      timeouts = 0;
+      return snapshot;
+    }
+    timeouts += 1;
+    return lastAnswer !== undefined && timeouts <= VERSION_TIMEOUTS_HELD ? lastAnswer : snapshot;
+  };
+};
 
 // The option `hermes acp` offers per session (0.23.5). An older Hermes offers none, and a level
 // its session does not list is not sent, so this is what the picker shows and no more.
@@ -377,7 +398,7 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: "Hermes Agent CLI is installed but timed out while running `hermes --version`.",
+        message: VERSION_PROBE_TIMED_OUT,
       },
     });
   }
