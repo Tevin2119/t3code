@@ -515,7 +515,7 @@ const TasksTool = Tool.make("delivery_tasks", {
 
 const DeploymentsTool = Tool.make("delivery_deployments", {
   description:
-    "args: projectId, candidateId/commit, from/to, board/route, repository/branch/environment/mode/adapter/target/commands/promotesTo. by: approving person's name. A command adapter's verify must print JSON {commit, healthy: true}. link_board/unlink_board set a board's deployment instance; save_route saves the board's delivery route, which delivery_read reports. Deploy/promote, board links and routes, auto modes, unknown adoption and command/adapter/target changes preview first. With explicit go and name, resend with confirm: true and dryRunToken.",
+    "args: projectId, candidateId/commit, from/to, board/route, repository/branch/environment/mode/adapter/target/commands/promotesTo. by: approving person's name. Command adapter verify must print JSON {commit, healthy: true}. link_board/unlink_board set a board's instance; save_route its delivery route (what delivery_read reports). Deploy/promote, board changes, auto modes, unknown adoption and command/adapter/target changes preview first. With explicit go and name, resend with confirm: true and dryRunToken.",
   parameters: DeploymentAgentToolInput,
   success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
   failure: OrchestratorMcpFailure,
