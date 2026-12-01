@@ -687,6 +687,38 @@ it.effect("deployment consent previews require the matching single-use token and
 });
 
 it.effect(
+  "a refused deployment instance says which of adapter, target or commands is wrong",
+  () => {
+    const engine = deploymentsEngine();
+    const create = { action: "create_project", repository: "app", environment: "develop" } as const;
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const refusal = (input: DeploymentAgentWriteInput) =>
+          Effect.flip(delivery.writeDeployments(input, "caller")).pipe(
+            Effect.map((error) => error.detail),
+          );
+        assert.match(
+          yield* refusal({ ...create, adapter: "engine" }),
+          /engine adapter releases only the engine's own checkout.*command adapter/,
+        );
+        assert.match(
+          yield* refusal({ ...create, adapter: "command", commands: { qualify: ["test"] } }),
+          /needs qualify, deploy and verify/,
+        );
+        assert.match(
+          yield* refusal({ ...create, adapter: "firebase-hosting" }),
+          /target \(firebaseProject and target\) goes with the firebase-hosting adapter/,
+        );
+        assert.isEmpty(engine.writes);
+      }),
+    );
+  },
+);
+
+it.effect(
   "deployment confirmations expire and reject changed candidates, promotion tips and callers",
   () => {
     const engine = deploymentsEngine();

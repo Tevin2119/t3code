@@ -24,6 +24,7 @@ import { makeHermesAdapter, type HermesAdapterOptions } from "../HermesAdapter.t
 import {
   buildInitialHermesProviderSnapshot,
   checkHermesProviderStatus,
+  makeHermesVersionTimeoutHold,
   probeHermesAuthenticated,
   readHermesRuntimeConfig,
 } from "../HermesProvider.ts";
@@ -157,6 +158,7 @@ export const HermesDriver: ProviderDriver<HermesSettings, HermesDriverEnv, Herme
     });
     const textGeneration = yield* makeHermesTextGeneration(effectiveConfig, processEnv);
 
+    const holdVersionTimeout = makeHermesVersionTimeoutHold<ReturnType<typeof stampIdentity>>();
     const checkProvider = checkHermesProviderStatus(effectiveConfig, processEnv).pipe(
       Effect.filterOrElse(
         (snapshot) =>
@@ -177,6 +179,7 @@ export const HermesDriver: ProviderDriver<HermesSettings, HermesDriverEnv, Herme
           ),
       ),
       Effect.map(stampIdentity),
+      Effect.map(holdVersionTimeout),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),

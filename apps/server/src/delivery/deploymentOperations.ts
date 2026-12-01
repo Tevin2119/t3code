@@ -305,6 +305,16 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
           return yield* invalid("The command adapter needs qualify, deploy and verify commands.");
         if (adapter === "firebase-hosting" && (commands?.deploy || commands?.verify))
           return yield* invalid("The Firebase adapter takes only setup and qualify commands.");
+        if (adapter === "engine" && environment !== "production")
+          return yield* invalid(
+            "The engine adapter releases only the engine's own checkout, as its production instance. For this repository and environment use the command adapter with qualify, deploy and verify commands, or firebase-hosting with a target.",
+          );
+        if (adapter === "command" && !(commands?.qualify && commands.deploy && commands.verify))
+          return yield* invalid("The command adapter needs qualify, deploy and verify commands.");
+        if ((adapter === "firebase-hosting") !== (firebase !== undefined))
+          return yield* invalid(
+            "A target (firebaseProject and target) goes with the firebase-hosting adapter, and with no other.",
+          );
 
         const body = {
           repository: entry.id,

@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import {
   hermesModelsFromRuntimeConfig,
   hermesReasoningCapabilities,
+  makeHermesVersionTimeoutHold,
   parseHermesAuthStatus,
   parseHermesConfigValue,
   parseHermesProviderModels,
@@ -95,4 +96,19 @@ it("offers the levels of reasoning of Hermes, and names the configured one where
     "max",
     "ultra",
   ]);
+});
+
+it("keeps the last answer through a slow version probe, but not through three in a row", () => {
+  const hold = makeHermesVersionTimeoutHold<{ readonly message: string | null }>();
+  const timedOut = {
+    message: "Hermes Agent CLI is installed but timed out while running `hermes --version`.",
+  };
+  const ready = { message: null };
+  expect(hold(timedOut)).toBe(timedOut);
+  expect(hold(ready)).toBe(ready);
+  expect(hold(timedOut)).toBe(ready);
+  expect(hold(timedOut)).toBe(ready);
+  expect(hold(timedOut)).toBe(timedOut);
+  expect(hold(ready)).toBe(ready);
+  expect(hold(timedOut)).toBe(ready);
 });

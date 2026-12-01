@@ -376,6 +376,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     | {
         readonly active: boolean;
         readonly onSelect: () => void;
+        readonly onHarnessSelect?: () => void;
         readonly panel: ReactNode;
         /** Whether the team is shown in place of the models, and how that is changed. */
         readonly shown: boolean;
@@ -519,6 +520,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   };
 
   const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
+    if (instanceId !== "favorites" && props.orchestrator?.active) {
+      props.orchestrator.onHarnessSelect?.();
+    }
     setTeamShown(false);
     setSelectedInstanceId(instanceId);
     // Focusing the search on touch raises the on-screen keyboard on every provider tap.
