@@ -14,7 +14,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   parseBoard,
   parseCards,
-  parseTask,
   TASK_PRIORITIES,
   type DeliveryCard,
   type TaskPriority,
@@ -63,8 +62,14 @@ import { Age, CardSigns, laneTone, PriorityPill } from "./taskParts";
 import { BoardIcon } from "./BoardIcon";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { EngineDownNotice } from "./EnginePanel";
-import { relatedTaskGroups } from "./relatedTaskGroups";
-import { useOpenSeatThread, useTaskConversation } from "./useTaskConversation";
+import { relatedTaskGroups, taskHasLineage } from "./relatedTaskGroups";
+import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { BoardTaskContext } from "./BoardTaskContext";
+import { TaskDetailsItem } from "./TaskDetails";
+import { TaskLineage } from "./TaskLineage";
+import { TaskRelatedThreads } from "./TaskRelatedThreads";
+import { OpenBoardTaskProvider, useOpenBoardTask, type OpenBoardTask } from "./useBoardTaskValue";
+import { useOpenSeatThread } from "./useTaskConversation";
 
 /** Each group's name, title and what it says when it is empty, in the order they show. */
 const GROUP_TITLES: Readonly<Record<PanelGroup, string>> = {
@@ -227,6 +232,82 @@ function SwitcherSection(props: {
 }
 
 /**
+ * On the Board, the task the route opens, built once for the column and the task view, so both
+ * read it on one clock and its actions send one request at a time.
+ */
+export function BoardOpenTaskRoute(props: { readonly children: ReactNode }) {
+  const search = useSearch({ strict: false }) as DeliveryBoardSearch;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const onBoard = pathname === "/board";
+  const environmentId = useDeliveryEnvironmentId(
+    onBoard && search.new ? (search.from ?? null) : null,
+    onBoard ? (search.environment ?? null) : null,
+  );
+  const enabled = useDeliveryEnabled(environmentId);
+  const navigate = useNavigate();
+  const open = (task: string | null) =>
+    void navigate({
+      to: "/board",
+      search: {
+        ...(environmentId ? { environment: environmentId } : {}),
+        ...(task ? { task } : {}),
+      },
+    });
+  return (
+    <OpenBoardTaskProvider
+      environmentId={enabled ? environmentId : null}
+      // A linked machine's task is read over the link by its own page, never from this engine.
+      taskId={onBoard && !search.linked ? (search.task ?? null) : null}
+      onOpenTask={open}
+      onDiscarded={() => open(null)}
+    >
+      {props.children}
+    </OpenBoardTaskProvider>
+  );
+}
+
+/**
+ * The open task's facts, at the top of the column: the Task item and its lineage, from the
+ * reading the task view shares. A refusal shows under the task view's header.
+ */
+function BoardTaskFacts(props: { readonly value: OpenBoardTask | null }) {
+  const gt = useGT();
+  const board = props.value?.board ?? null;
+  const task = props.value?.task ?? null;
+  const read = props.value?.read ?? null;
+  return (
+    <BoardTaskContext value={board}>
+      <SidebarGroup className="px-0" data-board-panel-task-facts={board?.taskId}>
+        {task ? (
+          <>
+            <TaskDetailsItem />
+            {taskHasLineage(board) ? (
+              <ThreadDetailsSection
+                headingId={`task-lineage-${task.id}`}
+                title={gt("Lineage", {
+                  $context: "thread details section: parent and child agents",
+                })}
+              >
+                <TaskLineage />
+              </ThreadDetailsSection>
+            ) : null}
+            <TaskRelatedThreads />
+          </>
+        ) : (
+          <p className="px-3 text-xs text-sidebar-muted-foreground" role="status">
+            {read?.error
+              ? gt("The engine did not answer.")
+              : !read || read.isPending
+                ? gt("Reading the task...")
+                : gt("There is no such task.")}
+          </p>
+        )}
+      </SidebarGroup>
+    </BoardTaskContext>
+  );
+}
+
+/**
  * The sidebar while the Board is open: tasks in place of
  * threads. A task is started, found and opened from here, and what waits for
  * a person is at the top.
@@ -258,12 +339,12 @@ function EnvironmentBoardSidebar({
   const location = useLocation({
     select: (at) => ({
       pathname: at.pathname,
-      search: at.search as { task?: string; thread?: string },
+      search: at.search as { task?: string; thread?: string; linked?: string },
     }),
   });
   const selected = location.search.task ?? location.search.thread ?? null;
   const preferences = useBoardPreferences(environmentId);
-  const { filters, view, shared } = preferences;
+  const { filters, view } = preferences;
   const { setFilters, clearFilters } = useBoardControls(environmentId);
   const boardSet = boardSetOf(preferences.boardSet);
   const now = useMinuteClock();
@@ -283,7 +364,7 @@ function EnvironmentBoardSidebar({
   const q = (switching ? switcherQuery : filters.q).trim();
   // The engine looks in what is asked too, which a card does not carry.
   const read = useDeliveryRead(
-    enabled && !shared ? environmentId : null,
+    enabled ? environmentId : null,
     q
       ? `/api/tasks?q=${queryValue(q)}&limit=100&set=${boardSet}`
       : `/api/tasks?limit=200&set=${boardSet}`,
@@ -291,7 +372,7 @@ function EnvironmentBoardSidebar({
   );
   // The columns of the board, as the engine names them, for the filter by column.
   const lanesRead = useDeliveryRead(
-    enabled && !shared ? environmentId : null,
+    enabled ? environmentId : null,
     `/api/lanes?view=${view}&set=${boardSet}`,
     {
       pollMs: 15_000,
@@ -317,15 +398,12 @@ function EnvironmentBoardSidebar({
     [taskCards, boardCards, q],
   );
   const kept = panelCards(cards, filters, switching);
-  // The open task as the board reads it, for its family. The task view polls this same read.
-  const taskRead = useDeliveryRead(
-    enabled && openTaskId ? environmentId : null,
-    openTaskId ? `/api/tasks/${openTaskId}` : null,
-  );
-  const readTask = parseTask(taskRead.body);
-  const openTask = readTask?.id === openTaskId ? readTask : null;
-  const conversation = useTaskConversation(openTask);
-  const openSeatThread = useOpenSeatThread(conversation.ref);
+  // The open task as the task view reads it, for its facts and its family.
+  const openShared = useOpenBoardTask();
+  const openTaskValue = openShared?.board?.taskId === openTaskId ? openShared : null;
+  const openTask = openTaskValue?.task ?? null;
+  const conversation = openTaskValue?.conversation ?? null;
+  const openSeatThread = useOpenSeatThread(conversation?.ref ?? null);
   const family: SwitcherFamily | null = openTask
     ? {
         open: openTask.card,
@@ -335,7 +413,7 @@ function EnvironmentBoardSidebar({
           ...relatedTaskGroups(openTask.followUps).current,
         ],
         seats: (openTask.council?.seats ?? []).flatMap((item) => {
-          const thread = conversation.seats.thread(item.seat);
+          const thread = conversation?.seats.thread(item.seat) ?? null;
           return thread ? [{ seat: item.seat, activity: item.activity, thread }] : [];
         }),
       }
@@ -361,6 +439,17 @@ function EnvironmentBoardSidebar({
   const chooseEnvironment = (environment: string) => {
     setDeliveryEnvironment(environment);
     void navigate({ to: "/board", search: { environment } });
+  };
+  // A linked machine is read through this environment, so it stays the chosen one.
+  const chooseLinkedMachine = (peerEnvironmentId: string) => {
+    if (environmentId) setDeliveryEnvironment(environmentId);
+    void navigate({
+      to: "/board",
+      search: {
+        ...(environmentId ? { environment: environmentId } : {}),
+        linked: peerEnvironmentId,
+      },
+    });
   };
   // Until the tasks are read, an empty list says nothing about the board.
   const unread =
@@ -389,15 +478,279 @@ function EnvironmentBoardSidebar({
     />
   );
 
-  if (shared)
+  const backRow = (
+    <SidebarGroup>
+      <div className="flex">
+        <Button size="sm" variant="ghost" onClick={backToBoard} data-board-panel-back>
+          <ArrowLeftIcon />
+          {gt("Back to board")}
+        </Button>
+      </div>
+    </SidebarGroup>
+  );
+
+  // A linked machine's tasks are not this environment's: none are listed here, and each is
+  // opened from the board workspace, where the machine's boards are shown.
+  if (location.search.linked)
+    return (
+      <SidebarContent className="overflow-x-hidden" data-board-panel data-board-panel-linked>
+        <SidebarGroup>
+          <div className="flex flex-col gap-2">
+            <EnvironmentPicker
+              value={environmentId}
+              onChoose={chooseEnvironment}
+              onChooseLinked={chooseLinkedMachine}
+            />
+            <p className="px-1 text-xs text-sidebar-muted-foreground">
+              A linked machine&apos;s shared boards are open in the board workspace. Their tasks
+              open there too; none of the machine&apos;s threads or tasks are listed here.
+            </p>
+          </div>
+        </SidebarGroup>
+      </SidebarContent>
+    );
+
+  // Where tasks are found and started: on the board's column, or in the open task's Tasks group.
+  const controls = (
+    <>
+      <EnvironmentPicker value={environmentId} onChoose={chooseEnvironment} />
+      <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          className="flex-1 justify-start"
+          disabled={!enabled}
+          onClick={() => {
+            close();
+            void navigate({
+              to: "/board",
+              search: { new: true, ...(environmentId ? { environment: environmentId } : {}) },
+            });
+          }}
+          data-board-panel-new
+        >
+          <PlusIcon />
+          New task
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Profiles"
+          onClick={() => {
+            close();
+            if (environmentId) setDeliveryEnvironment(environmentId);
+            void navigate({ to: "/profiles" });
+          }}
+          data-board-panel-profiles
+        >
+          <UsersIcon />
+        </Button>
+        {switching ? null : (
+          <Button size="icon-sm" variant="ghost" aria-label="Show the board" onClick={backToBoard}>
+            <BoardIcon />
+          </Button>
+        )}
+        <Button
+          size="icon-sm"
+          variant={q ? "secondary" : "ghost"}
+          aria-label={mobileSearchOpen ? "Close task search" : "Search tasks"}
+          aria-expanded={mobileSearchOpen}
+          className="md:hidden"
+          onClick={() => setMobileSearchOpen((open) => !open)}
+        >
+          {mobileSearchOpen ? <XIcon /> : <SearchIcon />}
+        </Button>
+      </div>
+
+      <InputGroup className="hidden h-8 md:inline-flex">
+        <InputGroupAddon>
+          <SearchIcon className="size-3.5 text-sidebar-muted-foreground" />
+        </InputGroupAddon>
+        <InputGroupInput
+          size="compact"
+          type="search"
+          aria-label="Search tasks"
+          placeholder="#1001, a title, a tag"
+          value={switching ? switcherQuery : filters.q}
+          onChange={(event) =>
+            switching ? setSwitcherQuery(event.target.value) : setFilters({ q: event.target.value })
+          }
+          data-board-panel-search
+        />
+      </InputGroup>
+      {mobileSearchOpen ? (
+        <InputGroup className="h-8 md:hidden">
+          <InputGroupAddon>
+            <SearchIcon className="size-3.5 text-sidebar-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
+            size="compact"
+            type="search"
+            aria-label="Search tasks"
+            placeholder="#1001, a title, a tag"
+            value={switching ? switcherQuery : filters.q}
+            onChange={(event) =>
+              switching
+                ? setSwitcherQuery(event.target.value)
+                : setFilters({ q: event.target.value })
+            }
+            data-board-panel-search
+            autoFocus
+          />
+        </InputGroup>
+      ) : null}
+
+      {boardSet !== "unsorted" ? (
+        <p className="px-1 text-3xs text-sidebar-muted-foreground" data-board-panel-set={boardSet}>
+          Showing: {board?.sets.find((item) => item.id === boardSet)?.title ?? boardSet}. Change it
+          at the top of the Board.
+        </p>
+      ) : null}
+    </>
+  );
+  const list = (
+    <div className="flex flex-col gap-1">
+      {!environmentId ? (
+        <p className="px-2 text-xs text-sidebar-muted-foreground">
+          {isReady ? "This environment is unavailable." : "Loading environments..."}
+        </p>
+      ) : !enabled ? (
+        <p className="px-2 text-xs text-sidebar-muted-foreground">
+          Delivery is turned off for this environment.
+        </p>
+      ) : read.error && cards.length === 0 ? (
+        <EngineDownNotice
+          className="px-2 text-xs"
+          environmentId={environmentId}
+          message={`Delivery engine not reachable. ${read.error}`}
+        />
+      ) : switching ? (
+        searching ? (
+          <SwitcherSection
+            environmentId={environmentId}
+            name="found"
+            title="Found"
+            rows={found}
+            empty={unread ?? "No task matches."}
+            list={switcherList}
+          />
+        ) : (
+          PANEL_GROUPS.map((group) => (
+            <SwitcherSection
+              key={group}
+              environmentId={environmentId}
+              name={group}
+              title={GROUP_TITLES[group]}
+              rows={switcherRows?.[group] ?? []}
+              {...(group === "waiting" ? { empty: unread ?? "Nothing waits for you." } : {})}
+              {...(group === "done" &&
+              !switcherRows?.done.some((row) => row.kind === "task" && row.current)
+                ? { defaultFolded: true }
+                : {})}
+              list={switcherList}
+            />
+          ))
+        )
+      ) : searching ? (
+        <Section
+          environmentId={environmentId}
+          name="found"
+          title="Found"
+          cards={kept}
+          empty={unread ?? "No task matches."}
+          now={now}
+          selected={selected}
+          onOpen={open}
+        />
+      ) : (
+        <>
+          <Section
+            environmentId={environmentId}
+            name="waiting"
+            title="Waiting on you"
+            cards={groups.waiting}
+            empty={unread ?? "Nothing waits for you."}
+            now={now}
+            selected={selected}
+            onOpen={open}
+          />
+          <Section
+            environmentId={environmentId}
+            name="working"
+            title="Being worked on"
+            cards={groups.working}
+            now={now}
+            selected={selected}
+            onOpen={open}
+          />
+          <Section
+            environmentId={environmentId}
+            name="chats"
+            title="Team chats"
+            cards={groups.chats}
+            now={now}
+            selected={selected}
+            onOpen={open}
+          />
+          <Section
+            environmentId={environmentId}
+            name="drafts"
+            title="Drafts"
+            cards={groups.drafts}
+            now={now}
+            selected={selected}
+            onOpen={open}
+          />
+          <Section
+            environmentId={environmentId}
+            name="open"
+            title="With the team"
+            cards={groups.open}
+            now={now}
+            selected={selected}
+            onOpen={open}
+          />
+          <Section
+            environmentId={environmentId}
+            name="done"
+            title="Done"
+            cards={groups.done}
+            now={now}
+            selected={selected}
+            onOpen={open}
+            defaultFolded
+          />
+        </>
+      )}
+    </div>
+  );
+  const build = (
+    <p
+      className="mt-auto mx-(--sidebar-content-inset) px-2 pb-2 font-mono text-3xs text-sidebar-muted-foreground"
+      data-app-build={APP_BUILD}
+    >
+      build {APP_BUILD}
+    </p>
+  );
+
+  // With a task open the column is the task's: its facts, then the tasks one fold away.
+  if (switching)
     return (
       <SidebarContent className="overflow-x-hidden" data-board-panel>
+        {backRow}
+        <BoardTaskFacts value={openTaskValue} />
         <SidebarGroup>
-          <p className="px-1 text-xs text-sidebar-muted-foreground">
-            A shared board is selected for this environment. Its tasks and allocation controls
-            appear in the board workspace. Choose another board from the Board selector.
-          </p>
+          <Group
+            environmentId={environmentId}
+            name="tasks"
+            title={gt("Tasks")}
+            count={kept.length}
+            defaultFolded
+          >
+            <div className="flex flex-col gap-2 pt-1 pb-2">{controls}</div>
+            {list}
+          </Group>
         </SidebarGroup>
+        {build}
       </SidebarContent>
     );
 
@@ -405,116 +758,7 @@ function EnvironmentBoardSidebar({
     <SidebarContent className="overflow-x-hidden" data-board-panel>
       <SidebarGroup>
         <div className="flex flex-col gap-2">
-          {switching ? (
-            <div className="flex">
-              <Button size="sm" variant="ghost" onClick={backToBoard} data-board-panel-back>
-                <ArrowLeftIcon />
-                {gt("Back to board")}
-              </Button>
-            </div>
-          ) : null}
-          <EnvironmentPicker value={environmentId} onChoose={chooseEnvironment} />
-          <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              className="flex-1 justify-start"
-              disabled={!enabled}
-              onClick={() => {
-                close();
-                void navigate({
-                  to: "/board",
-                  search: { new: true, ...(environmentId ? { environment: environmentId } : {}) },
-                });
-              }}
-              data-board-panel-new
-            >
-              <PlusIcon />
-              New task
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Profiles"
-              onClick={() => {
-                close();
-                if (environmentId) setDeliveryEnvironment(environmentId);
-                void navigate({ to: "/profiles" });
-              }}
-              data-board-panel-profiles
-            >
-              <UsersIcon />
-            </Button>
-            {switching ? null : (
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Show the board"
-                onClick={backToBoard}
-              >
-                <BoardIcon />
-              </Button>
-            )}
-            <Button
-              size="icon-sm"
-              variant={q ? "secondary" : "ghost"}
-              aria-label={mobileSearchOpen ? "Close task search" : "Search tasks"}
-              aria-expanded={mobileSearchOpen}
-              className="md:hidden"
-              onClick={() => setMobileSearchOpen((open) => !open)}
-            >
-              {mobileSearchOpen ? <XIcon /> : <SearchIcon />}
-            </Button>
-          </div>
-
-          <InputGroup className="hidden h-8 md:inline-flex">
-            <InputGroupAddon>
-              <SearchIcon className="size-3.5 text-sidebar-muted-foreground" />
-            </InputGroupAddon>
-            <InputGroupInput
-              size="compact"
-              type="search"
-              aria-label="Search tasks"
-              placeholder="#1001, a title, a tag"
-              value={switching ? switcherQuery : filters.q}
-              onChange={(event) =>
-                switching
-                  ? setSwitcherQuery(event.target.value)
-                  : setFilters({ q: event.target.value })
-              }
-              data-board-panel-search
-            />
-          </InputGroup>
-          {mobileSearchOpen ? (
-            <InputGroup className="h-8 md:hidden">
-              <InputGroupAddon>
-                <SearchIcon className="size-3.5 text-sidebar-muted-foreground" />
-              </InputGroupAddon>
-              <InputGroupInput
-                size="compact"
-                type="search"
-                aria-label="Search tasks"
-                placeholder="#1001, a title, a tag"
-                value={switching ? switcherQuery : filters.q}
-                onChange={(event) =>
-                  switching
-                    ? setSwitcherQuery(event.target.value)
-                    : setFilters({ q: event.target.value })
-                }
-                data-board-panel-search
-                autoFocus
-              />
-            </InputGroup>
-          ) : null}
-
-          {boardSet !== "unsorted" ? (
-            <p
-              className="px-1 text-3xs text-sidebar-muted-foreground"
-              data-board-panel-set={boardSet}
-            >
-              Showing: {board?.sets.find((item) => item.id === boardSet)?.title ?? boardSet}. Change
-              it at the top of the Board.
-            </p>
-          ) : null}
+          {controls}
           {/* While a task is open the board keeps its filters; the column neither shows nor applies them. */}
           {switching ? null : (
             <>
@@ -611,128 +855,8 @@ function EnvironmentBoardSidebar({
         </div>
       </SidebarGroup>
 
-      <SidebarGroup>
-        <div className="flex flex-col gap-1">
-          {!environmentId ? (
-            <p className="px-2 text-xs text-sidebar-muted-foreground">
-              {isReady ? "This environment is unavailable." : "Loading environments..."}
-            </p>
-          ) : !enabled ? (
-            <p className="px-2 text-xs text-sidebar-muted-foreground">
-              Delivery is turned off for this environment.
-            </p>
-          ) : read.error && cards.length === 0 ? (
-            <EngineDownNotice
-              className="px-2 text-xs"
-              environmentId={environmentId}
-              message={`Delivery engine not reachable. ${read.error}`}
-            />
-          ) : switching ? (
-            searching ? (
-              <SwitcherSection
-                environmentId={environmentId}
-                name="found"
-                title="Found"
-                rows={found}
-                empty={unread ?? "No task matches."}
-                list={switcherList}
-              />
-            ) : (
-              PANEL_GROUPS.map((group) => (
-                <SwitcherSection
-                  key={group}
-                  environmentId={environmentId}
-                  name={group}
-                  title={GROUP_TITLES[group]}
-                  rows={switcherRows?.[group] ?? []}
-                  {...(group === "waiting" ? { empty: unread ?? "Nothing waits for you." } : {})}
-                  {...(group === "done" &&
-                  !switcherRows?.done.some((row) => row.kind === "task" && row.current)
-                    ? { defaultFolded: true }
-                    : {})}
-                  list={switcherList}
-                />
-              ))
-            )
-          ) : searching ? (
-            <Section
-              environmentId={environmentId}
-              name="found"
-              title="Found"
-              cards={kept}
-              empty={unread ?? "No task matches."}
-              now={now}
-              selected={selected}
-              onOpen={open}
-            />
-          ) : (
-            <>
-              <Section
-                environmentId={environmentId}
-                name="waiting"
-                title="Waiting on you"
-                cards={groups.waiting}
-                empty={unread ?? "Nothing waits for you."}
-                now={now}
-                selected={selected}
-                onOpen={open}
-              />
-              <Section
-                environmentId={environmentId}
-                name="working"
-                title="Being worked on"
-                cards={groups.working}
-                now={now}
-                selected={selected}
-                onOpen={open}
-              />
-              <Section
-                environmentId={environmentId}
-                name="chats"
-                title="Team chats"
-                cards={groups.chats}
-                now={now}
-                selected={selected}
-                onOpen={open}
-              />
-              <Section
-                environmentId={environmentId}
-                name="drafts"
-                title="Drafts"
-                cards={groups.drafts}
-                now={now}
-                selected={selected}
-                onOpen={open}
-              />
-              <Section
-                environmentId={environmentId}
-                name="open"
-                title="With the team"
-                cards={groups.open}
-                now={now}
-                selected={selected}
-                onOpen={open}
-              />
-              <Section
-                environmentId={environmentId}
-                name="done"
-                title="Done"
-                cards={groups.done}
-                now={now}
-                selected={selected}
-                onOpen={open}
-                defaultFolded
-              />
-            </>
-          )}
-        </div>
-      </SidebarGroup>
-      <p
-        className="mt-auto mx-(--sidebar-content-inset) px-2 pb-2 font-mono text-3xs text-sidebar-muted-foreground"
-        data-app-build={APP_BUILD}
-      >
-        build {APP_BUILD}
-      </p>
+      <SidebarGroup>{list}</SidebarGroup>
+      {build}
     </SidebarContent>
   );
 }

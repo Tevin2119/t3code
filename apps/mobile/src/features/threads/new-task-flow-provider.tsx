@@ -17,6 +17,7 @@ import type {
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  providerDefaultRuntimeMode,
   MessageId,
   repositoryGroupingKeyOf,
   ThreadId,
@@ -449,7 +450,7 @@ export function NewTaskFlowProvider(
     isGitRepo && (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
   const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
-  const runtimeMode = resolveNewThreadRuntimeMode(
+  const chosenRuntimeMode = resolveNewThreadRuntimeMode(
     selectedProjectDraft.runtimeMode,
     defaultRuntimeMode,
     managedPolicy,
@@ -512,6 +513,11 @@ export function NewTaskFlowProvider(
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
+  // With no mode chosen, a provider that runs in one mode only starts in it, as on web.
+  const runtimeMode =
+    selectedProjectDraft.runtimeMode === undefined
+      ? providerDefaultRuntimeMode(chosenRuntimeMode, selectedProviderStatus ?? undefined)
+      : chosenRuntimeMode;
   const setSelectedModelKey = (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
@@ -822,11 +828,15 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
-      runtimeMode: resolveNewThreadRuntimeMode(
-        draft.runtimeMode,
-        defaultRuntimeMode,
-        managedPolicy,
-      ),
+      runtimeMode:
+        draft.runtimeMode === undefined
+          ? providerDefaultRuntimeMode(
+              resolveNewThreadRuntimeMode(undefined, defaultRuntimeMode, managedPolicy),
+              selectedEnvironmentServerConfig?.providers.find(
+                (provider) => provider.instanceId === draftModelSelection?.instanceId,
+              ),
+            )
+          : resolveNewThreadRuntimeMode(draft.runtimeMode, defaultRuntimeMode, managedPolicy),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       creation: {
         projectId: selectedProject.id,

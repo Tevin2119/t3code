@@ -1,8 +1,11 @@
+import type { RuntimeMode, ServerProvider } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  providerRuntimeModeRefusal,
+  providerThreadRuntimeMode,
   resolveCompatibleRuntimeMode,
   resolveRuntimeModeOptions,
   runtimeModeOptions,
@@ -64,5 +67,90 @@ describe("resolveRuntimeModeOptions", () => {
       ["auto", "This project's Claude settings turn auto mode off."],
       ["full-access", undefined],
     ]);
+  });
+});
+
+describe("providerThreadRuntimeMode", () => {
+  const unavailable = (mode: RuntimeMode) => ({
+    mode,
+    available: false,
+    reason: "Hermes cannot be supervised here.",
+  });
+  const hermes = {
+    runtimeModes: [
+      unavailable("approval-required"),
+      unavailable("auto-accept-edits"),
+      unavailable("auto"),
+      { mode: "full-access", available: true },
+    ],
+  } satisfies Pick<ServerProvider, "runtimeModes">;
+  const kimi = {
+    runtimeModes: [
+      { mode: "approval-required", available: true },
+      unavailable("auto-accept-edits"),
+      unavailable("auto"),
+      { mode: "full-access", available: true },
+    ],
+  } satisfies Pick<ServerProvider, "runtimeModes">;
+  const draft = (
+    mode: RuntimeMode,
+    provider: Parameters<typeof providerThreadRuntimeMode>[0]["provider"],
+  ) => providerThreadRuntimeMode({ mode, chosen: false, provider, multipleModelSelections: null });
+
+  it("starts a draft with no mode chosen in a single-mode provider's one mode", () => {
+    expect(draft("approval-required", hermes)).toBe("full-access");
+    expect(draft("approval-required", { supportedRuntimeModes: ["full-access"] })).toBe(
+      "full-access",
+    );
+  });
+
+  it("never changes a chosen mode or a started thread's", () => {
+    expect(
+      providerThreadRuntimeMode({
+        mode: "approval-required",
+        chosen: true,
+        provider: hermes,
+        multipleModelSelections: null,
+      }),
+    ).toBe("approval-required");
+  });
+
+  it("keeps the mode on a provider with more than one, and on a multi-model draft", () => {
+    expect(draft("auto-accept-edits", kimi)).toBe("auto-accept-edits");
+    expect(draft("approval-required", undefined)).toBe("approval-required");
+    expect(
+      providerThreadRuntimeMode({
+        mode: "approval-required",
+        chosen: false,
+        provider: hermes,
+        multipleModelSelections: [{}, {}],
+      }),
+    ).toBe("approval-required");
+  });
+});
+
+describe("providerRuntimeModeRefusal", () => {
+  const reason = "The sandbox cannot start.";
+  const codexWithoutSandbox = {
+    runtimeModes: [
+      { mode: "approval-required", available: false, reason },
+      { mode: "auto-accept-edits", available: false, reason },
+      { mode: "auto", available: false, reason },
+      { mode: "full-access", available: true },
+    ],
+  } satisfies Pick<ServerProvider, "runtimeModes">;
+
+  it("refuses an unavailable mode with the reason and offers the one mode", () => {
+    expect(providerRuntimeModeRefusal("approval-required", codexWithoutSandbox)).toEqual({
+      reason,
+      switchTo: "full-access",
+    });
+    expect(providerRuntimeModeRefusal("full-access", codexWithoutSandbox)).toBeUndefined();
+  });
+
+  it("leaves a mode only hidden by supportedRuntimeModes to the server's narrowing", () => {
+    expect(
+      providerRuntimeModeRefusal("auto", { supportedRuntimeModes: ["approval-required"] }),
+    ).toBeUndefined();
   });
 });

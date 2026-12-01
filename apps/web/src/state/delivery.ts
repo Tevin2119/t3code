@@ -1,6 +1,18 @@
 import { createDeliveryEnvironmentAtoms } from "@t3tools/client-runtime/state/delivery";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { DELIVERY_DEFAULT_TEAM, type EnvironmentId } from "@t3tools/contracts";
+import {
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  DELIVERY_DEFAULT_TEAM,
+  type BoardTaskFiling,
+  type BoardThreadFilingInput,
+  type DeliveryEngineControlInput,
+  type DeploymentPortInput,
+  type EnvironmentId,
+  type LinkedDeliveryDiagnostic,
+} from "@t3tools/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -15,10 +27,10 @@ import {
   readsRefreshedBy,
   type SeatChoice,
 } from "../lib/delivery";
+import { linkedBoardsLinks } from "../lib/linkedBoards";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { NO_FILTERS, type BoardFilters, type BoardGrouping } from "../lib/deliveryBoard";
 import { deliveryEnvironmentChoice } from "../lib/delivery";
-import { boardSelectionPatch } from "../lib/deliveryBoardSelection";
 import type {
   OrchestratorAccess,
   OrchestratorCritique,
@@ -27,6 +39,7 @@ import type {
   OrchestratorParticipantChoice,
 } from "../lib/orchestratorChat";
 import { boardPreferencesOf, useBoardStore } from "./deliveryBoard";
+import { pollDeliveryRead } from "./deliveryPoll";
 import { useEnvironments, usePrimaryEnvironmentId } from "./environments";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
@@ -54,7 +67,8 @@ export function useDeliveryEnabled(environmentId: EnvironmentId | null): boolean
 /**
  * Reads an engine path through the server. With `pollMs` the reading is
  * refreshed while the component is mounted and the page is visible, since a
- * team works for minutes and the engine has no push channel yet.
+ * team works for minutes and the engine has no push channel yet. Every
+ * component polling the same reading shares one timer.
  */
 export function useDeliveryRead(
   environmentId: EnvironmentId | null,
@@ -71,10 +85,7 @@ export function useDeliveryRead(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Poll the engine while mounted because delivery has no push channel.
   useEffect(() => {
     if (!atom || !pollMs) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, pollMs);
-    return () => window.clearInterval(timer);
+    return pollDeliveryRead(atom, pollMs, refresh);
   }, [atom, pollMs, refresh]);
   return {
     body: query.data?.body ?? null,
@@ -157,6 +168,86 @@ export function useDeliveryAct(environmentId: EnvironmentId | null, label: strin
   };
 }
 
+/**
+ * Keyed engine controls (stop, restart, update, defer, channel) with the approval key saved on
+ * the server, when one is saved and this connection may use it. Otherwise `usable` is false and
+ * the panel asks for the passphrase.
+ */
+export function useSavedKeyEngineControl(environmentId: EnvironmentId) {
+  const allowed = useAtomValue(deliveryEnvironment.engineControl.permissionAtom(environmentId));
+  const status = useEnvironmentQuery(
+    deliveryEnvironment.boardApprovalKey({ environmentId, input: {} }),
+  );
+  const run = useAtomCommand(deliveryEnvironment.engineControl, {
+    label: "engine control",
+    reportFailure: false,
+  });
+  return {
+    usable: allowed && status.data != null && status.data.source !== "none",
+    run: async (input: DeliveryEngineControlInput): Promise<DeliveryActResult> => {
+      const result = await run({ environmentId, input });
+      return result._tag === "Failure"
+        ? {
+            ok: false,
+            status: null,
+            why: deliveryFailureText(squashAtomCommandFailure(result)),
+            problems: [],
+          }
+        : {
+            ok: true,
+            // The panel reads receipts in the engine's own shape; the server sent only these.
+            body: {
+              accepted: result.value.state === "accepted",
+              action: result.value.action,
+              id: result.value.id,
+              commit: result.value.commit,
+              channel: result.value.channel,
+            },
+          };
+    },
+  };
+}
+
+/** Port to app from a release line: whether this connection may, and the filing itself. */
+export function useFilePort(environmentId: EnvironmentId) {
+  const allowed = useAtomValue(deliveryEnvironment.filePort.permissionAtom(environmentId));
+  const file = useAtomCommand(deliveryEnvironment.filePort, {
+    label: "port to app",
+    reportFailure: false,
+  });
+  return {
+    allowed,
+    file: async (
+      input: DeploymentPortInput,
+    ): Promise<{ ok: true; filing: typeof BoardTaskFiling.Type } | { ok: false; why: string }> => {
+      const result = await file({ environmentId, input });
+      return result._tag === "Failure"
+        ? { ok: false, why: deliveryFailureText(squashAtomCommandFailure(result)) }
+        : { ok: true, filing: result.value };
+    },
+  };
+}
+
+/** File a task from a thread: whether this connection may, and the filing itself. */
+export function useFileThreadTask(environmentId: EnvironmentId) {
+  const allowed = useAtomValue(deliveryEnvironment.fileThreadTask.permissionAtom(environmentId));
+  const file = useAtomCommand(deliveryEnvironment.fileThreadTask, {
+    label: "file a task from this thread",
+    reportFailure: false,
+  });
+  return {
+    allowed,
+    file: async (
+      input: BoardThreadFilingInput,
+    ): Promise<{ ok: true; filing: typeof BoardTaskFiling.Type } | { ok: false; why: string }> => {
+      const result = await file({ environmentId, input });
+      return result._tag === "Failure"
+        ? { ok: false, why: deliveryFailureText(squashAtomCommandFailure(result)) }
+        : { ok: true, filing: result.value };
+    },
+  };
+}
+
 /** Reads the engine once, outside of rendering: a piece of a file, for one. */
 export function useDeliveryFetch(environmentId: EnvironmentId | null) {
   const read = useAtomCommand(deliveryEnvironment.fetch, {
@@ -177,6 +268,249 @@ export function useDeliveryFetch(environmentId: EnvironmentId | null) {
       };
     }
     return { ok: true, body: result.value.body };
+  };
+}
+
+/** The machines this environment links to, each with its shared boards, or null while they read. */
+export function useLinkedBoards(environmentId: EnvironmentId | null) {
+  const { fresh, refresh } = useLinkedFreshToggle();
+  const query = useEnvironmentQuery(
+    environmentId
+      ? deliveryEnvironment.linkedBoards({
+          environmentId,
+          input: fresh ? { fresh: true } : {},
+        })
+      : null,
+  );
+  const links = query.data ? linkedBoardsLinks(query.data) : null;
+  return {
+    data: links,
+    diagnostic: query.data?.diagnostic ?? null,
+    error: query.error,
+    isPending: query.isPending,
+    links,
+    refresh: () => refresh(query.refresh),
+  };
+}
+
+/**
+ * A linked read refreshed on demand: the first refresh asks with `fresh: true`, which is its
+ * own query and so runs at once, and later refreshes re-run that one. Without it the server
+ * serves what it read of the same request within its cache's window.
+ */
+function useLinkedFreshToggle() {
+  const [fresh, setFresh] = useState(false);
+  return {
+    fresh,
+    refresh: (rerun: () => void) => (fresh ? rerun() : setFresh(true)),
+  };
+}
+
+/** A linked machine's shared board: its lanes and cards, read through the link. */
+export function useLinkedBoard(
+  environmentId: EnvironmentId | null,
+  peerEnvironmentId: EnvironmentId | null,
+  boardId: string | null,
+) {
+  const { fresh, refresh } = useLinkedFreshToggle();
+  const query = useEnvironmentQuery(
+    environmentId && peerEnvironmentId && boardId
+      ? deliveryEnvironment.linkedBoard({
+          environmentId,
+          input: fresh
+            ? { peerEnvironmentId, boardId, fresh: true }
+            : { peerEnvironmentId, boardId },
+        })
+      : null,
+  );
+  return {
+    board: query.data?.data ?? null,
+    diagnostic: query.data?.diagnostic ?? null,
+    error: query.error,
+    isPending: query.isPending,
+    refresh: () => refresh(query.refresh),
+  };
+}
+
+/** A linked machine's task: its facts, the messages said on it, and its timeline. */
+export function useLinkedTask(
+  environmentId: EnvironmentId | null,
+  peerEnvironmentId: EnvironmentId | null,
+  taskId: string | null,
+) {
+  const { fresh, refresh } = useLinkedFreshToggle();
+  const query = useEnvironmentQuery(
+    environmentId && peerEnvironmentId && taskId
+      ? deliveryEnvironment.linkedTask({
+          environmentId,
+          input: fresh ? { peerEnvironmentId, taskId, fresh: true } : { peerEnvironmentId, taskId },
+        })
+      : null,
+  );
+  return {
+    task: query.data?.data ?? null,
+    diagnostic: query.data?.diagnostic ?? null,
+    error: query.error,
+    isPending: query.isPending,
+    refresh: () => refresh(query.refresh),
+  };
+}
+
+/** What a linked machine's search answered: cards, newest first. */
+export function useLinkedSearch(
+  environmentId: EnvironmentId | null,
+  peerEnvironmentId: EnvironmentId | null,
+  q: string,
+  boardId: string | null,
+) {
+  const query = useEnvironmentQuery(
+    environmentId && peerEnvironmentId && q
+      ? deliveryEnvironment.linkedSearch({
+          environmentId,
+          input: {
+            peerEnvironmentId,
+            q,
+            ...(boardId ? { boardId } : {}),
+          },
+        })
+      : null,
+  );
+  return {
+    cards: query.data?.data?.tasks ?? null,
+    diagnostic: query.data?.diagnostic ?? null,
+    error: query.error,
+    isPending: query.isPending,
+  };
+}
+
+/** What became of an action sent over a link: what the link said, or why it could not be asked. */
+export type LinkedActionOutcome =
+  | {
+      readonly ok: true;
+      readonly diagnostic: LinkedDeliveryDiagnostic | null;
+      readonly message?: string;
+    }
+  | { readonly ok: false; readonly why: string };
+
+/**
+ * The commands a linked task takes: comment, answer, pause or resume, and steer. Each is sent
+ * for one task of the machine; each answers what the link said, and a read-only link answers
+ * with its diagnostic rather than refusing loudly.
+ */
+export function useLinkedTaskCommands(input: {
+  readonly environmentId: EnvironmentId | null;
+  readonly peerEnvironmentId: EnvironmentId;
+}) {
+  const { environmentId, peerEnvironmentId } = input;
+  const comment = useAtomCommand(deliveryEnvironment.linkedComment, {
+    label: "linked task comment",
+    reportFailure: false,
+  });
+  const answer = useAtomCommand(deliveryEnvironment.linkedAnswer, {
+    label: "linked task answer",
+    reportFailure: false,
+  });
+  const control = useAtomCommand(deliveryEnvironment.linkedControl, {
+    label: "linked task control",
+    reportFailure: false,
+  });
+  const steer = useAtomCommand(deliveryEnvironment.linkedSteer, {
+    label: "linked task steer",
+    reportFailure: false,
+  });
+  const allowed = useAtomValue(deliveryEnvironment.linkedComment.permissionAtom(environmentId));
+  const controlAllowed = useAtomValue(
+    deliveryEnvironment.linkedControl.permissionAtom(environmentId),
+  );
+  const unavailable = () =>
+    Promise.resolve({ ok: false, why: "No environment is connected." } as const);
+  if (environmentId === null) {
+    return {
+      allowed: false,
+      controlAllowed: false,
+      comment: unavailable,
+      answer: unavailable,
+      control: unavailable,
+      steer: unavailable,
+    };
+  }
+  const outcome = async (
+    call: () => Promise<
+      AtomCommandResult<Omit<Extract<LinkedActionOutcome, { ok: true }>, "ok">, unknown>
+    >,
+  ): Promise<LinkedActionOutcome> => {
+    const result = await call();
+    if (result._tag === "Failure") {
+      return { ok: false, why: String(squashAtomCommandFailure(result)) };
+    }
+    return { ok: true, ...result.value };
+  };
+  return {
+    allowed,
+    controlAllowed,
+    comment: (taskId: string, text: string) =>
+      outcome(() => comment({ environmentId, input: { peerEnvironmentId, taskId, text } })),
+    answer: (
+      taskId: string,
+      replyTo: number,
+      answerBody: { readonly text: string } | { readonly option: string },
+    ) =>
+      outcome(() =>
+        answer({
+          environmentId,
+          input: { peerEnvironmentId, taskId, replyTo, answer: answerBody },
+        }),
+      ),
+    control: (taskId: string, action: "pause" | "resume") =>
+      outcome(() => control({ environmentId, input: { peerEnvironmentId, taskId, action } })),
+    steer: (taskId: string, text: string) =>
+      outcome(() => steer({ environmentId, input: { peerEnvironmentId, taskId, text } })),
+  };
+}
+
+/** What became of a setting only the owning machine changes: its new value, or why not. */
+type OwnerSettingOutcome = { readonly ok: true } | { readonly ok: false; readonly why: string };
+
+const ownerOutcome = <A>(result: AtomCommandResult<A, unknown>): OwnerSettingOutcome =>
+  result._tag === "Failure"
+    ? { ok: false, why: String(squashAtomCommandFailure(result)) }
+    : { ok: true };
+
+/** Sets whether a board of this environment is shared with the machines linked to it. */
+export function useSetBoardLinkedVisibility(environmentId: EnvironmentId | null) {
+  const set = useAtomCommand(deliveryEnvironment.setBoardLinkedVisibility, {
+    label: "board linked visibility",
+    reportFailure: false,
+  });
+  const person = usePersonName();
+  const allowed = useAtomValue(
+    deliveryEnvironment.setBoardLinkedVisibility.permissionAtom(environmentId ?? null),
+  );
+  return {
+    allowed,
+    set: (boardId: string, visibility: "shared" | "private"): Promise<OwnerSettingOutcome> =>
+      environmentId === null
+        ? Promise.resolve({ ok: false, why: "No environment is connected." })
+        : set({ environmentId, input: { boardId, visibility, by: person } }).then(ownerOutcome),
+  };
+}
+
+/** Sets whether a task of this environment is hidden from the machines linked to it. */
+export function useSetTaskLinkedHidden(environmentId: EnvironmentId | null) {
+  const set = useAtomCommand(deliveryEnvironment.setTaskLinkedHidden, {
+    label: "task linked hidden",
+    reportFailure: false,
+  });
+  const person = usePersonName();
+  const allowed = useAtomValue(
+    deliveryEnvironment.setTaskLinkedHidden.permissionAtom(environmentId ?? null),
+  );
+  return {
+    allowed,
+    set: (taskId: string, hidden: boolean): Promise<OwnerSettingOutcome> =>
+      environmentId === null
+        ? Promise.resolve({ ok: false, why: "No environment is connected." })
+        : set({ environmentId, input: { taskId, hidden, by: person } }).then(ownerOutcome),
   };
 }
 
@@ -620,10 +954,6 @@ export function useBoardControls(environment: string | null) {
   const update = useBoardStore((state) => state.updateBoard);
   return {
     setBoardSet: (boardSet: string) => update(environment, () => ({ boardSet })),
-    setBoardSelection: (value: string) => {
-      const patch = boardSelectionPatch(value);
-      if (patch) update(environment, () => patch);
-    },
     setView: (view: string) => update(environment, () => ({ view })),
     setFilters: (patch: Partial<BoardFilters>) =>
       update(environment, (current) => ({ filters: { ...current.filters, ...patch } })),
@@ -635,8 +965,6 @@ export function useBoardControls(environment: string | null) {
       update(environment, (current) => ({
         panelFolds: { ...current.panelFolds, [group]: folded },
       })),
-    setShared: (shared: boolean) => update(environment, () => ({ shared })),
-    setSharedBoardSet: (sharedBoardSet: string) => update(environment, () => ({ sharedBoardSet })),
   };
 }
 

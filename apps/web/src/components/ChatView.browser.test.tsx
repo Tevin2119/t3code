@@ -42,7 +42,11 @@ import { environmentContextRecord } from "~/lib/composerContextRecords";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { usePromptStashStore } from "~/promptStashStore";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import {
+  BOARD_TASK_THREAD_PANEL_VISIBILITY,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentShell } from "~/state/shell";
@@ -1126,6 +1130,7 @@ const boardTask = () => ({
   openTask: () => {},
   openTab: () => {},
   decisions: null,
+  discuss: null,
   thread: null,
   seats: { thread: () => null, rows: [] },
 });
@@ -1187,7 +1192,9 @@ async function renderBoardTaskLineage() {
         router: false,
       },
     );
-    useRightPanelStore.getState().setThreadPanelOpen(leadRef, "inline", true);
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(leadRef, "inline", true, BOARD_TASK_THREAD_PANEL_VISIBILITY);
     return {
       router,
       lineage: page.getByRole("region", { name: "Lineage" }),
@@ -1203,6 +1210,61 @@ async function renderBoardTaskLineage() {
     throw error;
   }
 }
+
+it("a board task's step a T3 restart cut short shows its line in the thread with no run", async () => {
+  await page.viewport(1400, 900);
+  const lead = threadWithHistory("task-cut-lead", 1);
+  using _environment = installFakeEnvironment([lead]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const task = parseTask({
+    id: "t7",
+    number: 7,
+    title: "Fix the sync",
+    state: "in-work",
+    lane: "implementation",
+    council: {
+      seats: [
+        {
+          seat: "builder",
+          activity: "stopped",
+          attempts: [
+            {
+              stage: "build",
+              state: "stopped",
+              reason: "interrupted: T3 restarted and cut this step short",
+              ended: "2026-11-27T10:00:00Z",
+            },
+          ],
+        },
+      ],
+    },
+    card: { id: "t7", number: 7, title: "Fix the sync", lane: "implementation" },
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${lead.id}`] }),
+  );
+  await router.load();
+  await using _screen = await render(
+    <BoardTaskContext value={{ ...boardTask(), task }}>
+      <AppRoot router={router} />
+    </BoardTaskContext>,
+    { router: false },
+  );
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  // The thread's own line, not the Task item's copy of it in the details panel.
+  await expect
+    .poll(() =>
+      [...document.querySelectorAll("[data-steps-cut-by-t3]")]
+        .filter((line) => line.closest("[data-thread-details-panel]") === null)
+        .map((line) => line.textContent),
+    )
+    .toEqual([
+      "T3 restarted and cut builder's build step short. It needs a person to check it before the work goes on.",
+    ]);
+});
 
 it("a board task's seat conversation is a lineage row that opens at its own route", async () => {
   await using view = await renderBoardTaskLineage();
@@ -1243,7 +1305,9 @@ it("a thread a board task's view shows in its own thread's place keeps the task'
   const leadRef = scopeThreadRef(ENVIRONMENT_ID, lead.id);
   // The task's tabs and its details are open on the task thread's panels; the seat's are empty.
   useRightPanelStore.getState().open(leadRef, "task-evidence");
-  useRightPanelStore.getState().setThreadPanelOpen(leadRef, "inline", true);
+  useRightPanelStore
+    .getState()
+    .setThreadPanelOpen(leadRef, "inline", true, BOARD_TASK_THREAD_PANEL_VISIBILITY);
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${seat.id}`] }),
   );
@@ -1267,9 +1331,11 @@ it("a thread a board task's view shows in its own thread's place keeps the task'
     .element(screen.getByRole("button", { name: "Task evidence", exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText("Execution and checkpoints")).toBeVisible();
-  // So are the details, whose Task item reads the board's task.
-  const taskItem = page.getByRole("region", { name: "Task #7", exact: true });
-  await expect.element(taskItem.getByText("Make the sync stop dropping rows.")).toBeVisible();
+  // So are the details, opened on the task thread; the task's facts are in the board's column.
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect
+    .element(page.getByRole("region", { name: "Task #7", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("a board task's thread opened by its own route keeps the task's tabs saved for its task view, out of sight", async () => {

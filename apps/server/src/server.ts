@@ -11,6 +11,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as BoardConversation from "./delivery/BoardConversation.ts";
+import * as BoardTaskSideChats from "./delivery/BoardTaskSideChats.ts";
 import * as BoardTaskThreads from "./delivery/BoardTaskThreads.ts";
 import * as BoardThreadRows from "./delivery/boardThreadRows.ts";
 import * as NativeIntake from "./delivery/NativeIntake.ts";
@@ -237,6 +238,7 @@ import { MuseUsageHome } from "@t3tools/provider-muse/server";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "./delivery/DeliveryService.ts";
 import * as TeamChatReadOnlyReactor from "./delivery/TeamChatReadOnlyReactor.ts";
@@ -352,7 +354,7 @@ const layerUsage = UsageService.layer.pipe(
 
 const layerDelivery = DeliveryService.layer(
   ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap,
-).pipe(Layer.provide(layerServerSettings));
+).pipe(Layer.provide(layerServerSettings), Layer.provide(ServerSecretStore.layer));
 
 const layerResourceDiagnostics = Layer.mergeAll(
   HostResources.layer,
@@ -781,10 +783,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* service.start();
       // Shares the board pass's claims, which keep each held step's task alive.
       yield* (yield* BoardTaskExecution.BoardTaskExecution).start();
+      yield* (yield* BoardTaskSideChats.BoardTaskSideChats).start();
     }),
   ).pipe(
     Layer.provide(BoardTaskExecution.layer.pipe(Layer.provide(IdAllocator.layer))),
     Layer.provideMerge(BoardTaskThreads.layer),
+    Layer.provideMerge(BoardTaskSideChats.layer),
     Layer.provide(BoardConversation.layer),
     Layer.provide(BoardThreadRows.layer),
     Layer.provide(EventStoreV2.layer),
@@ -1000,7 +1004,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
-  Layer.provide(BoardThreadTasks.layer),
+  Layer.provide(Layer.mergeAll(BoardThreadTasks.layer, BoardAgentTools.layer)),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),

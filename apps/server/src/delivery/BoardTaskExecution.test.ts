@@ -14,11 +14,13 @@ import { assert, it } from "@effect/vitest";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -38,6 +40,16 @@ import {
 } from "./boardThreadEngine.testkit.ts";
 import { boardTaskOf, boardTaskThreadId, boardTaskThreadMarker } from "./boardThreadMarker.ts";
 import * as DeliveryService from "./DeliveryService.ts";
+
+/** The delivery service the case runs on, holding the board approval key a server would. */
+const withBoardApprovalKey = (key: string | undefined) =>
+  Effect.provideServiceEffect(
+    DeliveryService.DeliveryService,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      return { ...delivery, boardApprovalKey: Effect.succeed(key) };
+    }),
+  );
 
 // Every case runs against the scratch engine's model of native attempts v2, through the delivery
 // service's real request path, over a thread store that keeps the committed messages, runs,
@@ -328,7 +340,10 @@ function boardClaims(engine: ScratchEngine) {
       holders.set(taskId, (answer.body as { holder: string }).holder);
       return true;
     });
-  return { calls, holdTask };
+  // Tasks whose board thread's heartbeat the board pass renewed, as BoardTaskThreads keeps them.
+  const beating = new Set<string>();
+  const heartbeatLive = (taskId: string) => Effect.sync(() => beating.has(taskId));
+  return { calls, holdTask, beating, heartbeatLive };
 }
 
 /** One server process: a fresh service over the same store, engine and claims. */
@@ -336,10 +351,9 @@ function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
   return BoardTaskExecution.make.pipe(
     Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
       holdTask: claims.holdTask,
+      heartbeatLive: claims.heartbeatLive,
     } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
-    Effect.provideService(HostProcess.Environment, {
-      [DeliveryService.BOARD_THREAD_KEY_VARIABLE]: "scratch approval passphrase",
-    }),
+    withBoardApprovalKey("scratch approval passphrase"),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(ENVIRONMENT),
     }),
@@ -421,6 +435,7 @@ function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
 /** The delivery service as the server runs it, with the scratch engine behind its HTTP client. */
 const deliveryLayer = (engine: ScratchEngine, prefix: string) =>
   Layer.fresh(DeliveryService.layer(deriveProviderInstanceConfigMap)).pipe(
+    Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
     Layer.provideMerge(Layer.succeed(HostProcess.Environment, {})),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix })),
     Layer.provideMerge(NodeServices.layer),
@@ -936,6 +951,90 @@ it.effect("advances no step without a live claim on its task, after a restart to
     assert.equal(engine.attempts.get("att-build")!.state, "claimed");
     assert.deepEqual(order(engine, "att-build"), ["native.claimed", "native.attached"]);
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-unheld-")));
+});
+
+it.effect("takes no lease for a waiting task's read-only step, after a restart too", () => {
+  // A board with a free slot: a claim would be granted, and must never be asked for.
+  const engine = scratchEngine();
+  engine.setBoard("work", "/work/repo");
+  engine.addTask({ id: "task-7", title: "Ship the export", lane: "queue", state: "queued" });
+  engine.writeLink("task-7", { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  engine.queueAttempt({
+    id: "att-triage",
+    task: "task-7",
+    stage: "triage",
+    kind: "comment",
+    seat: "triage",
+    access: "read-only",
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  return Effect.gen(function* () {
+    // Just restarted: no heartbeat has landed yet, so the step waits, unclaimed.
+    yield* (yield* service(store, claims)).reconcile();
+    assert.deepEqual(claims.calls, []);
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-triage"), []);
+    // The board pass's ack lands: the step advances, still with no lease.
+    claims.beating.add("task-7");
+    yield* (yield* service(store, claims)).reconcile();
+    assert.deepEqual(order(engine, "att-triage"), ["native.claimed", "native.attached"]);
+    assert.deepEqual(claims.calls, []);
+    assert.isNull(engine.leaseOf("task-7"));
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-heartbeat-restart-")));
+});
+
+it.effect("runs a read-only step under a live heartbeat with no lease, and no writer", () => {
+  // A task waiting for a slot: the engine takes no claim from it (the cap is reached).
+  const engine = scratchEngine({ cap: 0 });
+  engine.setBoard("work", "/work/repo");
+  engine.addTask({ id: "task-7", title: "Ship the export", lane: "queue", state: "queued" });
+  engine.writeLink("task-7", { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  engine.queueAttempt({
+    id: "att-triage",
+    task: "task-7",
+    stage: "triage",
+    kind: "comment",
+    seat: "triage",
+    access: "read-only",
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  return Effect.gen(function* () {
+    const execution = yield* service(store, claims);
+    // No heartbeat and no lease: nothing advances.
+    yield* execution.reconcile();
+    assert.deepEqual(order(engine, "att-triage"), []);
+    claims.calls.length = 0;
+    claims.beating.add("task-7");
+    yield* execution.reconcile();
+    // Under the heartbeat alone: claimed and sent, with no lease asked for or taken.
+    assert.deepEqual(order(engine, "att-triage"), ["native.claimed", "native.attached"]);
+    assert.deepEqual(claims.calls, []);
+    assert.isNull(engine.leaseOf("task-7"));
+    // A writer step of the same task still waits for a lease.
+    engine.queueAttempt({
+      id: "att-build",
+      task: "task-7",
+      stage: "build",
+      kind: "build",
+      seat: "dev",
+    });
+    yield* execution.reconcile();
+    assert.deepEqual(claims.calls, ["task-7"]);
+    assert.deepEqual(order(engine, "att-build"), []);
+    // So does a read-only step of a stage that is not read-only in the engine.
+    engine.queueAttempt({
+      id: "att-plan",
+      task: "task-7",
+      stage: "plan",
+      kind: "plan",
+      seat: "lead",
+      access: "read-only",
+    });
+    yield* execution.reconcile();
+    assert.deepEqual(order(engine, "att-plan"), []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-heartbeat-")));
 });
 
 it.effect("keeps a stage turn's id when only some of its seats were attached", () => {

@@ -1,6 +1,6 @@
-// A board task's conversation, made by the server once the engine shows the task in work. Engine
-// facts only: its lanes say what started and which thread each task holds, its teams say who
-// leads. This never starts a task, and no client asks it to make a thread.
+// A board task's conversation, made by the server once the engine shows the task submitted or in
+// work. Engine facts only: its lanes say what started and which thread each task holds, its teams
+// say who leads. This never starts a task, and no client asks it to make a thread.
 import {
   CommandId,
   DeliverySeatModels,
@@ -10,17 +10,22 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import { limitedLeadHandoffThreadId } from "@t3tools/shared/limitedSeat";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 
+import { ServerConfig } from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -29,6 +34,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as BoardConversation from "./BoardConversation.ts";
+import * as BoardTaskSideChats from "./BoardTaskSideChats.ts";
 import { boardTaskInWork, MOVED } from "./boardTaskWork.ts";
 import * as BoardThreadRows from "./boardThreadRows.ts";
 import {
@@ -53,8 +59,12 @@ const Card = Schema.Struct({
   set: Schema.optional(Schema.NullOr(Schema.String)),
   // Absent on an engine without the link: such an engine is never written to.
   boardThread: Schema.optional(Schema.NullOr(BoardThreadLink)),
+  // Absent on an engine before slice L2: its side chats are never recorded by the pass.
+  relatedThreads: readOrNull(Schema.Array(BoardTaskSideChats.RelatedThreadLink)),
   // A task split into parts: its parts get threads, never the parent (engine slice E1).
   split: readOrNull(Schema.Boolean),
+  // When a person submitted the task; null on a draft.
+  submitted: readOrNull(Schema.String),
   // Read only to make a thread: without them a task is held as `unreadable-card`.
   title: readOrNull(Schema.String),
   team: readOrNull(Schema.String),
@@ -103,6 +113,7 @@ const Refusal = Schema.Struct({
 const Linked = Schema.Struct({ boardThread: BoardThreadLink });
 const Detail = Schema.Struct({ boardThread: Schema.NullOr(BoardThreadLink) });
 const Claimed = Schema.Struct({ holder: Schema.String });
+const Acked = Schema.Struct({ heartbeatMs: Schema.Number });
 
 const decodeLanes = Schema.decodeUnknownEffect(Lanes);
 const decodeCard = Schema.decodeUnknownResult(Card);
@@ -112,6 +123,7 @@ const decodeRefusal = Schema.decodeUnknownOption(Refusal);
 const decodeLinked = Schema.decodeUnknownEffect(Linked);
 const decodeDetail = Schema.decodeUnknownOption(Detail);
 const decodeClaimed = Schema.decodeUnknownOption(Claimed);
+const decodeAcked = Schema.decodeUnknownOption(Acked);
 /** What a task's own detail says of where it stands: all a card is judged by when it can't be read. */
 const TaskStanding = Schema.Struct({
   state: Schema.String,
@@ -123,6 +135,9 @@ const TaskStanding = Schema.Struct({
 type TaskStanding = typeof TaskStanding.Type;
 const decodeStanding = Schema.decodeUnknownOption(TaskStanding);
 const decodeSelection = Schema.decodeUnknownEffect(ModelSelection);
+const SubmitSince = Schema.fromJsonString(Schema.Struct({ since: Schema.Number }));
+const decodeSince = Schema.decodeUnknownOption(SubmitSince);
+const encodeSince = Schema.encodeEffect(SubmitSince);
 
 /** Every task of every board, with each card's link joined once by the engine. */
 export const LANES_PATH = "/api/lanes?view=development&set=all";
@@ -148,11 +163,33 @@ const dutyOf = (stages: unknown) =>
         ? ("build" as const)
         : undefined;
 
+/** The most heartbeats of one pass in flight: the engine checks two approval keys at once. */
+const ACK_CONCURRENCY = 2;
+
 /** The most participants a lineup takes (`DeliveryOrchestrationConfig`). */
 const MAX_PARTICIPANTS = 12;
 
-/** A task in work with no conversation: this pass links it to its thread. */
-const awaitsThread = (card: Card) => card.boardThread === null && boardTaskInWork(card);
+// Lanes of a submitted task that waits for a slot. `intake` and `ready` are an older engine's.
+const WAITING = new Set(["queue", "intake", "ready"]);
+
+/** Submitted since this build first ran here: only such a task's thread is made at submit. */
+const submittedSince = (card: Card, since: number) =>
+  card.submitted != null && Date.parse(card.submitted) >= since;
+
+/**
+ * A new submission waiting for a slot: it gets its thread now, idle and with no claim, so it
+ * starts no turn and holds no slot. A task submitted earlier gets its thread when it is in work.
+ */
+const waitsSinceSubmit = (card: Card, since: number) =>
+  WAITING.has(card.lane) &&
+  !MOVED.has(card.state) &&
+  boardTaskFinishedBy(card) === null &&
+  card.split !== true &&
+  submittedSince(card, since);
+
+/** A task submitted or in work with no conversation: this pass links it to its thread. */
+const awaitsThread = (card: Card, since: number) =>
+  card.boardThread === null && (boardTaskInWork(card) || waitsSinceSubmit(card, since));
 
 /**
  * How a thread this server made stands with its task, as the engine's lanes show it: `linked` is
@@ -232,6 +269,11 @@ export class BoardTaskThreads extends Context.Service<
      * engine never takes the step for abandoned while T3 works it.
      */
     readonly holdTask: (taskId: string, threadId: ThreadId) => Effect.Effect<boolean>;
+    /**
+     * Whether the engine renewed this thread's heartbeat on its task within its window, by this
+     * server's clock from when the ack was sent. Not a lease: it holds no slot.
+     */
+    readonly heartbeatLive: (taskId: string, threadId: ThreadId) => Effect.Effect<boolean>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/delivery/BoardTaskThreads") {}
@@ -255,15 +297,40 @@ export const make = Effect.gen(function* () {
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const rows = yield* BoardThreadRows.BoardThreadRows;
   const conversation = yield* BoardConversation.BoardConversation;
+  const sideChats = yield* BoardTaskSideChats.BoardTaskSideChats;
   const swaps = yield* LimitedSeatSwap.LimitedSeatSwap;
-  const hostEnvironment = yield* HostProcess.Environment;
   const lock = yield* Semaphore.make(1);
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig;
+  // When this build first ran here, stamped once: tasks submitted before it are not backfilled,
+  // and a restart never moves the line.
+  const sincePath = path.join(config.stateDir, "delivery-board-submit-since.json");
+  const stamped = yield* fileSystem.readFileString(sincePath).pipe(
+    Effect.map(decodeSince),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+  const since = Option.isSome(stamped) ? stamped.value.since : yield* Clock.currentTimeMillis;
+  if (Option.isNone(stamped))
+    yield* encodeSince({ since }).pipe(
+      Effect.flatMap((contents) => writeFileStringAtomically({ filePath: sincePath, contents })),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("When board threads start at submit could not be saved.", { cause }),
+      ),
+    );
   // The token of each claim this server holds. It is kept in memory only: after a restart the
   // old lease lapses within its window and the task is claimed again, still by the same thread.
   const holders = new Map<string, string>();
   const told = new Map<string, BoardThreadHold>();
   const toldTeamless = new Set<string>();
   const toldUnread = new Map<string, string>();
+  // Each linked thread's last renewed heartbeat, and the threads the engine refused one for
+  // (`conflict`, `moved`, `not-found`), by task. A refusal holds until the task's link or state
+  // changes; the relink, moved and deleted handling of the pass settles the thread meanwhile.
+  const beats = new Map<string, { readonly threadId: string; readonly at: number; ms: number }>();
+  const unbeaten = new Map<string, string>();
 
   const engine = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.mapError((cause) => new BoardTaskThreadsError({ reason: "engine", cause })));
@@ -478,6 +545,7 @@ export const make = Effect.gen(function* () {
       readonly folders: ReadonlyMap<string, string>;
       readonly key: string | undefined;
       readonly revisions: ReadonlyMap<string, number>;
+      readonly linked: Map<string, Card>;
     },
   ) {
     if (!card.set) return "no-board" as const;
@@ -520,6 +588,7 @@ export const make = Effect.gen(function* () {
     // person archived it. Restoring it from the board's archive is what lets it be linked.
     if (created.thread.archivedAt !== null) return "archived-thread" as const;
     if (context.key === undefined) return "no-key" as const;
+    const inWork = boardTaskInWork(card);
     const { boardThread, hold } = yield* linkThread({
       task,
       threadId,
@@ -527,7 +596,14 @@ export const make = Effect.gen(function* () {
       environmentId: context.environmentId,
       key: context.key,
     });
-    if (boardThread?.environmentId === context.environmentId && boardThread.threadId === threadId)
+    if (boardThread) context.linked.set(card.id, { ...card, boardThread });
+    // A task waiting for a slot holds no claim and is sent nothing: its thread stays idle until
+    // the engine's brief, sent in the task's worktree, once it is in work.
+    if (
+      inWork &&
+      boardThread?.environmentId === context.environmentId &&
+      boardThread.threadId === threadId
+    )
       yield* holdClaim(card.id, context.environmentId, threadId);
     return hold;
   });
@@ -664,6 +740,73 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  /**
+   * The board threads linked from here whose heartbeat is renewed (slice S2): unfinished and not
+   * moved. Heartbeats and refusals of any other task are forgotten.
+   */
+  const beating = (cards: ReadonlyMap<string, Card>, environmentId: EnvironmentId) => {
+    const linked = new Map<string, { readonly threadId: string; readonly mark: string }>();
+    for (const [taskId, card] of cards) {
+      const link = card.boardThread;
+      if (
+        link?.environmentId !== environmentId ||
+        MOVED.has(card.state) ||
+        boardTaskFinishedBy(card) !== null
+      )
+        continue;
+      linked.set(taskId, { threadId: link.threadId, mark: `${link.threadId}\u0000${card.state}` });
+    }
+    for (const taskId of beats.keys()) if (!linked.has(taskId)) beats.delete(taskId);
+    for (const [taskId, mark] of unbeaten)
+      if (linked.get(taskId)?.mark !== mark) unbeaten.delete(taskId);
+    return linked;
+  };
+
+  /**
+   * Renews the heartbeat of each thread given, a few at a time. It takes no lease and no slot. No
+   * answer leaves a task's last heartbeat to lapse, and fails nothing.
+   */
+  const ackThreads = Effect.fn("BoardTaskThreads.ackThreads")(function* (input: {
+    readonly linked: ReadonlyMap<string, { readonly threadId: string; readonly mark: string }>;
+    readonly environmentId: EnvironmentId;
+    readonly key: string;
+  }) {
+    const { linked, environmentId, key } = input;
+    const due = [...linked].filter(([taskId]) => !unbeaten.has(taskId));
+    let refused = 0;
+    yield* Effect.forEach(
+      due,
+      Effect.fnUntraced(function* ([taskId, { threadId, mark }]) {
+        const sentAt = yield* Clock.currentTimeMillis;
+        const acked = yield* delivery
+          .boardThreadAct({
+            method: "POST",
+            path: `/api/tasks/${taskId}/board-thread/ack`,
+            body: { environmentId, threadId, setBy: environmentId, key },
+          })
+          .pipe(Effect.result);
+        if (acked._tag === "Success") {
+          const window = decodeAcked(acked.success.body);
+          if (Option.isSome(window))
+            beats.set(taskId, { threadId, at: sentAt, ms: window.value.heartbeatMs });
+          return;
+        }
+        const refusal = refusalOf(acked.failure);
+        if (
+          refusal.code === "conflict" ||
+          refusal.code === "moved" ||
+          refusal.code === "not-found"
+        ) {
+          beats.delete(taskId);
+          unbeaten.set(taskId, mark);
+        } else if (refusal.status === 403) refused += 1;
+      }),
+      { concurrency: ACK_CONCURRENCY, discard: true },
+    );
+    if (refused > 0)
+      yield* Effect.logWarning("The engine refused board thread heartbeats.", { tasks: refused });
+  });
+
   const reconcile = Effect.fn("BoardTaskThreads.reconcile")(
     function* () {
       const holds = new Map<string, BoardThreadHold>();
@@ -707,8 +850,12 @@ export const make = Effect.gen(function* () {
         yield* conversation.settleSteers({ standings: new Map(linked), environmentId });
         return holds;
       }
-      const starting = [...cards.values()].filter(awaitsThread);
-      const key = hostEnvironment[DeliveryService.BOARD_THREAD_KEY_VARIABLE] || undefined;
+      const starting = [...cards.values()].filter((card) => awaitsThread(card, since));
+      const key = yield* delivery.boardApprovalKey;
+      // Every pass renews each heartbeat first, so after a restart the threads beat again before
+      // this pass or a step's pass decides anything on them.
+      const linked = beating(cards, environmentId);
+      if (key !== undefined) yield* ackThreads({ linked, environmentId, key });
       // Read at most once a pass, and only by a pass that needs the seats.
       const teamsOf = yield* Effect.cached(
         engine(delivery.read({ path: "/api/teams" })).pipe(
@@ -716,6 +863,7 @@ export const make = Effect.gen(function* () {
         ),
       );
       if (starting.length > 0) {
+        const newLinks = new Map<string, Card>();
         const revisions = new Map(
           (yield* local(rows.list({ archived: false }))).map((row) => [row.threadId, row.revision]),
         );
@@ -736,9 +884,18 @@ export const make = Effect.gen(function* () {
                   folders,
                   key,
                   revisions,
+                  linked: newLinks,
                 });
           if (hold !== null) holds.set(card.id, hold);
         }
+        // A thread linked in this pass beats in it, not a pass later.
+        const linkedNow = new Map(
+          [...beating(new Map([...cards, ...newLinks]), environmentId)].filter(
+            ([taskId]) => !linked.has(taskId),
+          ),
+        );
+        if (key !== undefined && linkedNow.size > 0)
+          yield* ackThreads({ linked: linkedNow, environmentId, key });
       }
       const openThreads = yield* local(rows.list({ archived: false }));
       const standings = yield* standingsOf(cards, openThreads);
@@ -760,8 +917,10 @@ export const make = Effect.gen(function* () {
       yield* refreshTeams({ cards, openThreads, teams: teamsOf });
       // Moved tasks are worked on another machine: their conversation is not told from here.
       const mirrored = [...cards.values()].filter((card) => !MOVED.has(card.state));
-      if (key !== undefined)
+      if (key !== undefined) {
         yield* conversation.sync({ cards: mirrored, steering, environmentId, key });
+        yield* sideChats.sync({ cards, environmentId, key });
+      }
       // Again, so words the mirror saw this pass are told in it.
       yield* conversation.settleSteers({ standings, environmentId });
       for (const [task, hold] of holds) {
@@ -794,7 +953,14 @@ export const make = Effect.gen(function* () {
     yield* holdClaim(taskId, yield* identity.getEnvironmentId, threadId);
     return holders.has(taskId);
   });
-  return BoardTaskThreads.of({ reconcile, holdTask, start });
+  const heartbeatLive = (taskId: string, threadId: ThreadId) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.map((now) => {
+        const beat = beats.get(taskId);
+        return beat?.threadId === threadId && now - beat.at < beat.ms;
+      }),
+    );
+  return BoardTaskThreads.of({ reconcile, holdTask, heartbeatLive, start });
 });
 
 export const layer = Layer.effect(BoardTaskThreads, make);

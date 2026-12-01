@@ -3,7 +3,12 @@ import { GlobalMergePermission } from "./MergePermissionControls";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { ThreadId, type EnvironmentId, type DeliveryReleaseChannel } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type DeliveryEngineControlInput,
+  type DeliveryReleaseChannel,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { PowerIcon } from "lucide-react";
 import { useProjects } from "../../state/entities";
@@ -21,7 +26,7 @@ import {
   requireDeliveryUpdateReceipt,
 } from "../../lib/deliveryEngineControl";
 import { useEnvironment } from "../../state/environments";
-import { useDeliveryAct, useDeliveryRead } from "../../state/delivery";
+import { useDeliveryAct, useDeliveryRead, useSavedKeyEngineControl } from "../../state/delivery";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { terminalEnvironment } from "../../state/terminal";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -195,12 +200,30 @@ function EngineControl(props: {
   );
   const health = useDeliveryRead(environmentId, "/api/health", { pollMs: 5000 });
   const act = useDeliveryAct(environmentId, "engine control");
+  const [approval, setApproval] = useState("");
+  const savedKey = useSavedKeyEngineControl(environmentId);
+  // Every keyed control: with the key saved on the server when there is one, else the one typed.
+  const keyed = (input: DeliveryEngineControlInput) =>
+    savedKey.usable
+      ? savedKey.run(input)
+      : act(
+          input.action === "stop" || input.action === "restart"
+            ? "/api/engine/lifecycle"
+            : input.action === "channel"
+              ? "/api/engine/channel"
+              : input.action === "later"
+                ? "/api/engine/update/later"
+                : "/api/engine/update",
+          input.action === "stop" || input.action === "restart"
+            ? { key: approval, action: input.action }
+            : { key: approval, commit: input.commit, channel: input.channel },
+        );
+  const keyReady = savedKey.usable || approval !== "";
   const configuration = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const terminalOpen = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
   const terminalWrite = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
   const threadRef = scopeThreadRef(environmentId, ENGINE_THREAD);
-  const [approval, setApproval] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -224,14 +247,11 @@ function EngineControl(props: {
     setProblem(null);
     setNotice(null);
     // A promise chain instead of try/finally keeps this component compiled.
-    const problem = await act(
-      action === "channel"
-        ? "/api/engine/channel"
-        : action === "later"
-          ? "/api/engine/update/later"
-          : "/api/engine/update",
-      { key: approval, commit: versions.available?.commit, channel },
-    )
+    const problem = await keyed({
+      action,
+      ...(versions.available?.commit === undefined ? {} : { commit: versions.available.commit }),
+      ...(channel === undefined ? {} : { channel }),
+    })
       .then((result) => {
         if (!result.ok) return result.why;
         if (action === "update") {
@@ -260,6 +280,22 @@ function EngineControl(props: {
     inFlight.current = false;
   };
 
+  // Asks the engine's launcher to look for a newer main now. The engine bounds how often.
+  const checkMain = async () => {
+    if (inFlight.current || awaitingUpdate) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    const result = await act("/api/engine/check");
+    if (result.ok) {
+      setNotice("The engine is checking main now. The result appears under Main check.");
+      health.refresh();
+    } else setProblem(result.why);
+    setBusy(false);
+    inFlight.current = false;
+  };
+
   const control = async (action: "start" | "stop" | "restart") => {
     if (inFlight.current || awaitingUpdate) return;
     inFlight.current = true;
@@ -269,7 +305,7 @@ function EngineControl(props: {
     const problem = await controlDeliveryEngine(action, {
       launcherOwned: summary.launcherOwned,
       lifecycle: async (action) => {
-        const result = await act("/api/engine/lifecycle", { key: approval, action });
+        const result = await keyed({ action });
         if (!result.ok) throw new Error(result.why);
         return result.body;
       },
@@ -384,10 +420,24 @@ function EngineControl(props: {
                   ) : null}
                 </dl>
                 <p>{deliveryEngineDiagnostics(health.body).freshness}</p>
-                {versions?.mainCheck ? (
-                  <p className="text-xs text-muted-foreground">
-                    Main check ({versions.mainCheck.at}): {versions.mainCheck.reason}
-                  </p>
+                {versions?.mainCheck || summary.canCheckMain ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <p>
+                      {versions?.mainCheck
+                        ? `Main check (${versions.mainCheck.at}): ${versions.mainCheck.reason}`
+                        : "Main has not been checked yet."}
+                    </p>
+                    {summary.canCheckMain ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busy || awaitingUpdate}
+                        onClick={() => void checkMain()}
+                      >
+                        Check now
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
                 {updateStatus.kind === "idle" || updateStatus.kind === "unknown" ? (
                   <p role="status">{updateStatus.text}</p>
@@ -444,6 +494,9 @@ function EngineControl(props: {
                     ? "Use the approval passphrase you set for this PaperClip engine. It survives restarts."
                     : "Use the approval key printed in this engine's terminal."}{" "}
                   This is not a T3 pairing code.
+                  {savedKey.usable
+                    ? " Engine controls use the approval key saved in Settings, so they need no passphrase here."
+                    : null}
                 </p>
                 <Input
                   type="password"
@@ -488,7 +541,7 @@ function EngineControl(props: {
                     size="sm"
                     variant="outline"
                     disabled={
-                      busy || awaitingUpdate || stopping || !approval || !summary.launcherOwned
+                      busy || awaitingUpdate || stopping || !keyReady || !summary.launcherOwned
                     }
                     onClick={() => void control("stop")}
                   >
@@ -498,7 +551,7 @@ function EngineControl(props: {
                     size="sm"
                     variant="outline"
                     disabled={
-                      busy || awaitingUpdate || stopping || !approval || !summary.launcherOwned
+                      busy || awaitingUpdate || stopping || !keyReady || !summary.launcherOwned
                     }
                     onClick={() => void control("restart")}
                   >
@@ -523,7 +576,7 @@ function EngineControl(props: {
                     onValueChange={(value: DeliveryReleaseChannel | null) => {
                       if (value) void releaseAction("channel", value);
                     }}
-                    disabled={busy || awaitingUpdate || stopping || !approval}
+                    disabled={busy || awaitingUpdate || stopping || !keyReady}
                   >
                     <SelectTrigger size="sm" aria-label="Engine release channel">
                       <SelectValue />
@@ -560,7 +613,7 @@ function EngineControl(props: {
                       <Button
                         size="sm"
                         disabled={
-                          busy || awaitingUpdate || stopping || !approval || !versions.managed
+                          busy || awaitingUpdate || stopping || !keyReady || !versions.managed
                         }
                         onClick={() => void releaseAction("update")}
                       >
@@ -570,7 +623,7 @@ function EngineControl(props: {
                         size="sm"
                         variant="outline"
                         disabled={
-                          busy || awaitingUpdate || stopping || !approval || versions.deferred
+                          busy || awaitingUpdate || stopping || !keyReady || versions.deferred
                         }
                         onClick={() => void releaseAction("later")}
                       >

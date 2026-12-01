@@ -1,3 +1,5 @@
+import { filterPeerThreadRows } from "../../../delivery/linkedThreadAccess.ts";
+import * as DeliveryService from "../../../delivery/DeliveryService.ts";
 import {
   CommandId,
   MessageId,
@@ -462,12 +464,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : runtimeMode;
         if (!replaying) {
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-          startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
-            modelSelection,
-            supportedRuntimeModes: providers.find(
-              (provider) => provider.instanceId === modelSelection.instanceId,
-            )?.supportedRuntimeModes,
-          });
+          const provider = providers.find(
+            (candidate) => candidate.instanceId === modelSelection.instanceId,
+          );
+          startedRuntimeMode = yield* resolveRuntimeMode(
+            startedRuntimeMode,
+            input.runtimeMode,
+            {
+              modelSelection,
+              supportedRuntimeModes: provider?.supportedRuntimeModes,
+              runtimeModes: provider?.runtimeModes,
+            },
+            runtimeMode,
+          );
         }
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,
@@ -494,6 +503,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           createdBy: "agent",
           creationSource: "mcp",
           ...(linkOrigin === undefined ? {} : { linkOrigin }),
+          ...(caller === undefined ? {} : { launchedFromThreadId: caller.id }),
           // Kept only alongside linkOrigin: thread.create drops it otherwise.
           ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
           // A link's word for it, like `delegatedFrom`: nothing else may name a run.
@@ -531,6 +541,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
           projectId: thread.projectId,
           modelSelection: thread.modelSelection,
+          runtimeMode: thread.runtimeMode,
           runId: run?.id ?? null,
           status: run?.status ?? null,
         };
@@ -636,11 +647,27 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         });
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
-      return yield* mutateProjectWithClone(projects, clones, {
-        ...input,
-        type: "project.delete",
-        commandId: yield* newCommandId(),
-      }).pipe(Effect.mapError(projectFailure));
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const delivery = Option.getOrUndefined(
+        yield* Effect.serviceOption(DeliveryService.DeliveryService),
+      );
+      return yield* mutateProjectWithClone(
+        projects,
+        clones,
+        {
+          ...input,
+          type: "project.delete",
+          commandId: yield* newCommandId(),
+        },
+        McpInvocationContext.isLinkedDeliveryCaller(scope) && input.force === true
+          ? (threads, projections) =>
+              filterPeerThreadRows(scope, threads, (thread) => thread, projections, delivery).pipe(
+                Effect.map((visible) => visible.length === threads.length),
+                // Threads whose visibility is unknown might be hidden, so the delete waits.
+                Effect.orElseSucceed(() => false),
+              )
+          : undefined,
+      ).pipe(Effect.mapError(projectFailure));
     }),
   ),
   t3_project_clone: McpToolAccess.writesEnvironment(

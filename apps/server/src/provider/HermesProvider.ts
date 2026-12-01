@@ -12,11 +12,15 @@ import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { hermesModelSlug } from "./acp/HermesAcpSupport.ts";
+import { hermesHome } from "./hermesUsageLimits.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -40,43 +44,24 @@ const HERMES_PRESENTATION = {
   supportsConversationRollback: false,
 } as const;
 
-// For a model Hermes was not asked about: the same one entry, with no level named.
-const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
-  optionDescriptors: [
-    {
-      id: "reasoning",
-      label: "Reasoning",
-      type: "select",
-      options: [
-        { id: ACP_OPTION_HARNESS_DEFAULT, label: "Uses Hermes configuration", isDefault: true },
-      ],
-      currentValue: ACP_OPTION_HARNESS_DEFAULT,
-    },
-  ],
-});
-
 // Cold Python startup competes with the other harness probes on Windows.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
 
-/**
- * Stand-in used before the CLI answers, or when its config cannot be read. The
- * slug is the alias that means "whatever Hermes is configured with", so picking
- * it sends no model id over ACP.
- */
-const HERMES_FALLBACK_MODELS: ReadonlyArray<ServerProviderModel> = [
-  {
-    slug: HERMES_DEFAULT_MODEL,
-    name: "Hermes default",
-    isCustom: false,
-    isDefault: true,
-    capabilities: EMPTY_CAPABILITIES,
-  },
-];
+// The option `hermes acp` offers per session (0.23.5). An older Hermes offers none, and a level
+// its session does not list is not sent, so this is what the picker shows and no more.
+const HERMES_REASONING_OPTION_ID = "reasoning_effort";
+const HERMES_REASONING_LEVELS = [
+  ["none", "None"],
+  ["minimal", "Minimal"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra high"],
+  ["max", "Max"],
+  ["ultra", "Ultra"],
+] as const;
 
-// Hermes ACP ignores reasoning flags and has no session option, so the picker sends nothing.
-// Per-model overrides prevent naming a single effective level.
-const HERMES_REASONING_OPTION_ID = "reasoning";
-
+// A level set for one model outranks the general one, so the default then names none.
 export function hermesReasoningCapabilities(
   configured: { readonly level: string | undefined; readonly perModel: boolean } | undefined,
 ): ModelCapabilities {
@@ -93,12 +78,31 @@ export function hermesReasoningCapabilities(
             label: level ? `Uses Hermes configuration (${level})` : "Uses Hermes configuration",
             isDefault: true,
           },
+          ...HERMES_REASONING_LEVELS.map(([id, label]) => ({ id, label })),
         ],
         currentValue: ACP_OPTION_HARNESS_DEFAULT,
       },
     ],
   });
 }
+
+// For a model Hermes was not asked about: the same choices, with no configured level named.
+const EMPTY_CAPABILITIES = hermesReasoningCapabilities(undefined);
+
+/**
+ * Stand-in used before the CLI answers, or when its config cannot be read. The
+ * slug is the alias that means "whatever Hermes is configured with", so picking
+ * it sends no model id over ACP.
+ */
+const HERMES_FALLBACK_MODELS: ReadonlyArray<ServerProviderModel> = [
+  {
+    slug: HERMES_DEFAULT_MODEL,
+    name: "Hermes default",
+    isCustom: false,
+    isDefault: true,
+    capabilities: EMPTY_CAPABILITIES,
+  },
+];
 
 export interface HermesRuntimeConfig {
   readonly provider: string;
@@ -121,17 +125,52 @@ export function parseHermesAuthStatus(output: string): boolean {
   return /:\s*logged in\b/i.test(output);
 }
 
+const decodeProviderModelsCache = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Record(Schema.String, Schema.Struct({ models: Schema.Array(Schema.String) })),
+  ),
+);
+
+/** The models Hermes' own picker lists for a provider, from its model cache file. */
+export function parseHermesProviderModels(
+  contents: string,
+  provider: string,
+): ReadonlyArray<string> {
+  const cache = Option.getOrUndefined(decodeProviderModelsCache(contents));
+  return cache?.[provider.trim().toLowerCase()]?.models ?? [];
+}
+
+/** Read from disk: listing models over ACP would start an agent on every probe. */
+const readHermesProviderModels = Effect.fn("readHermesProviderModels")(function* (
+  provider: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fs
+    .readFileString(path.join(hermesHome(environment, path), "provider_models_cache.json"))
+    .pipe(
+      Effect.map((contents) => parseHermesProviderModels(contents, provider)),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+});
+
 /**
- * The configured pair as the one built-in model. It carries the default alias
- * so a thread that never picked a model resolves to it, and `provider:model` is
- * the id `hermes acp` reports and accepts.
+ * The configured pair, then the other models Hermes lists for that provider. The configured
+ * pair carries the default alias so a thread that never picked a model resolves to it, and
+ * `provider:model` is the id `hermes acp` reports and accepts.
  */
 export function hermesModelsFromRuntimeConfig(
   runtime: HermesRuntimeConfig | undefined,
+  providerModels: ReadonlyArray<string> = [],
 ): ReadonlyArray<ServerProviderModel> {
   if (runtime === undefined) return HERMES_FALLBACK_MODELS;
   const slug = hermesModelSlug(runtime.provider, runtime.model);
   if (!slug) return HERMES_FALLBACK_MODELS;
+  const capabilities = hermesReasoningCapabilities(runtime.reasoning);
+  const others = [...new Set(providerModels.map((model) => model.trim()))].filter(
+    (model) => model.length > 0 && hermesModelSlug(runtime.provider, model) !== slug,
+  );
   return [
     {
       slug,
@@ -139,8 +178,14 @@ export function hermesModelsFromRuntimeConfig(
       isCustom: false,
       isDefault: true,
       aliases: [HERMES_DEFAULT_MODEL],
-      capabilities: hermesReasoningCapabilities(runtime.reasoning),
+      capabilities,
     },
+    ...others.map((model) => ({
+      slug: hermesModelSlug(runtime.provider, model),
+      name: model,
+      isCustom: false,
+      capabilities,
+    })),
   ];
 }
 
@@ -272,7 +317,11 @@ export const buildInitialHermesProviderSnapshot = Effect.fn("buildInitialHermesP
 export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(function* (
   hermesSettings: HermesSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  ServerProviderDraft,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = hermesModelsFromSettings(hermesSettings.customModels);
 
@@ -374,7 +423,10 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
 
   const models = hermesModelsFromSettings(
     hermesSettings.customModels,
-    hermesModelsFromRuntimeConfig(runtime),
+    hermesModelsFromRuntimeConfig(
+      runtime,
+      yield* readHermesProviderModels(runtime.provider, environment),
+    ),
   );
   const status = yield* runHermesCliValue(
     hermesSettings,

@@ -38,18 +38,6 @@ describe("each environment's board", () => {
     });
     expect(boardPreferencesOf(store.getState(), "windows").boardSet).toBe("windows-work");
   });
-  it("does not carry shared boards into another environment's local task list", () => {
-    const store = createStore<BoardState>()(createBoardState);
-    store.getState().updateBoard("mac", () => ({ shared: true, sharedBoardSet: "shared-pilot" }));
-    expect(boardPreferencesOf(store.getState(), "windows")).toMatchObject({
-      shared: false,
-      sharedBoardSet: "",
-    });
-    expect(boardPreferencesOf(store.getState(), "mac")).toMatchObject({
-      shared: true,
-      sharedBoardSet: "shared-pilot",
-    });
-  });
   it("applies a late board creation to the environment that requested it", () => {
     const store = createStore<BoardState>()(createBoardState);
     store.getState().setDeliveryEnvironment("windows");

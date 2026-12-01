@@ -52,7 +52,8 @@ export function TaskMenu(props: {
   readonly actions: ReadonlyArray<string>;
   readonly taskActions: Pick<ReturnType<typeof useTaskActions>, "busy" | "run" | "moveTo">;
   readonly onCreateTask: () => void;
-  readonly onAllocate: () => void;
+  /** Opens a side chat of the task's thread; null where none can start. */
+  readonly onDiscuss: (() => void) | null;
   readonly onChanged: () => void;
   /** Why a board move was refused, for the line under the header; null clears it. */
   readonly onProblem: (why: string | null) => void;
@@ -126,12 +127,14 @@ export function TaskMenu(props: {
               help="Make this chat a task; nothing starts yet."
             />
           ) : null}
-          <Action
-            disabled={taskActions.busy}
-            onClick={props.onAllocate}
-            label="Allocate"
-            help="Choose the machine for it, or follow its move."
-          />
+          {props.onDiscuss ? (
+            <Action
+              onClick={props.onDiscuss}
+              label="Discuss in a thread"
+              help="A side chat of this task's thread. What is said there does not reach the task."
+              data-task-discuss
+            />
+          ) : null}
           {props.actions.map((action) => (
             <Action
               key={action}

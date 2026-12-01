@@ -37,7 +37,7 @@ function menu(props: Partial<Parameters<typeof TaskMenu>[0]> = {}) {
       actions={["pause"]}
       taskActions={{ busy: false, run: vi.fn(), moveTo: vi.fn() }}
       onCreateTask={() => {}}
-      onAllocate={() => {}}
+      onDiscuss={null}
       onChanged={() => {}}
       onProblem={() => {}}
       {...props}
@@ -49,15 +49,11 @@ const open = () => page.getByRole("button", { name: "What can be done with this 
 
 it("names each action with what it does, and runs it on the task", async () => {
   const run = vi.fn();
-  const onAllocate = vi.fn();
   const subject = task();
   await using _screen = await render(
-    menu({ task: subject, taskActions: { busy: false, run, moveTo: vi.fn() }, onAllocate }),
+    menu({ task: subject, taskActions: { busy: false, run, moveTo: vi.fn() } }),
   );
   await open();
-  await expect
-    .element(page.getByText("Choose the machine for it, or follow its move."))
-    .toBeVisible();
   await expect
     .element(
       page.getByText(
@@ -67,9 +63,6 @@ it("names each action with what it does, and runs it on the task", async () => {
     .toBeVisible();
   await page.getByRole("menuitem", { name: /^Pause/ }).click();
   expect(run).toHaveBeenCalledWith(subject.card, "pause");
-  await open();
-  await page.getByRole("menuitem", { name: /^Allocate/ }).click();
-  expect(onAllocate).toHaveBeenCalledOnce();
 });
 
 it("leaves the source conversation to the Task item's Made from row, even for a task filed from one", async () => {
@@ -77,7 +70,7 @@ it("leaves the source conversation to the Task item's Made from row, even for a 
     menu({ task: task({ source: { kind: "thread", ref: "env-source/filed-from" } }) }),
   );
   await open();
-  await expect.element(page.getByRole("menuitem", { name: /^Allocate/ })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: /^Pause/ })).toBeVisible();
   await expect
     .element(page.getByRole("menuitem", { name: /Inspect source workspace/ }))
     .not.toBeInTheDocument();

@@ -20,6 +20,7 @@ import {
   resolveCompatibleRuntimeMode,
   resolveRuntimeModeOptions,
   runtimeModeConfig,
+  type RuntimeModeSupport,
 } from "./chat/runtimeModeConfig";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -29,6 +30,8 @@ export function ComposerContextPermissions(props: {
   environmentId: EnvironmentId | null;
   runtimeMode: RuntimeMode;
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  /** The one provider's modes with their reasons; undefined for a multi-model send. */
+  runtimeModeSupport?: RuntimeModeSupport;
   /** The one provider this draft sends to and its folder; undefined for a multi-model send. */
   instanceId: ProviderInstanceId | undefined;
   cwd: string | null;
@@ -85,6 +88,7 @@ export function ComposerContextPermissions(props: {
           <ComposerPermissionsSection
             runtimeMode={mode}
             runtimeModeOptions={options}
+            runtimeModeSupport={props.runtimeModeSupport}
             onRuntimeModeChange={props.onRuntimeModeChange}
           />
         </RuntimeModeLimitsTargetContext>

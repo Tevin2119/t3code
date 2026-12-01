@@ -1,0 +1,941 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  type DeploymentAgentWriteInput,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { assert, it } from "@effect/vitest";
+import * as TestClock from "effect/testing/TestClock";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { BoardAgentTools, actorOf, layer } from "./BoardAgentTools.ts";
+import { agentEngine, agentEngineHttp, type AgentEngine } from "./boardAgentEngine.testkit.ts";
+import * as DeliveryService from "./DeliveryService.ts";
+
+const THREAD = ThreadId.make("thread-agent-1");
+const scope: McpInvocationScope = {
+  environmentId: EnvironmentId.make("env-here"),
+  requestNamespace: "session",
+  issuedAt: 0,
+  capabilities: new Set(["orchestration"]),
+  thread: {
+    threadId: THREAD,
+    providerSessionId: "session",
+    providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+  },
+  client: undefined,
+};
+const BY = `T3 thread ${THREAD}`;
+
+const services = (engine: AgentEngine) =>
+  layer.pipe(
+    Layer.provideMerge(Layer.fresh(DeliveryService.layer(deriveProviderInstanceConfigMap))),
+    Layer.provideMerge(SecureRandom.layerWebCrypto),
+    Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+    Layer.provideMerge(Layer.succeed(HostProcess.Environment, {})),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "board-agent-tools-" })),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(
+      ServerSettings.layerTest({ delivery: { enabled: true, engineUrl: "http://127.0.0.1:4320" } }),
+    ),
+    Layer.provideMerge(agentEngineHttp(engine)),
+  );
+
+const run = <A, E>(
+  engine: AgentEngine,
+  effect: Effect.Effect<A, E, BoardAgentTools | DeliveryService.DeliveryService>,
+) => effect.pipe(Effect.provide(services(engine)), Effect.scoped);
+
+const failureOf = <A, E extends { readonly message: string; readonly code?: string }>(
+  effect: Effect.Effect<A, E>,
+) =>
+  Effect.flip(effect).pipe(Effect.map((error) => ({ code: error.code, message: error.message })));
+
+const outcomes = (result: {
+  readonly items?: ReadonlyArray<{ readonly id: string; readonly outcome: string }> | undefined;
+}) => (result.items ?? []).map((item) => [item.id, item.outcome]);
+
+it("names the calling thread, a linked sender, or the client, never like a machine", () => {
+  assert.equal(actorOf(scope), BY);
+  const linked: McpInvocationScope = {
+    ...scope,
+    thread: undefined,
+    client: {
+      sessionId: "s",
+      label: "Peer",
+      access: "full-access",
+      linked: true,
+      senderThread: {
+        environmentId: EnvironmentId.make("env-there"),
+        threadId: ThreadId.make("t-9"),
+        title: "T",
+      },
+    },
+  };
+  assert.equal(actorOf(linked), "T3 thread t-9 (linked)");
+  assert.equal(
+    actorOf({ ...linked, client: { ...linked.client!, senderThread: undefined } }),
+    "T3 client Peer",
+  );
+});
+
+it.effect("boards: protected by deployment or by repository, removed only after a dry run", () => {
+  const engine = agentEngine();
+  engine.addRepository("illusivetrading-journal");
+  engine.addBoard("shipping", { deploymentProjectId: "proj-1" });
+  engine.addBoard("journal", { repository: "illusivetrading-journal", deploymentProjectId: null });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const listed = yield* tools.board(scope, { action: "list" });
+      assert.deepEqual(
+        listed.boards.map((board) => [board.id, board.protected]),
+        [
+          ["shipping", true],
+          ["journal", true],
+        ],
+      );
+      assert.isTrue(listed.repositories?.every((repository) => repository.id !== "qualification"));
+
+      const created = yield* tools.board(scope, {
+        action: "create",
+        title: "Work",
+        repository: "app",
+      });
+      assert.deepInclude(created.boards[0], { id: "work", protected: false });
+      const noTitle = yield* failureOf(tools.board(scope, { action: "create", repository: "app" }));
+      assert.equal(noTitle.message, "This action needs `title`.");
+      const edited = yield* tools.board(scope, { action: "edit", board: "work", title: "Items" });
+      assert.equal(edited.boards[0]?.title, "Items");
+      const guarded = yield* failureOf(tools.board(scope, { action: "remove", board: "journal" }));
+      assert.match(guarded.message, /protected/);
+
+      const kept = engine.addTask({ set: "work" });
+      const preview = yield* tools.board(scope, { action: "remove", board: "work" });
+      assert.deepEqual(preview.tasks, [kept.id]);
+      assert.isString(preview.dryRunToken);
+      assert.match(preview.next ?? "", /only if they agree/);
+      assert.isFalse(engine.writes.some((write) => write.path.endsWith("/remove")));
+      // A task joined the board since: the confirm is refused and nothing is removed.
+      engine.addTask({ set: "work" });
+      const changed = yield* failureOf(
+        tools.board(scope, {
+          action: "remove",
+          board: "work",
+          confirm: true,
+          dryRunToken: preview.dryRunToken!,
+        }),
+      );
+      assert.match(changed.message, /changed since the dry run/);
+      const again = yield* tools.board(scope, { action: "remove", board: "work" });
+      const reused = yield* failureOf(
+        tools.board(scope, { action: "remove", board: "work", confirm: true }),
+      );
+      assert.match(reused.message, /needs the `dryRunToken`/);
+      const removed = yield* tools.board(scope, {
+        action: "remove",
+        board: "work",
+        confirm: true,
+        dryRunToken: again.dryRunToken!,
+      });
+      assert.lengthOf(removed.tasks ?? [], 2);
+      assert.isUndefined(removed.dryRunToken);
+      assert.isNull(engine.tasks.get(kept.id)?.set);
+      assert.isTrue(engine.writes.every((write) => write.body.by === BY));
+    }),
+  );
+});
+
+it.effect("lists by every predicate here, and paging ends at the engine's window", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  engine.addBoard("other");
+  const old = engine.addTask({ title: "Old cleanup", origin: "thread:x" });
+  const draft = engine.addTask({ state: "draft", lane: "draft", title: "Draft cleanup" });
+  // Same origin on another board: the engine's origin search alone would return it too.
+  const elsewhere = engine.addTask({ set: "other", origin: "thread:x" });
+  const newest = engine.addTask({ title: "Newest" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const ids = (filter: Record<string, string>, limit?: number) =>
+        tools
+          .tasks(scope, { action: "list", filter, ...(limit === undefined ? {} : { limit }) })
+          .pipe(Effect.map((result) => result.tasks?.map((task) => task.id)));
+      assert.deepEqual(yield* ids({}), [newest.id, elsewhere.id, draft.id, old.id]);
+      assert.deepEqual(yield* ids({ board: "work", origin: "thread:x" }), [old.id]);
+      assert.deepEqual(yield* ids({ lane: "draft" }), [draft.id]);
+      assert.deepEqual(yield* ids({ state: "ready", query: "cleanup" }), [old.id]);
+      assert.deepEqual(yield* ids({ query: `#${draft.number}` }), [draft.id]);
+      assert.deepEqual(yield* ids({ updatedBefore: draft.updated }), [old.id]);
+      const page = yield* tools.tasks(scope, { action: "list", limit: 2 });
+      assert.deepEqual([page.more, page.truncated], [true, false]);
+
+      for (let index = 0; index < 500; index++) engine.addTask({ set: "other" });
+      // Older than the engine's newest 500: unreachable, and the list says so rather than "more".
+      const beyond = yield* tools.tasks(scope, {
+        action: "list",
+        filter: { updatedBefore: newest.updated! },
+      });
+      assert.deepEqual([beyond.tasks, beyond.more, beyond.truncated], [[], false, true]);
+    }),
+  );
+});
+
+it.effect("one task: edit, submit, move and close in one call; discard after a dry run", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  engine.addRepository("api");
+  engine.addBoard("api-board", { repository: "api" });
+  const draft = engine.addTask({ state: "draft", lane: "draft" });
+  const live = engine.addTask({ run: { id: "run-1", state: "running", stage: "build" } });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const task = (input: Parameters<typeof tools.task>[1]) => tools.task(scope, input);
+      assert.equal((yield* task({ action: "edit", task: draft.id, body: "New" })).body, "New");
+      assert.deepInclude(yield* task({ action: "submit", task: draft.id }), { lane: "queue" });
+      const late = yield* failureOf(task({ action: "edit", task: draft.id, body: "Late" }));
+      assert.match(late.message, /has been submitted/);
+      assert.deepInclude(yield* task({ action: "move", task: draft.id, lane: "paused" }), {
+        lane: "paused",
+      });
+      const otherRepo = yield* failureOf(
+        task({ action: "move", task: draft.id, board: "api-board" }),
+      );
+      assert.match(otherRepo.message, /Pass `base`/);
+      const relocated = yield* task({
+        action: "move",
+        task: draft.id,
+        board: "api-board",
+        base: "main",
+      });
+      assert.equal(relocated.board, "api-board");
+
+      const liveClose = yield* failureOf(task({ action: "close", task: live.id, reason: "Stale" }));
+      assert.match(liveClose.message, /live run/);
+      // Close is one call: there is no dry run for it.
+      const closed = yield* task({ action: "close", task: live.id, reason: "Stale", force: true });
+      assert.isUndefined(closed.dryRunToken);
+      assert.deepInclude(closed, { state: "closed", live: false });
+
+      const fresh = engine.addTask({ state: "draft", lane: "draft" });
+      const discard = yield* task({ action: "discard", task: fresh.id });
+      assert.isTrue(engine.tasks.has(fresh.id));
+      // Submitted since the dry run: the confirm finds it changed and leaves it.
+      engine.tasks.get(fresh.id)!.state = "ready";
+      const changed = yield* failureOf(
+        task({
+          action: "discard",
+          task: fresh.id,
+          confirm: true,
+          dryRunToken: discard.dryRunToken!,
+        }),
+      );
+      assert.match(changed.message, /changed since the dry run/);
+      engine.tasks.get(fresh.id)!.state = "draft";
+      const retry = yield* task({ action: "discard", task: fresh.id });
+      const gone = yield* task({
+        action: "discard",
+        task: fresh.id,
+        confirm: true,
+        dryRunToken: retry.dryRunToken!,
+      });
+      assert.deepInclude(gone, { id: fresh.id, state: "discarded" });
+      assert.isFalse(engine.tasks.has(fresh.id));
+    }),
+  );
+});
+
+it.effect("a bulk close binds its call, its list and each task, and re-checks each one", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  const stale = [engine.addTask(), engine.addTask(), engine.addTask()];
+  const live = engine.addTask({ run: { id: "run-2", state: "running", stage: "build" } });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const close = (fields: Record<string, unknown>) =>
+        tools.tasks(scope, { action: "close", reason: "Stale", ...fields });
+      const byIds = yield* close({ tasks: [stale[0]!.id, "task-missing"] });
+      assert.deepEqual(outcomes(byIds), [
+        [stale[0]!.id, "would-act"],
+        ["task-missing", "not-found"],
+      ]);
+      assert.isEmpty(engine.writes);
+
+      const filter = { board: "work" };
+      const preview = yield* close({ filter });
+      assert.deepEqual(outcomes(preview), [
+        [live.id, "skipped"],
+        [stale[2]!.id, "would-act"],
+        [stale[1]!.id, "would-act"],
+        [stale[0]!.id, "would-act"],
+      ]);
+      // Another filter spelling that matches the same: still another call.
+      const otherFilter = yield* failureOf(
+        close({
+          filter: { board: "work", state: "ready" },
+          confirm: true,
+          dryRunToken: preview.dryRunToken!,
+        }),
+      );
+      assert.match(otherFilter.message, /differs from its dry run/);
+
+      const second = yield* close({ filter });
+      engine.addTask();
+      const grew = yield* failureOf(
+        close({ filter, confirm: true, dryRunToken: second.dryRunToken! }),
+      );
+      assert.match(grew.message, /changed since the dry run/);
+      assert.isEmpty(engine.writes);
+
+      const third = yield* close({ filter: { board: "work", query: "Task" } });
+      // One task starts a run after the dry run: it is skipped, the others close.
+      engine.tasks.get(stale[1]!.id)!.run = { id: "run-3", state: "running", stage: "build" };
+      const done = yield* close({
+        filter: { query: "Task", board: "work" },
+        confirm: true,
+        dryRunToken: third.dryRunToken!,
+      });
+      const byId = new Map(done.items?.map((item) => [item.id, item]));
+      assert.equal(byId.get(stale[1]!.id)?.message, "changed since the dry run");
+      assert.equal(byId.get(stale[0]!.id)?.outcome, "done");
+      assert.equal(byId.get(live.id)?.outcome, "skipped");
+      assert.equal(engine.tasks.get(stale[1]!.id)?.state, "ready");
+      assert.equal(engine.tasks.get(stale[0]!.id)?.state, "closed");
+      const used = yield* failureOf(
+        close({
+          filter: { query: "Task", board: "work" },
+          confirm: true,
+          dryRunToken: third.dryRunToken!,
+        }),
+      );
+      assert.match(used.message, /unknown or expired/);
+      assert.isTrue(engine.writes.every((write) => write.body.by === BY));
+    }),
+  );
+});
+
+it.effect(
+  "a bulk move that kept the board cannot be confirmed as a move to a board named keep",
+  () => {
+    const engine = agentEngine();
+    engine.addBoard("work");
+    engine.addBoard("keep");
+    const picked = engine.addTask({ state: "draft", lane: "draft" });
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const tools = yield* BoardAgentTools;
+        const preview = yield* tools.tasks(scope, {
+          action: "move",
+          tasks: [picked.id],
+          lane: "queue",
+        });
+        const refused = yield* failureOf(
+          tools.tasks(scope, {
+            action: "move",
+            tasks: [picked.id],
+            lane: "queue",
+            board: "keep",
+            confirm: true,
+            dryRunToken: preview.dryRunToken!,
+          }),
+        );
+        assert.match(refused.message, /differs from its dry run/);
+        assert.isEmpty(engine.writes);
+        assert.equal(engine.tasks.get(picked.id)?.set, "work");
+      }),
+    );
+  },
+);
+
+it.effect("a board with more tasks than one read shows is not previewed for removal", () => {
+  const engine = agentEngine();
+  engine.addBoard("big");
+  for (let index = 0; index < 500; index++) engine.addTask({ set: "big" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const refused = yield* failureOf(tools.board(scope, { action: "remove", board: "big" }));
+      assert.match(refused.message, /Close or move some of its tasks first/);
+      assert.isEmpty(engine.writes);
+    }),
+  );
+});
+
+it.effect("a bulk move sends the lane each card was seen in", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  const picked = [
+    engine.addTask({ state: "draft", lane: "draft" }),
+    engine.addTask({ state: "draft", lane: "draft" }),
+  ];
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const tasks = picked.map((task) => task.id);
+      const preview = yield* tools.tasks(scope, { action: "move", tasks, lane: "queue" });
+      const done = yield* tools.tasks(scope, {
+        action: "move",
+        tasks,
+        lane: "queue",
+        confirm: true,
+        dryRunToken: preview.dryRunToken!,
+      });
+      assert.deepEqual(
+        outcomes(done).map(([, outcome]) => outcome),
+        ["done", "done"],
+      );
+      assert.isTrue(
+        engine.writes.every((write) => write.path.endsWith("/move") && write.body.seen === "draft"),
+      );
+    }),
+  );
+});
+
+it.effect(
+  "engine controls use the saved key, refuse without one, and repeat no engine words",
+  () => {
+    const engine = agentEngine();
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const tools = yield* BoardAgentTools;
+        const delivery = yield* DeliveryService.DeliveryService;
+        const unset = yield* Effect.flip(tools.engineLifecycle({ action: "restart" }));
+        assert.deepInclude(unset, {
+          reason: "refused",
+          detail: DeliveryService.NO_BOARD_APPROVAL_KEY,
+        });
+        assert.isEmpty(engine.writes);
+
+        yield* delivery.setBoardApprovalKey(engine.key);
+        const receipt = yield* tools.engineLifecycle({ action: "restart" });
+        assert.deepEqual(receipt, {
+          accepted: true,
+          id: "5f0c2b8e-0d7e-4f61-9d1e-2a4b6c8d0e1f",
+          action: "restart",
+        });
+        assert.notInclude(JSON.stringify(receipt), engine.key);
+        assert.deepEqual(engine.writes.at(-1)?.body, { key: engine.key, action: "restart" });
+        const update = yield* tools.engineControl({ action: "update", commit: "c".repeat(40) });
+        // The engine's answer echoes the key in its id and an extra field: only fixed formats pass.
+        assert.deepEqual(update, {
+          ok: true,
+          action: "update",
+          state: "accepted",
+          id: null,
+          commit: "c".repeat(40),
+          channel: "qa",
+        });
+        assert.notInclude(JSON.stringify(update), engine.key);
+
+        yield* delivery.setBoardApprovalKey("an old passphrase");
+        const wrong = yield* Effect.flip(tools.engineControl({ action: "update" }));
+        assert.equal(wrong.detail, DeliveryService.keyedRefusal(403));
+        assert.isUndefined(wrong.body);
+        assert.notInclude(JSON.stringify(wrong), "an old passphrase");
+      }),
+    );
+  },
+);
+
+const production = {
+  id: "app-production",
+  repository: "app",
+  title: "App",
+  branch: "main",
+  environment: "production",
+  mode: "manual",
+  adapter: "firebase-hosting",
+  firebase: { firebaseProject: "example-project", target: "app" },
+  configuredSite: "app-production",
+  promotesTo: null,
+  latestCommit: "a".repeat(40),
+  liveCommit: "b".repeat(40),
+};
+const qa = {
+  ...production,
+  id: "app-qa",
+  branch: "qa",
+  environment: "qa",
+  firebase: { ...production.firebase, target: "app-sandbox" },
+  configuredSite: "app-sandbox",
+  promotesTo: "production",
+};
+const release = {
+  id: "cand-abcdef012345",
+  projectId: production.id,
+  commit: production.latestCommit,
+  state: "ready",
+  updatedAt: "2026-11-28T10:00:00.000Z",
+  evidence: { site: production.configuredSite, private: "command output" },
+};
+const deploymentsEngine = () => {
+  const engine = agentEngine();
+  const receipt = { id: "secret-deploy-test" };
+  const projects = [qa, production].map((project) => ({ ...project }));
+  const candidate = { ...release };
+  const comparePoints = {
+    fromLive: qa.liveCommit,
+    fromTip: qa.latestCommit,
+    toLive: production.liveCommit,
+    toTip: production.latestCommit,
+  };
+  const compareSide = ({ id, branch, environment }: typeof production | typeof qa) => ({
+    id,
+    branch,
+    environment,
+    servedFolder: null,
+  });
+
+  return {
+    ...engine,
+    projects,
+    candidate,
+    comparePoints,
+    receipt,
+    handle(method: string, path: string, body: Record<string, unknown>, query: URLSearchParams) {
+      if (method === "GET" && path === "/api/deployments")
+        return {
+          status: 200,
+          body: {
+            version: 1,
+            projects,
+            candidates: [
+              candidate,
+              {
+                ...release,
+                id: "cand-2",
+                projectId: qa.id,
+                evidence: { site: qa.configuredSite },
+              },
+            ],
+            repositories: [
+              {
+                id: "app",
+                title: "App",
+                path: "/fixture/app",
+                branches: ["main", "qa"],
+                defaultBase: "main",
+                kind: "owned",
+                ok: true,
+              },
+            ],
+          },
+        };
+      if (method === "GET" && path === "/api/deployments/compare")
+        return {
+          status: 200,
+          body: {
+            from: compareSide(qa),
+            to: compareSide(production),
+            points: comparePoints,
+            promote: "promote",
+            problem: null,
+          },
+        };
+      if (method === "POST" && path.startsWith("/api/deployments/")) {
+        engine.writes.push({ path, body });
+        if (body.key !== "secret-deploy-test")
+          return { status: 403, body: { error: `Wrong key: ${String(body.key)}` } };
+        return { status: 200, body: { ...receipt, echoed: body.key } };
+      }
+      return engine.handle(method, path, body, query);
+    },
+  };
+};
+
+it.effect(
+  "deployment inventory is available without a key and writes summarize engine receipts",
+  () => {
+    const engine = deploymentsEngine();
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const tools = yield* BoardAgentTools;
+        const delivery = yield* DeliveryService.DeliveryService;
+        const listed = yield* delivery.readDeployments({ action: "list" });
+        assert.deepEqual(listed.repositories, [{ id: "app", branches: ["main", "qa"] }]);
+        assert.deepInclude(listed.projects[1], {
+          id: production.id,
+          branch: "main",
+          mode: "manual",
+          liveCommit: production.liveCommit,
+          target: production.firebase,
+          lastResult: { id: release.id, commit: release.commit, state: "ready" },
+        });
+        const read = yield* tools.deployments(scope, {
+          action: "get",
+          args: { projectId: production.id },
+        });
+        assert.property(read, "candidates");
+        assert.notInclude(JSON.stringify(read), "command output");
+        const badArgs = yield* failureOf(
+          tools.deployments(scope, {
+            action: "get",
+            args: { projectId: 10 },
+          }),
+        );
+        assert.equal(badArgs.code, "invalid_request");
+
+        const discover = { action: "discover", projectId: production.id, by: "Sam" } as const;
+        const toolCall = { action: discover.action, args: { projectId: production.id, by: "Sam" } };
+        const unset = yield* failureOf(tools.deployments(scope, toolCall));
+        assert.equal(unset.message, DeliveryService.NO_BOARD_APPROVAL_KEY);
+        assert.isEmpty(engine.writes);
+
+        yield* delivery.setBoardApprovalKey("old-deploy-key");
+        const wrong = yield* Effect.flip(delivery.writeDeployments(discover, "test"));
+        assert.equal(wrong.detail, DeliveryService.keyedRefusal(403));
+        assert.isUndefined(wrong.body);
+        assert.notInclude(JSON.stringify(wrong), "old-deploy-key");
+
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const result = yield* tools.deployments(scope, toolCall);
+        assert.deepEqual(result, {
+          state: "submitted",
+          id: null,
+          dryRunToken: null,
+          preview: null,
+        });
+        assert.deepEqual(engine.writes.at(-1), {
+          path: "/api/deployments/discover",
+          body: { projectId: production.id, by: "Sam", key: "secret-deploy-test" },
+        });
+
+        const qualify = { action: "qualify", candidateId: release.id, by: "Sam" } as const;
+        engine.receipt.id = "7365637265742d6465706c6f792d74657374";
+        assert.isNull((yield* delivery.writeDeployments(qualify, "test")).id);
+        engine.receipt.id = "promo-abcdef012345";
+        assert.isNull((yield* delivery.writeDeployments(qualify, "test")).id);
+        engine.receipt.id = release.id;
+        assert.equal((yield* delivery.writeDeployments(qualify, "test")).id, release.id);
+      }),
+    );
+  },
+);
+
+it.effect("deployment consent previews require the matching single-use token and a name", () => {
+  const engine = deploymentsEngine();
+  Object.assign(engine.projects[1]!, { commands: { qualify: ["test"] } });
+  const changes = [
+    {
+      action: "create_project",
+      repository: "app",
+      environment: "staging",
+      mode: "auto-qualify",
+      adapter: "firebase-hosting",
+      target: qa.firebase,
+    },
+    { action: "configure_instance", projectId: production.id, mode: "full-auto" },
+    { action: "configure_instance", projectId: production.id, mode: "auto-qualify" },
+    { action: "adopt", candidateId: release.id },
+    { action: "deploy", candidateId: release.id },
+    { action: "promote", from: qa.id },
+  ] satisfies ReadonlyArray<DeploymentAgentWriteInput>;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      for (const change of changes) {
+        const before = engine.writes.length;
+        const call = (input: DeploymentAgentWriteInput, caller = "caller") =>
+          delivery.writeDeployments(input, caller);
+        const dry = yield* call(change);
+        assert.equal(dry.state, "dry-run");
+        assert.isNotNull(dry.preview);
+        assert.isNotNull(dry.dryRunToken);
+        assert.notInclude(JSON.stringify(dry), "secret-deploy-test");
+        if (change.action !== "create_project")
+          assert.deepEqual(dry.preview?.commands.qualify, { argv: ["test"], truncated: false });
+        const confirm = { ...change, confirm: true, by: "Sam" };
+        yield* Effect.flip(call(confirm));
+        yield* Effect.flip(call({ ...confirm, dryRunToken: "bogus" }));
+        yield* Effect.flip(call({ ...change, confirm: true, dryRunToken: dry.dryRunToken! }));
+        assert.lengthOf(engine.writes, before);
+        const accepted = yield* call({ ...confirm, dryRunToken: dry.dryRunToken! });
+        assert.equal(accepted.state, "submitted");
+        assert.notInclude(JSON.stringify(accepted), "secret-deploy-test");
+        assert.propertyVal(engine.writes.at(-1)?.body, "by", "Sam");
+        assert.notProperty(engine.writes.at(-1)?.body, "dryRunToken");
+        if (change.action === "configure_instance" && change.mode === "full-auto")
+          assert.propertyVal(engine.writes.at(-1)?.body, "confirmed", true);
+        yield* Effect.flip(call({ ...confirm, dryRunToken: dry.dryRunToken! }));
+        assert.lengthOf(engine.writes, before + 1);
+      }
+    }),
+  );
+});
+
+it.effect(
+  "deployment confirmations expire and reject changed candidates, promotion tips and callers",
+  () => {
+    const engine = deploymentsEngine();
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const deploy = { action: "deploy", candidateId: release.id } as const;
+        const promote = { action: "promote", from: qa.id } as const;
+        const expired = yield* delivery.writeDeployments(deploy, "caller");
+        yield* TestClock.adjust("15 minutes");
+        yield* Effect.flip(
+          delivery.writeDeployments(
+            {
+              ...deploy,
+              by: "Sam",
+              confirm: true,
+              dryRunToken: expired.dryRunToken!,
+            },
+            "caller",
+          ),
+        );
+
+        const dry = yield* delivery.writeDeployments(deploy, "caller");
+        const confirm = { ...deploy, by: "Sam", confirm: true, dryRunToken: dry.dryRunToken! };
+        yield* Effect.flip(delivery.writeDeployments(confirm, "other"));
+        engine.candidate.updatedAt = "2026-11-28T11:00:00.000Z";
+        yield* Effect.flip(delivery.writeDeployments(confirm, "caller"));
+
+        const promotion = yield* delivery.writeDeployments(promote, "caller");
+        engine.comparePoints.toTip = "c".repeat(40);
+        yield* Effect.flip(
+          delivery.writeDeployments(
+            {
+              ...promote,
+              by: "Sam",
+              confirm: true,
+              dryRunToken: promotion.dryRunToken!,
+            },
+            "caller",
+          ),
+        );
+        assert.isEmpty(engine.writes);
+      }),
+    );
+  },
+);
+
+it.effect.each([
+  { action: "deploy", candidateId: release.id },
+  { action: "promote", from: qa.id },
+] satisfies ReadonlyArray<DeploymentAgentWriteInput>)(
+  "$action requires a token for production even when the target and site end in sandbox",
+  (change) => {
+    const engine = deploymentsEngine();
+    const destination = engine.projects[1]!;
+    destination.firebase = qa.firebase;
+    destination.configuredSite = qa.configuredSite;
+    engine.candidate.evidence = { ...release.evidence, site: qa.configuredSite };
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey("secret-deploy-test");
+        const input = { ...change, by: "Sam" };
+        const dry = yield* delivery.writeDeployments(input, "caller");
+        assert.equal(dry.state, "dry-run");
+        assert.equal(dry.preview?.instance?.environment, "production");
+        yield* Effect.flip(delivery.writeDeployments({ ...input, confirm: true }, "caller"));
+        assert.isEmpty(engine.writes);
+        yield* delivery.writeDeployments(
+          { ...input, confirm: true, dryRunToken: dry.dryRunToken! },
+          "caller",
+        );
+        assert.lengthOf(engine.writes, 1);
+      }),
+    );
+  },
+);
+
+it.effect("manual deployment configuration previews command, adapter and target changes", () => {
+  const engine = deploymentsEngine();
+  const project = engine.projects[0]!;
+  Object.assign(project, { commands: { setup: ["install"], qualify: ["test"] } });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      const by = "Sam";
+      const longArg = "x".repeat(125);
+      const qualify = ["test", "--key=secret-deploy-test", longArg, "4", "5", "6", "7", "8", "9"];
+      const input = {
+        action: "configure_instance",
+        projectId: qa.id,
+        mode: "manual",
+        promotesTo: null,
+        commands: { qualify },
+        by,
+      } as const;
+      const dry = yield* delivery.writeDeployments(input, "caller");
+      assert.equal(dry.state, "dry-run");
+      assert.deepEqual(dry.preview?.commands.qualify, {
+        argv: ["test", "--key=[redacted]", longArg.slice(0, 100), "4", "5", "6", "7", "8"],
+        truncated: true,
+      });
+      assert.deepEqual(dry.preview?.commands.setup, { argv: ["install"], truncated: false });
+      assert.notInclude(JSON.stringify(dry), "secret-deploy-test");
+      const target = yield* delivery.writeDeployments(
+        {
+          ...input,
+          commands: undefined,
+          target: { ...qa.firebase, target: "another-target" },
+        },
+        "caller",
+      );
+      assert.equal(target.state, "dry-run");
+      const adapter = yield* delivery.writeDeployments(
+        {
+          ...input,
+          adapter: "command",
+          commands: { qualify: ["test"], deploy: ["publish"], verify: ["check"] },
+        },
+        "caller",
+      );
+      assert.equal(adapter.state, "dry-run");
+      assert.deepEqual(adapter.preview?.commands.deploy, { argv: ["publish"], truncated: false });
+      assert.isEmpty(engine.writes);
+      const saved = yield* delivery.writeDeployments(
+        { ...input, confirm: true, dryRunToken: dry.dryRunToken! },
+        "caller",
+      );
+      assert.equal(saved.state, "submitted");
+      assert.deepEqual(engine.writes.at(-1)?.body, {
+        repository: qa.repository,
+        branch: qa.branch,
+        environment: qa.environment,
+        mode: "manual",
+        adapter: qa.adapter,
+        firebase: qa.firebase,
+        commands: { setup: ["install"], qualify },
+        promotesTo: null,
+        by,
+        key: "secret-deploy-test",
+      });
+      const deployed = yield* delivery.writeDeployments(
+        { action: "deploy", candidateId: "cand-2", by },
+        "caller",
+      );
+      assert.equal(deployed.state, "dry-run");
+      const qualified = yield* delivery.writeDeployments(
+        { action: "qualify", candidateId: release.id, by },
+        "caller",
+      );
+      assert.equal(qualified.state, "submitted");
+      const adopted = yield* delivery.writeDeployments(
+        {
+          action: "adopt",
+          candidateId: release.id,
+          commit: production.liveCommit,
+          by,
+        },
+        "caller",
+      );
+      assert.equal(adopted.state, "submitted");
+    }),
+  );
+});
+
+it.effect("a deploy-only command edit survives MCP decoding and needs confirmation", () => {
+  const engine = deploymentsEngine();
+  Object.assign(engine.projects[1]!, {
+    adapter: "command",
+    firebase: null,
+    commands: { qualify: ["test"], deploy: ["publish"], verify: ["check"] },
+  });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const preview = yield* tools.deployments(scope, {
+        action: "configure_instance",
+        args: { projectId: production.id, commands: { deploy: ["publish", "--new"] }, by: "Sam" },
+      });
+      assert.deepInclude(preview, { state: "dry-run" });
+      assert.propertyVal(
+        "preview" in preview ? preview.preview?.commands.deploy : null,
+        "truncated",
+        false,
+      );
+      assert.deepEqual("preview" in preview ? preview.preview?.commands.deploy.argv : null, [
+        "publish",
+        "--new",
+      ]);
+      assert.isEmpty(engine.writes);
+    }),
+  );
+});
+
+it.effect("saved-key engine controls share the server's two key checks", () => {
+  const engine = agentEngine();
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey(engine.key);
+      const receipts = yield* Effect.all(
+        Array.from({ length: 4 }, () => tools.engineLifecycle({ action: "restart" })),
+        { concurrency: "unbounded" },
+      );
+      assert.lengthOf(receipts, 4);
+      assert.equal(engine.keyChecks.most, 2);
+    }),
+  );
+});
+
+// A linked machine reaches this engine only through its fenced /api/linked routes.
+it.effect("a linked caller reaches none of the board tools or the saved-key controls", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  const task = engine.addTask({ title: "Private work" });
+  const linked: McpInvocationScope = {
+    ...scope,
+    thread: undefined,
+    client: { sessionId: "s", label: "Peer", access: "full-access", linked: true },
+  };
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey(engine.key);
+      const asPeer = <A, E>(effect: Effect.Effect<A, E>) =>
+        effect.pipe(Effect.provideService(McpInvocationContext, linked), Effect.flip);
+      yield* asPeer(tools.board(linked, { action: "list" }));
+      yield* asPeer(tools.tasks(linked, { action: "list" }));
+      yield* asPeer(
+        tools.task(linked, { action: "close", task: task.id, reason: "Not needed", force: true }),
+      );
+      yield* asPeer(tools.engineLifecycle({ action: "restart" }));
+      assert.equal(engine.keyChecks.most, 0);
+      // The owner still reads the same board.
+      const listed = yield* tools.tasks(scope, { action: "list" });
+      assert.deepEqual(
+        listed.tasks?.map((item) => [item.id, item.state]),
+        [[task.id, task.state]],
+      );
+    }),
+  );
+});

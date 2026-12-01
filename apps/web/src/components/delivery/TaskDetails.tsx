@@ -1,6 +1,6 @@
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
-import { useGT, useMessages } from "gt-react";
-import { ClipboardListIcon, PencilIcon, RocketIcon } from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { ClipboardListIcon, MessagesSquareIcon, PencilIcon, RocketIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { BOARD_LANE, boardLaneOf, boardLaneTitle } from "../../lib/boardLanes";
@@ -10,6 +10,7 @@ import {
   parseTarget,
   repeatKeys,
   seatSettingsToSend,
+  stepsCutByT3,
   TASK_PRIORITIES,
   targetLine,
   type TaskBrief,
@@ -29,17 +30,20 @@ import {
   useDeliveryRead,
   useMinuteClock,
   usePersonName,
+  useSetTaskLinkedHidden,
   withSeatChoice,
 } from "../../state/delivery";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { THREAD_DETAILS_ITEMS } from "../chat/threadDetailsItems";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { useBoardTask, type BoardTask } from "./BoardTaskContext";
 import { ReworkCount, WaitKinds } from "./BoardLaneCards";
+import { SendLinkedTask } from "./LinkedTaskMoves";
 import { SeatSettingsPanel } from "./SeatSettingsPanel";
+import { StepsCutByT3 } from "./StepsCutByT3";
 import { TaskDisclosure } from "./TaskDisclosure";
 import { TaskEngineLog } from "./TaskEngineLog";
 import { TaskFileList } from "./taskFiles";
@@ -57,7 +61,9 @@ import { TaskAcceptanceReceipts, TaskSeatHandoffs } from "./TaskSeatResults";
 import { TaskPipelineStrip } from "./TaskTeamActivity";
 import { ThreadTaskQuestions } from "./ThreadTaskQuestions";
 
-const TASK_ITEM = THREAD_DETAILS_ITEMS.find((item) => item.id === "task")!;
+const TASK_TITLE = msg("Task", {
+  $context: "thread details item: the board task a thread belongs to",
+});
 
 const STEER_STATE: Record<
   string,
@@ -296,7 +302,7 @@ function Briefing(props: { readonly brief: TaskBriefing }) {
 }
 
 /** The stage the engine reports: the lane, the In work stage, and whether the task is held. */
-export function useStageWords(task: TaskView): string {
+function useStageWords(task: TaskView): string {
   const gt = useGT();
   const m = useMessages();
   const lane = boardLaneOf(task.lane ?? "");
@@ -314,7 +320,10 @@ function TeamRows(props: { readonly task: TaskView }) {
   const gt = useGT();
   const now = useMinuteClock();
   const { task } = props;
-  const running = (task.council?.seats ?? []).filter((seat) => seat.activity === "active").length;
+  // A cut step's re-run is not counted as running: it needs a person first.
+  const running = (task.council?.seats ?? []).filter(
+    (seat) => seat.activity === "active" && seat.cutByT3 === null,
+  ).length;
   return (
     <>
       <Row label={gt("Team")}>
@@ -346,9 +355,9 @@ function TeamRows(props: { readonly task: TaskView }) {
 }
 
 /**
- * The Task item of the thread details: the task's words, where it stands, who owns it and how its
- * seats are set, all from the board's own read. It renders only where a board task's view hosts the
- * thread, so any other thread gets nothing from it, whatever the settings say.
+ * The Task item: the task's words, where it stands, who owns it and how its seats are set, all
+ * from the board's own read. It heads the board's left column while the task is open, and renders
+ * nothing outside a board task.
  */
 export function TaskDetailsItem() {
   const board = useBoardTask();
@@ -357,7 +366,7 @@ export function TaskDetailsItem() {
   return (
     <ThreadDetailsSection
       headingId={`thread-details-task-${board.task.id}`}
-      title={`${m(TASK_ITEM.label)} #${board.task.number}`}
+      title={`${m(TASK_TITLE)} #${board.task.number}`}
       data-thread-details-task
     >
       <TaskDetailsBody key={board.task.id} board={board} task={board.task} />
@@ -374,6 +383,15 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   const name = useBoardStore((state) => state.person);
   const setPerson = useBoardStore((state) => state.setPerson);
   const act = useDeliveryAct(environmentId, "task edit");
+  const { allowed: hiddenAllowed, set: setHiddenTask } = useSetTaskLinkedHidden(environmentId);
+  const [hiddenBusy, setHiddenBusy] = useState(false);
+  const setHidden = async (taskId: string, hidden: boolean) => {
+    setHiddenBusy(true);
+    const outcome = await setHiddenTask(taskId, hidden);
+    setHiddenBusy(false);
+    if (!outcome.ok) setProblem(outcome.why);
+    board.refresh();
+  };
   const stage = useStageWords(task);
   const [showRevisions, setShowRevisions] = useState(false);
   const [tags, setTags] = useState<string | null>(null);
@@ -382,9 +400,9 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   const closed = ["approved", "rejected", "closed"].includes(task.state);
   const flow = task.flows.find((item) => item.id === task.workflow) ?? null;
   const rework = reworkOf(card);
-  // The boards of the person's own, to name the one the task is on.
+  // The boards of the person's own, to name the one the task is on, and whether it is shared.
   const boardsRead = useDeliveryRead(environmentId, "/api/boards");
-  const boards: ReadonlyArray<MoveBoard> = (
+  const boards: ReadonlyArray<MoveBoard & { readonly linkedVisibility: "shared" | "private" }> = (
     Array.isArray(boardsRead.body) ? boardsRead.body : []
   ).flatMap((item: unknown) =>
     item && typeof item === "object" && "id" in item && "title" in item
@@ -393,10 +411,16 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
             id: String(item.id),
             title: String(item.title),
             target: "target" in item ? parseTarget(item.target) : null,
+            linkedVisibility:
+              "linkedVisibility" in item && item.linkedVisibility === "shared"
+                ? "shared"
+                : "private",
           },
         ]
       : [],
   );
+  // Only a task on a shared board can be hidden from the machines linked to this one.
+  const boardShared = boards.find((item) => item.id === card.set)?.linkedVisibility === "shared";
   // The board triage thinks the task belongs on. Moving it there is in the header's menu.
   const suggested = task.suggestedBoard ?? card.suggestedBoard ?? null;
   // What is set for the task, which the switches change.
@@ -451,6 +475,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   // The engine's own questions are answered here; a question the lead asks in the conversation
   // is answered there, as any thread's request is.
   const asks = environmentId !== null && task.questions.length > 0;
+  const cut = stepsCutByT3(task);
 
   return (
     <div ref={container} className="flex min-w-0 flex-col gap-2 px-2.5" data-task-details>
@@ -464,9 +489,10 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
         </p>
       ) : null}
       {board.decisions}
-      {card.waitingOn === "person" || asks ? (
+      {card.waitingOn === "person" || asks || cut.length > 0 ? (
         <TaskDisclosure title={gt("Needs you")}>
           <WaitKinds card={card} />
+          <StepsCutByT3 steps={cut} className="text-xs" />
           {asks && environmentId !== null ? (
             <ThreadTaskQuestions
               environmentId={environmentId}
@@ -571,6 +597,14 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
             </Button>
           </span>
         </Row>
+        {board.discuss ? (
+          <Row label={gt("Side chat", { $context: "the board task's side chat to talk about it" })}>
+            <Button size="xs" variant="ghost" onClick={board.discuss} data-task-discuss>
+              <MessagesSquareIcon />
+              {gt("Discuss in a thread")}
+            </Button>
+          </Row>
+        ) : null}
       </TaskDisclosure>
 
       <TaskSeatHandoffs handoffs={task.handoffs} />
@@ -712,6 +746,35 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
           <span data-task-flow={task.workflow}>{flow?.title ?? task.workflow}</span>
         </Row>
         <Row label="Owner">{task.owner || "nobody"}</Row>
+        {(boardShared || environmentId) && (
+          <Row label="Linked machines">
+            <div className="flex min-w-0 flex-col items-end gap-1">
+              {boardShared && (
+                <span className="flex min-w-0 flex-col items-end gap-0.5" data-task-linked-hidden>
+                  <Switch
+                    checked={task.linkedHidden}
+                    disabled={hiddenBusy || !hiddenAllowed}
+                    onCheckedChange={(hidden) => void setHidden(task.id, hidden)}
+                    aria-label="Hidden from linked machines"
+                  />
+                  <span className="max-w-48 text-2xs text-muted-foreground">
+                    {task.linkedHidden
+                      ? "Hidden from linked machines."
+                      : "Shown to linked machines."}
+                  </span>
+                </span>
+              )}
+              {environmentId && task.state !== "moved" && task.state !== "moving" && (
+                <SendLinkedTask
+                  environmentId={environmentId}
+                  taskId={task.id}
+                  hidden={task.linkedHidden}
+                  canSendBack={task.linkedArrival !== null}
+                />
+              )}
+            </div>
+          </Row>
+        )}
         <Row label="Tags">
           {tags === null ? (
             <span className="inline-flex flex-wrap items-center justify-end gap-1">

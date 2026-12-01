@@ -140,8 +140,132 @@ export function createDeliveryEnvironmentAtoms<R, E>(
       label: "environment-data:delivery:fetch-archived-board-threads",
       tag: WS_METHODS.deliveryArchivedBoardThreads,
     }),
+    /** Whether the server holds the board approval key, and from where. Never the key itself. */
+    boardApprovalKey: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:board-approval-key",
+      tag: WS_METHODS.deliveryBoardApprovalKey,
+      staleTimeMs: 30_000,
+    }),
+    /** Sets, replaces or clears the saved key. The key is sent once and never read back. */
+    setBoardApprovalKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:set-board-approval-key",
+      tag: WS_METHODS.deliverySetBoardApprovalKey,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    /** A keyed engine control with the saved approval key, which the client never sees. */
+    engineControl: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:engine-control",
+      tag: WS_METHODS.deliveryEngineControl,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     /** A thread's team, or the team choice that is still held. Cheap, and read often. */
     threadBinding,
+    linkedBring: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-bring",
+      tag: WS_METHODS.deliveryLinkedBring,
+    }),
+    linkedSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-send",
+      tag: WS_METHODS.deliveryLinkedSend,
+    }),
+    linkedHandoffs: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-handoffs",
+      tag: WS_METHODS.deliveryLinkedHandoffs,
+    }),
+    linkedHandoffRetry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-handoff-retry",
+      tag: WS_METHODS.deliveryLinkedHandoffRetry,
+    }),
+    linkedSendDestination: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-send-destination",
+      tag: WS_METHODS.deliveryLinkedSendDestination,
+    }),
+    linkedBoards: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-boards",
+      tag: WS_METHODS.deliveryLinkedBoards,
+      staleTimeMs: 5_000,
+    }),
+    linkedBoard: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-board",
+      tag: WS_METHODS.deliveryLinkedBoard,
+      staleTimeMs: 5_000,
+    }),
+    linkedSearch: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-search",
+      tag: WS_METHODS.deliveryLinkedSearch,
+      staleTimeMs: 5_000,
+    }),
+    linkedTask: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-task",
+      tag: WS_METHODS.deliveryLinkedTask,
+      staleTimeMs: 5_000,
+    }),
+    linkedMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-messages",
+      tag: WS_METHODS.deliveryLinkedMessages,
+      staleTimeMs: 5_000,
+    }),
+    linkedTimeline: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-timeline",
+      tag: WS_METHODS.deliveryLinkedTimeline,
+      staleTimeMs: 5_000,
+    }),
+    linkedEvents: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-events",
+      tag: WS_METHODS.deliveryLinkedEvents,
+      staleTimeMs: 5_000,
+    }),
+    linkedFile: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-file",
+      tag: WS_METHODS.deliveryLinkedFile,
+      staleTimeMs: 5_000,
+    }),
+    linkedAttached: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-attached",
+      tag: WS_METHODS.deliveryLinkedAttached,
+      staleTimeMs: 5_000,
+    }),
+    linkedAttachedFile: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:delivery:linked-attached-file",
+      tag: WS_METHODS.deliveryLinkedAttachedFile,
+      staleTimeMs: 5_000,
+    }),
+    linkedComment: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-comment",
+      tag: WS_METHODS.deliveryLinkedComment,
+    }),
+    linkedAnswer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-answer",
+      tag: WS_METHODS.deliveryLinkedAnswer,
+    }),
+    linkedControl: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-control",
+      tag: WS_METHODS.deliveryLinkedControl,
+    }),
+    linkedSteer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-steer",
+      tag: WS_METHODS.deliveryLinkedSteer,
+    }),
+    linkedTake: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-take",
+      tag: WS_METHODS.deliveryLinkedTake,
+    }),
+    linkedRenew: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-renew",
+      tag: WS_METHODS.deliveryLinkedRenew,
+    }),
+    linkedRelease: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:linked-release",
+      tag: WS_METHODS.deliveryLinkedRelease,
+    }),
+    setBoardLinkedVisibility: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:set-board-linked-visibility",
+      tag: WS_METHODS.deliverySetBoardLinkedVisibility,
+    }),
+    setTaskLinkedHidden: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:set-task-linked-hidden",
+      tag: WS_METHODS.deliverySetTaskLinkedHidden,
+    }),
     /** Query families include the environment and thread; previous query values never carry over. */
     modelBinding: (target: Parameters<typeof threadBinding>[0]) =>
       modelBinding(threadBinding(target))(target.input.threadId),
@@ -153,6 +277,26 @@ export function createDeliveryEnvironmentAtoms<R, E>(
     act: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:delivery:act",
       tag: WS_METHODS.deliveryAct,
+    }),
+    /** Port to app from a release line. A second click while the first runs joins it. */
+    filePort: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:file-port",
+      tag: WS_METHODS.deliveryFilePort,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.board, input.from, input.to, input.commits]),
+      },
+    }),
+    /** Files a draft from a thread. A second click while the first runs joins it. */
+    fileThreadTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:file-thread-task",
+      tag: WS_METHODS.deliveryFileThreadTask,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.threadId, input.board]),
+      },
     }),
     /** Gives up a team choice whose setup never completed. */
     releaseThread: createEnvironmentRpcCommand(runtime, {

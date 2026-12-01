@@ -1,3 +1,12 @@
+import * as DeliveryService from "../delivery/DeliveryService.ts";
+import {
+  assertPeerScheduledTask,
+  assertPeerThreadTargets,
+  assertPeerVisibilityKnown,
+  filterPeerThreadRows,
+  filterPeerScheduledTasks,
+  linkedScheduleNotFound,
+} from "../delivery/linkedThreadAccess.ts";
 import {
   CommandId,
   type RunId,
@@ -60,6 +69,7 @@ import {
   type ScheduledTaskUpsertInput,
   scheduledTaskThreadMode,
   type ServerProvider,
+  availableRuntimeModes,
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
@@ -122,8 +132,10 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { callerLinkOrigin } from "./linkOrigin.ts";
 import {
   clientModeCeiling,
+  isLinkedDeliveryCaller,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
@@ -175,6 +187,7 @@ const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly runtimeModes: ServerProvider["runtimeModes"];
 }
 
 type TerminalTaskStatus = Extract<
@@ -306,6 +319,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
+    runtimeMode: task.runtimeMode,
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -1600,6 +1614,10 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const delivery = Option.getOrUndefined(
+    yield* Effect.serviceOption(DeliveryService.DeliveryService),
+  );
+
   const loadReadableThread = Effect.fn("OrchestratorMcpService.loadReadableThread")(function* (
     scope: McpInvocationScope,
     threadId: ThreadId,
@@ -1877,6 +1895,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      runtimeModes: provider.runtimeModes,
     };
   });
 
@@ -2076,6 +2095,7 @@ const make = Effect.gen(function* () {
       hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
       providerInstanceId: modelSelection.instanceId,
       model: modelSelection.model,
+      runtimeMode: childControls.thread.runtimeMode,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
       summary: derivedResult,
@@ -2463,12 +2483,14 @@ const make = Effect.gen(function* () {
    * the caller's limits.
    */
   const loadScheduledTask = Effect.fn("OrchestratorMcpService.loadScheduledTask")(function* (
+    scope: McpInvocationScope,
     scheduledTaskId: ScheduledTask["id"],
     limits: {
       readonly runtimeMode: RuntimeMode;
       readonly interactionMode: ProviderInteractionMode;
     },
   ): Effect.fn.Return<ScheduledTask, OrchestratorMcpFailure> {
+    yield* assertPeerVisibilityKnown(scope, delivery);
     const { tasks } = yield* scheduledTasks
       .list()
       .pipe(
@@ -2478,8 +2500,11 @@ const make = Effect.gen(function* () {
       );
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
     if (task === undefined) {
-      return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
+      return yield* isLinkedDeliveryCaller(scope)
+        ? linkedScheduleNotFound()
+        : failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
+    yield* assertPeerScheduledTask(scope, task, scheduledTasks, threadManagement, delivery);
     yield* requireScheduledTaskWithinLimits(task, limits);
     return task;
   });
@@ -2487,6 +2512,12 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      if (isLinkedDeliveryCaller(scope) && parent === undefined) {
+        return yield* failure(
+          "capability_denied",
+          "Linked callers must schedule work from a thread.",
+        );
+      }
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
@@ -2503,6 +2534,14 @@ const make = Effect.gen(function* () {
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      const scheduledProvider = (yield* loadProviders).find(
+        (provider) => provider.instanceId === modelSelection.instanceId,
+      );
+      const runtimeMode = yield* resolveRuntimeMode(limits.runtimeMode, undefined, {
+        modelSelection,
+        supportedRuntimeModes: scheduledProvider?.supportedRuntimeModes,
+        runtimeModes: scheduledProvider?.runtimeModes,
+      });
       // Never end on a lone high surrogate, which renders as a broken character.
       const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
         .slice(0, 80)
@@ -2532,7 +2571,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
-        runtimeMode: limits.runtimeMode,
+        runtimeMode,
         interactionMode: limits.interactionMode,
         createdBy: "agent",
         creationSource: "mcp",
@@ -2541,6 +2580,7 @@ const make = Effect.gen(function* () {
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
       if (commandId !== undefined) {
+        yield* assertPeerVisibilityKnown(scope, delivery);
         const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
         const { tasks } = yield* scheduledTasks
           .list()
@@ -2550,10 +2590,19 @@ const make = Effect.gen(function* () {
             ),
           );
         const replayed = tasks.find((candidate) => candidate.id === replayedId);
-        if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
+        if (replayed !== undefined) {
+          yield* assertPeerScheduledTask(
+            scope,
+            replayed,
+            scheduledTasks,
+            threadManagement,
+            delivery,
+          );
+          yield* requireScheduledTaskWithinLimits(replayed, limits);
+        }
       }
       const { task } = yield* scheduledTasks
-        .upsert(upsertInput)
+        .upsert(upsertInput, parent?.thread.id)
         .pipe(
           Effect.mapError((error) =>
             failure("orchestration_error", `Could not schedule task: ${error.message}`),
@@ -2572,21 +2621,28 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not list scheduled tasks: ${error.message}`),
             ),
           );
-        return {
-          tasks: tasks
-            .filter(
-              (task) =>
-                (projectId === undefined || task.projectId === projectId) &&
-                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
-            )
-            .map((task) => scheduledTaskSummary(task, false)),
-        };
+        const matching = tasks.filter(
+          (task) =>
+            (projectId === undefined || task.projectId === projectId) &&
+            (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
+        );
+        if (!isLinkedDeliveryCaller(scope)) {
+          return { tasks: matching.map((task) => scheduledTaskSummary(task, false)) };
+        }
+        const owned = yield* filterPeerScheduledTasks(
+          scope,
+          matching,
+          scheduledTasks,
+          threadManagement,
+          delivery,
+        );
+        return { tasks: owned.map((task) => scheduledTaskSummary(task, false)) };
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
           input.bindToCurrentThread === true &&
@@ -2663,7 +2719,7 @@ const make = Effect.gen(function* () {
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* scheduledTasks
           .delete({ id: existing.id })
@@ -2932,10 +2988,7 @@ const make = Effect.gen(function* () {
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
-            ...(provider.supportedRuntimeModes === undefined ||
-            provider.supportedRuntimeModes.length === 0
-              ? {}
-              : { runtimeModes: [...provider.supportedRuntimeModes] }),
+            runtimeModes: [...availableRuntimeModes(provider)],
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
@@ -3377,7 +3430,8 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
-        const created = yield* Effect.forEach(
+        // Every thread is checked before any is created, so a refused one leaves none behind.
+        const resolved = yield* Effect.forEach(
           input.threads,
           (request, index) =>
             Effect.gen(function* () {
@@ -3416,12 +3470,29 @@ const make = Effect.gen(function* () {
                 parent.thread.runtimeMode,
                 request.runtimeMode,
                 target,
+              ).pipe(
+                Effect.mapError((error) =>
+                  input.threads.length === 1
+                    ? error
+                    : failure(
+                        error.code,
+                        `Thread ${index + 1}: ${error.message} No thread was created.`,
+                      ),
+                ),
               );
               const interactionMode = yield* resolveInteractionMode(
                 parent.thread.interactionMode,
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);
+              return { request, index, commandId, threadId, target, runtimeMode, interactionMode };
+            }),
+          { concurrency: 1 },
+        );
+        const created = yield* Effect.forEach(
+          resolved,
+          ({ request, index, commandId, threadId, target, runtimeMode, interactionMode }) =>
+            Effect.gen(function* () {
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
@@ -3441,6 +3512,7 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
+              const linkOrigin = callerLinkOrigin({ scope, caller: parent.thread });
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -3456,9 +3528,8 @@ const make = Effect.gen(function* () {
                   interactionMode,
                   branch: parent.thread.branch,
                   worktreePath: parent.thread.worktreePath,
-                  ...(parent.thread.linkOrigin === undefined
-                    ? {}
-                    : { linkOrigin: parent.thread.linkOrigin }),
+                  launchedFromThreadId: parent.thread.id,
+                  ...(linkOrigin === undefined ? {} : { linkOrigin }),
                   ...(initialMessage === undefined ? {} : { initialMessage }),
                 })
                 .pipe(
@@ -3564,6 +3635,7 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                runtimeMode: projection.thread.runtimeMode,
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
@@ -3611,7 +3683,14 @@ const make = Effect.gen(function* () {
               ),
             )
           : null;
-      const candidates = projectThreads
+      const visible = yield* filterPeerThreadRows(
+        scope,
+        projectThreads,
+        ({ id }) => id,
+        threadManagement,
+        delivery,
+      );
+      const candidates = visible
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>
@@ -3688,6 +3767,16 @@ const make = Effect.gen(function* () {
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
         .pipe(Effect.mapError(threadManagementFailure));
+      yield* assertPeerThreadTargets(
+        scope,
+        new Set(
+          timeline.items.flatMap(({ sourceThreadId }) =>
+            sourceThreadId === target.thread.id ? [] : [sourceThreadId],
+          ),
+        ),
+        threadManagement,
+        delivery,
+      );
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
       for (const row of timeline.items) {
         if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;

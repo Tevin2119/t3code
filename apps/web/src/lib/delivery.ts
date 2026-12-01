@@ -8,16 +8,20 @@ import {
   DELIVERY_DEFAULT_TEAM,
   DELIVERY_HARNESS_BY_DRIVER,
   DeliveryLimitedSeatPolicy,
+  LinkedArrival,
   type DeliveryThreadBinding,
   type BoardDeploymentLink,
   type MergePermissionView,
   type TaskDeployment,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import * as Schema from "effect/Schema";
 import { parseSuggestedBoard, type SuggestedBoard } from "./deliveryMove";
 import { parseBoardDeployment, parseMergePermission, parseTaskDeployment } from "./boardDelivery";
 
 type Json = Record<string, unknown>;
+const decodeLinkedArrival = Schema.decodeUnknownOption(LinkedArrival);
 const isLimitedSeatPolicy = Schema.is(DeliveryLimitedSeatPolicy);
 const isRecord = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1014,6 +1018,7 @@ export interface DeliveryCard {
   /** The flow it was given in: a chat, a plan, a review or a delivery. */
   readonly flow: string;
   readonly lane: string;
+  readonly inWorkStage?: string | null;
   readonly state: string;
   readonly revision: number;
   readonly origin: string;
@@ -1237,6 +1242,8 @@ export interface DeliveryBoard {
     readonly target: DeliveryTarget | null;
     readonly deployment?: BoardDeploymentLink | null;
     readonly mergePermission?: MergePermissionView | null;
+    /** Whether machines linked to this one can see the board. An engine that does not say: private. */
+    readonly linkedVisibility: "shared" | "private";
   }>;
   /** Cards that wait for a person. */
   readonly waiting: number;
@@ -1280,6 +1287,7 @@ export const parseCard = (value: Json): DeliveryCard => {
     team: text(value.team),
     flow: text(value.flow, "standard"),
     lane: text(value.lane),
+    inWorkStage: textOrNull(value.inWorkStage),
     state: text(value.state),
     revision: count(value.revision),
     origin: text(value.origin),
@@ -1420,6 +1428,7 @@ export function parseBoard(body: unknown): DeliveryBoard | null {
       target: parseTarget(item.target),
       deployment: parseBoardDeployment(item.deployment),
       mergePermission: parseMergePermission(item.mergePermission),
+      linkedVisibility: item.linkedVisibility === "shared" ? "shared" : "private",
     })),
     lanes: records(body.lanes).map((lane) => ({
       lane: text(lane.lane),
@@ -1462,6 +1471,8 @@ export interface CouncilSeat {
   readonly stage: string | null;
   readonly verdict: string | null;
   readonly attempts: number;
+  /** The stage of a step T3's own restart cut short and that has not ended since; null otherwise. */
+  readonly cutByT3: string | null;
   /** What it is doing now, from its own output, while it works; null otherwise. */
   readonly live: SeatLive | null;
   readonly threadId: string | null;
@@ -1597,7 +1608,7 @@ export function fullAutoAttribution(entry: Pick<TimelineEntry, "by" | "fullAuto"
   return entry.by === "full auto" ? { by: null, since: null } : null;
 }
 
-const parseTimeline = (value: unknown): ReadonlyArray<TimelineEntry> =>
+export const parseTimeline = (value: unknown): ReadonlyArray<TimelineEntry> =>
   records(value).map((entry) => {
     const change = entry.change;
     const auto = entry.fullAuto;
@@ -1836,6 +1847,21 @@ export interface TaskView {
     readonly environmentId: string;
     readonly threadId: string;
   } | null;
+  /** Whether machines linked to this one are kept from seeing the task. An engine that does not say shows it. */
+  readonly linkedHidden: boolean;
+  readonly linkedArrival: typeof LinkedArrival.Type | null;
+  /**
+   * Other conversations that belong with the task (engine slice L2): its side chats and threads
+   * linked to it, from any environment, oldest first. Older engines serve none.
+   */
+  readonly relatedThreads: ReadonlyArray<TaskRelatedThread>;
+}
+
+export interface TaskRelatedThread {
+  readonly key: string;
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly role: "side" | "linked";
 }
 
 export function parseSeatLive(value: unknown): SeatLive | null {
@@ -1915,6 +1941,31 @@ const parseAttestedModel = (value: unknown): NonNullable<CouncilSeat["attestedMo
   return model ? { model, harness: textOrNull(value.harness) } : null;
 };
 
+/**
+ * The stage of a seat's step T3's restart cut short, until an attempt of that stage has ended
+ * since. The engine runs such a step once more, so a re-run still going is owed too. The engine
+ * marks the cut attempt `stopped` with this reason (Operation-PaperClip `engine.mjs`).
+ */
+const stepCutByT3 = (attempts: ReadonlyArray<Json>): string | null => {
+  const index = attempts.findLastIndex(
+    (attempt) => attempt.state === "stopped" && text(attempt.reason).startsWith("interrupted: T3 "),
+  );
+  if (index < 0) return null;
+  const stage = text(attempts[index]!.stage);
+  const ended = attempts
+    .slice(index + 1)
+    .some((attempt) => text(attempt.stage) === stage && textOrNull(attempt.ended) !== null);
+  return ended ? null : stage;
+};
+
+/** The seats whose step T3's restart cut short: each needs a person until the task is finished. */
+export const stepsCutByT3 = (task: Pick<TaskView, "council" | "lane" | "state"> | null) =>
+  task === null || boardTaskFinishedBy(task) !== null
+    ? []
+    : (task.council?.seats ?? []).flatMap((seat) =>
+        seat.cutByT3 === null ? [] : [{ seat: seat.seat, stage: seat.cutByT3 }],
+      );
+
 const parseCouncil = (council: Json): TaskCouncil => {
   const concurrency = isRecord(council.concurrency) ? council.concurrency : {};
   return {
@@ -1942,6 +1993,7 @@ const parseCouncil = (council: Json): TaskCouncil => {
       stage: textOrNull(seat.stage),
       verdict: textOrNull(seat.verdict),
       attempts: list(seat.attempts).length,
+      cutByT3: stepCutByT3(records(seat.attempts)),
       live: parseSeatLive(seat.live),
       // Blank is none: `ThreadId` refuses a blank id.
       threadId: text(seat.threadId).trim() || null,
@@ -2146,6 +2198,16 @@ export function parseTask(body: unknown): TaskView | null {
           }
         : null;
     })(),
+    linkedHidden: flag(body.linkedHidden),
+    linkedArrival: Option.getOrNull(decodeLinkedArrival(body.linkedArrival)),
+    relatedThreads: records(body.relatedThreads).flatMap((link): Array<TaskRelatedThread> => {
+      const key = text(link.key);
+      const environmentId = text(link.environmentId);
+      const threadId = text(link.threadId);
+      return key && environmentId && threadId && (link.role === "side" || link.role === "linked")
+        ? [{ key, environmentId, threadId, role: link.role }]
+        : [];
+    }),
   };
 }
 

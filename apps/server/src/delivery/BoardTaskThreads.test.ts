@@ -20,6 +20,7 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { limitedLeadHandoffThreadId } from "@t3tools/shared/limitedSeat";
 import * as DateTime from "effect/DateTime";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -29,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
@@ -41,6 +43,7 @@ import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceReg
 import * as ServerSettings from "../serverSettings.ts";
 import * as BoardConversation from "./BoardConversation.ts";
 import { steerMessageId } from "./BoardConversation.ts";
+import * as BoardTaskSideChats from "./BoardTaskSideChats.ts";
 import * as BoardTaskThreads from "./BoardTaskThreads.ts";
 import {
   scratchEngine,
@@ -58,6 +61,16 @@ import {
 import * as DeliveryService from "./DeliveryService.ts";
 import * as LimitedSeats from "./LimitedSeats.ts";
 import * as LimitedSeatSwap from "./LimitedSeatSwap.ts";
+
+/** The delivery service the case runs on, holding the board approval key a server would. */
+const withBoardApprovalKey = (key: string | undefined) =>
+  Effect.provideServiceEffect(
+    DeliveryService.DeliveryService,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      return { ...delivery, boardApprovalKey: Effect.succeed(key) };
+    }),
+  );
 
 // Every case here runs against the scratch engine of boardThreadEngine.testkit.ts, through the
 // delivery service's real request path. BoardTaskThreads.engine.test.ts runs the real engine.
@@ -226,7 +239,8 @@ const INSTANCES = [
 function service(
   store: ThreadStore,
   options: {
-    readonly key?: string | null;
+    /** `"settings"` reads the key the delivery service holds, as a server does. */
+    readonly key?: string | null | "settings";
     readonly instances?: ReadonlyArray<(typeof INSTANCES)[number]>;
     readonly projects?: ReadonlyArray<string>;
   } = {},
@@ -235,6 +249,12 @@ function service(
     const conversation = yield* BoardConversation.make;
     return yield* BoardTaskThreads.make.pipe(
       Effect.provideService(BoardConversation.BoardConversation, conversation),
+      // Side chats are recorded against the scratch engine in BoardTaskSideChats.test.ts.
+      Effect.provideService(BoardTaskSideChats.BoardTaskSideChats, {
+        record: () => Effect.void,
+        sync: () => Effect.void,
+        start: () => Effect.void,
+      }),
       Effect.provide(LimitedSeatSwap.layer.pipe(Layer.provide(LimitedSeats.layer))),
       Effect.provideService(ProviderAdapterRegistry.ProviderAdapterRegistryV2, {
         get: () => Effect.die("A resumed hand-off keeps the successor's model"),
@@ -252,15 +272,11 @@ function service(
           ),
         ),
     } as unknown as EventStore.EventStoreV2["Service"]),
-    Effect.provideService(
-      HostProcess.Environment,
-      options.key === null
-        ? {}
-        : {
-            [DeliveryService.BOARD_THREAD_KEY_VARIABLE]:
-              options.key ?? "scratch approval passphrase",
-          },
-    ),
+    options.key === "settings"
+      ? (effect) => effect
+      : withBoardApprovalKey(
+          options.key === null ? undefined : (options.key ?? "scratch approval passphrase"),
+        ),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(ENVIRONMENT),
     }),
@@ -368,6 +384,7 @@ const deliveryLayer = (engine: ScratchEngine, prefix: string, legacyStore?: unkn
             }).pipe(Effect.orDie),
           ),
     ),
+    Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
     Layer.provideMerge(Layer.succeed(HostProcess.Environment, {})),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix })),
     Layer.provideMerge(NodeServices.layer),
@@ -446,7 +463,6 @@ it.effect.each(["picked", "legacy"] as const)(
         : {}),
     });
     engine.addTask({ id: "draft-1", lane: "draft", state: "draft", submitted: false });
-    engine.addTask({ id: "queued-1", lane: "queue", state: "ready" });
     engine.addTask({ id: "done-1", lane: "completed", state: "completed" });
     // A split parent stands where its parts stand, and its parts are the work.
     engine.addTask({ id: "whole-1", lane: "child-work", state: "split" });
@@ -492,6 +508,290 @@ it.effect.each(["picked", "legacy"] as const)(
     }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-create-")));
   },
 );
+
+const QUEUED = boardTaskOf("work", "queued-1")!;
+const QUEUED_THREAD = boardTaskThreadId(QUEUED);
+const claims = (engine: ScratchEngine, id: string) =>
+  engine.requests.filter((request) => request.path === `/api/orchestration/tasks/${id}/claim`);
+
+const sends = (store: ThreadStore, threadId: string) =>
+  store.commands.filter(
+    (command) => command.type === "message.dispatch" && command.threadId === threadId,
+  );
+
+it.effect("gives a submitted task an idle thread, and claims it only in work", () => {
+  const engine = board();
+  const queued = engine.addTask({ id: "queued-1", lane: "queue", state: "ready" });
+  const store = threadStore();
+  return Effect.gen(function* () {
+    const threads = yield* service(store);
+    assert.deepEqual([...(yield* threads.reconcile())], []);
+    yield* threads.reconcile();
+    assert.deepEqual([...store.threads.keys()], [QUEUED_THREAD]);
+    assert.equal(engine.linkOf("queued-1")?.threadId, QUEUED_THREAD);
+    // Waiting for a slot takes no lease, so it never counts toward the board's task cap.
+    assert.isNull(engine.leaseOf("queued-1"));
+    assert.lengthOf(claims(engine, "queued-1"), 0);
+    // Every message starts a lead turn, so a waiting thread is sent none and runs nothing.
+    assert.lengthOf(sends(store, QUEUED_THREAD), 0);
+    assert.isFalse(store.active.has(QUEUED_THREAD));
+    assert.isFalse(store.events.some(({ event }) => event.threadId === QUEUED_THREAD));
+    queued.lane = "in-work";
+    queued.state = "triage";
+    yield* threads.reconcile();
+    yield* threads.reconcile();
+    // Admitted, the same thread claims it. The pass still sends nothing: the engine's brief, sent
+    // in the task's worktree (BoardTaskExecution), is the first message that starts a turn.
+    assert.equal(engine.leaseOf("queued-1")?.origin, `thread:${ENVIRONMENT}/${QUEUED_THREAD}`);
+    assert.lengthOf(creates(store), 1);
+    assert.lengthOf(linkWrites(engine), 1);
+    assert.lengthOf(sends(store, QUEUED_THREAD), 0);
+    assert.isFalse(store.active.has(QUEUED_THREAD));
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-submit-")));
+});
+
+const acks = (engine: ScratchEngine, id?: string) =>
+  engine.requests.filter(
+    (request) =>
+      request.path.endsWith("/board-thread/ack") &&
+      (id === undefined || request.path === `/api/tasks/${id}/board-thread/ack`),
+  );
+
+it.effect(
+  "renews the heartbeat of every thread linked from here on each pass, with no lease",
+  () => {
+    const engine = board();
+    engine.addTask({ id: "queued-1", lane: "queue", state: "ready" });
+    engine.addTask({ id: "task-7" });
+    // Linked from another environment, or finished: never renewed from here.
+    engine.addTask({ id: "theirs-1" });
+    engine.writeLink("theirs-1", { environmentId: OTHER, threadId: THEIRS, setBy: OTHER });
+    engine.addTask({ id: "done-1", lane: "completed", state: "completed" });
+    engine.writeLink("done-1", {
+      environmentId: ENVIRONMENT,
+      threadId: "t-done",
+      setBy: ENVIRONMENT,
+    });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      const threads = yield* service(store);
+      yield* threads.reconcile();
+      // A thread linked in a pass beats in that pass.
+      assert.lengthOf(acks(engine, "queued-1"), 1);
+      assert.isTrue(yield* threads.heartbeatLive("queued-1", QUEUED_THREAD));
+      yield* threads.reconcile();
+      assert.deepEqual(acks(engine, "queued-1").at(-1)?.body, {
+        environmentId: ENVIRONMENT,
+        threadId: QUEUED_THREAD,
+        setBy: ENVIRONMENT,
+        key: "scratch approval passphrase",
+      });
+      assert.deepInclude(acks(engine, "task-7").at(-1)?.body, { threadId: THREAD });
+      assert.lengthOf(acks(engine, "theirs-1"), 0);
+      assert.lengthOf(acks(engine, "done-1"), 0);
+      assert.isNotNull(engine.heartbeatOf("queued-1"));
+      assert.isTrue(yield* threads.heartbeatLive("queued-1", QUEUED_THREAD));
+      assert.isFalse(yield* threads.heartbeatLive("queued-1", THREAD));
+      // The heartbeat is not a lease: the waiting task holds none.
+      assert.isNull(engine.leaseOf("queued-1"));
+      const before = acks(engine).length;
+      engine.advance(100_000);
+      yield* threads.reconcile();
+      assert.equal(acks(engine).length, before + 2);
+      engine.advance(100_000);
+      assert.isNotNull(engine.heartbeatOf("queued-1"));
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-heartbeat-")));
+  },
+);
+
+it.effect(
+  "beats again first thing after a restart, and never renews a waiting task's lease",
+  () => {
+    const engine = board();
+    engine.addTask({ id: "queued-1", lane: "queue", state: "ready" });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      yield* (yield* service(store)).reconcile();
+      // A new server process: its heartbeats are in memory only.
+      const restarted = yield* service(store);
+      assert.isFalse(yield* restarted.heartbeatLive("queued-1", QUEUED_THREAD));
+      // A lease taken for the waiting task, as a step's pass of an earlier build took it.
+      assert.isTrue(yield* restarted.holdTask("queued-1", QUEUED_THREAD));
+      engine.requests.length = 0;
+      yield* restarted.reconcile();
+      // The heartbeat goes out right after the lanes are read, before anything else is decided.
+      assert.deepEqual(
+        engine.requests.slice(0, 2).map((request) => request.path),
+        ["/api/lanes", "/api/tasks/queued-1/board-thread/ack"],
+      );
+      assert.isTrue(yield* restarted.heartbeatLive("queued-1", QUEUED_THREAD));
+      // The pass lets the lease go and never renews it while the task waits.
+      assert.isNull(engine.leaseOf("queued-1"));
+      for (let pass = 0; pass < 3; pass += 1) {
+        engine.advance(60_000);
+        yield* restarted.reconcile();
+      }
+      assert.isNull(engine.leaseOf("queued-1"));
+      assert.isFalse(
+        engine.requests.some((request) => request.path === "/api/orchestration/tasks/queued-1/ack"),
+      );
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-heartbeat-restart-")));
+  },
+);
+
+it.effect("shares the engine's two key checks: a link write waits behind two heartbeats", () => {
+  const engine = board();
+  for (const id of ["task-7", "task-8"]) {
+    engine.addTask({ id });
+    engine.writeLink(id, { environmentId: ENVIRONMENT, threadId: `t-${id}`, setBy: ENVIRONMENT });
+  }
+  engine.addTask({ id: "task-9" });
+  const key = engine.key;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const ack = (id: string) =>
+      delivery.boardThreadAct({
+        method: "POST",
+        path: `/api/tasks/${id}/board-thread/ack`,
+        body: { environmentId: ENVIRONMENT, threadId: `t-${id}`, setBy: ENVIRONMENT, key },
+      });
+    const put = delivery.boardThreadAct({
+      method: "PUT",
+      path: "/api/tasks/task-9/board-thread",
+      body: { environmentId: ENVIRONMENT, threadId: "t-task-9", setBy: ENVIRONMENT, key },
+    });
+    const answers = yield* Effect.all([ack("task-7"), ack("task-8"), put], {
+      concurrency: "unbounded",
+    });
+    // A refused write would fail the three; each was answered.
+    assert.lengthOf(answers, 3);
+    assert.equal(engine.keyChecks.most, 2);
+    assert.equal(engine.keyChecks.refused, 0);
+    assert.equal(engine.linkOf("task-9")?.threadId, "t-task-9");
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-key-checks-")));
+});
+
+it.effect("makes a person's relayed keyed write wait behind two heartbeats, never refused", () => {
+  const engine = board();
+  for (const id of ["task-7", "task-8"]) {
+    engine.addTask({ id });
+    engine.writeLink(id, { environmentId: ENVIRONMENT, threadId: `t-${id}`, setBy: ENVIRONMENT });
+  }
+  const key = engine.key;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const ack = (id: string) =>
+      delivery.boardThreadAct({
+        method: "POST",
+        path: `/api/tasks/${id}/board-thread/ack`,
+        body: { environmentId: ENVIRONMENT, threadId: `t-${id}`, setBy: ENVIRONMENT, key },
+      });
+    const approved = yield* Effect.all(
+      [
+        ack("task-7"),
+        ack("task-8"),
+        delivery.act({ path: "/api/tasks/task-7/approve", body: { by: "Tevin", key } }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.deepEqual(approved[2].body, { task: "task-7", approved: true });
+    assert.equal(engine.keyChecks.most, 2);
+    assert.equal(engine.keyChecks.refused, 0);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-relayed-key-")));
+});
+
+it.effect.each([
+  [409, "conflict"],
+  [409, "moved"],
+  [404, "not-found"],
+] as const)("stops renewing a heartbeat the engine answers %s %s", ([status, code]) => {
+  const engine = board();
+  engine.addTask({ id: "task-7" });
+  const store = threadStore();
+  return Effect.gen(function* () {
+    const threads = yield* service(store);
+    yield* threads.reconcile();
+    // The thread linked in the first pass beat in it; the second pass's heartbeat is refused.
+    assert.lengthOf(acks(engine, "task-7"), 1);
+    engine.answerNext(/^\/api\/tasks\/task-7\/board-thread\/ack$/, status, { code });
+    yield* threads.reconcile();
+    assert.lengthOf(acks(engine, "task-7"), 2);
+    assert.isFalse(yield* threads.heartbeatLive("task-7", THREAD));
+    yield* threads.reconcile();
+    yield* threads.reconcile();
+    assert.lengthOf(acks(engine, "task-7"), 2);
+    // The claim and the link are the pass's own business, untouched by the heartbeat.
+    assert.isNotNull(engine.leaseOf("task-7"));
+  }).pipe(Effect.provide(deliveryLayer(engine, `board-threads-heartbeat-${code}-`)));
+});
+
+it.effect("renews every other heartbeat when one is lost or refused, and fails no pass", () => {
+  const engine = board();
+  for (const id of ["task-7", "task-8", "task-9"]) engine.addTask({ id });
+  const store = threadStore();
+  return Effect.gen(function* () {
+    const threads = yield* service(store);
+    yield* threads.reconcile();
+    // The first pass's heartbeats lapse before the next.
+    engine.advance(130_000);
+    engine.dropNext(/^\/api\/tasks\/task-7\/board-thread\/ack$/);
+    engine.answerNext(/^\/api\/tasks\/task-8\/board-thread\/ack$/, 403, { code: "refused" });
+    yield* threads.reconcile();
+    assert.isNull(engine.heartbeatOf("task-7"));
+    assert.isNull(engine.heartbeatOf("task-8"));
+    assert.isNotNull(engine.heartbeatOf("task-9"));
+    // Neither is stopped: the next pass renews both.
+    yield* threads.reconcile();
+    assert.isNotNull(engine.heartbeatOf("task-7"));
+    assert.isNotNull(engine.heartbeatOf("task-8"));
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-heartbeat-lost-")));
+});
+
+it.effect("gives no thread at submit to a draft, a finished task, or one submitted earlier", () => {
+  const engine = board();
+  engine.addTask({ id: "draft-1", lane: "draft", state: "draft", submitted: false });
+  const old = engine.addTask({ id: "queued-1", lane: "queue", state: "ready" });
+  engine.addTask({
+    id: "queued-2",
+    lane: "queue",
+    state: "intake",
+    served: { submitted: "2026-11-22T09:45:00.000Z" },
+  });
+  engine.addTask({
+    id: "closed-1",
+    lane: "queue",
+    state: "closed",
+    served: { submitted: "2026-11-22T09:45:00.000Z" },
+  });
+  const threadOf = (id: string) => boardTaskThreadId(boardTaskOf("work", id)!);
+  const store = threadStore();
+  return Effect.gen(function* () {
+    // This build first runs after queued-1 was submitted (09:00) and before queued-2 was.
+    yield* TestClock.setTime(Date.parse("2026-11-22T09:30:00.000Z"));
+    yield* (yield* service(store)).reconcile();
+    assert.deepEqual([...store.threads.keys()], [threadOf("queued-2")]);
+    // A restart keeps the line where this build first ran.
+    yield* TestClock.setTime(Date.parse("2026-11-22T10:30:00.000Z"));
+    engine.addTask({
+      id: "queued-3",
+      lane: "queue",
+      state: "ready",
+      served: { submitted: "2026-11-22T09:50:00.000Z" },
+    });
+    const restarted = yield* service(store);
+    yield* restarted.reconcile();
+    assert.isTrue(store.threads.has(threadOf("queued-3")));
+    // An open task submitted earlier is not backfilled: its thread comes once it is in work.
+    old.lane = "in-work";
+    old.state = "triage";
+    yield* restarted.reconcile();
+    yield* restarted.reconcile();
+    assert.isTrue(store.threads.has(QUEUED_THREAD));
+    assert.isNotNull(engine.leaseOf("queued-1"));
+    assert.isFalse(store.threads.has(threadOf("draft-1")));
+    assert.isFalse(store.threads.has(threadOf("closed-1")));
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-no-backfill-")));
+});
 
 it.effect("links every task when a seat has no model yet or one card cannot be read", () => {
   const engine = board();
@@ -1274,6 +1574,38 @@ it.effect("writes no link without the approval key, and none on a wrong one", ()
     assert.equal(store.threads.size, 1);
   }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-key-")));
 });
+
+it.effect(
+  "links a task once its approval key is saved in Settings, and none once it is cleared",
+  () => {
+    const engine = board();
+    engine.addTask({ id: "task-7" });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      const threads = yield* service(store, { key: "settings" });
+      assert.deepEqual([...(yield* threads.reconcile())], [["task-7", "no-key"]]);
+      assert.isNull(engine.linkOf("task-7"));
+      const delivery = yield* DeliveryService.DeliveryService;
+      assert.deepEqual(yield* delivery.setBoardApprovalKey("scratch approval passphrase"), {
+        source: "settings",
+        stored: true,
+      });
+      assert.deepEqual([...(yield* threads.reconcile())], []);
+      assert.equal(engine.linkOf("task-7")?.threadId, THREAD);
+
+      // Cleared, the key leaves the store and the next task waits for one again.
+      assert.deepEqual(yield* delivery.setBoardApprovalKey(null), {
+        source: "none",
+        stored: false,
+      });
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      assert.isTrue(Option.isNone(yield* secrets.get(DeliveryService.BOARD_APPROVAL_KEY_SECRET)));
+      engine.addTask({ id: "task-8" });
+      assert.deepEqual([...(yield* threads.reconcile())], [["task-8", "no-key"]]);
+      assert.isNull(engine.linkOf("task-8"));
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-saved-key-")));
+  },
+);
 
 it.effect(
   "archives the thread of a task that was deleted, and leaves a finished task's open",

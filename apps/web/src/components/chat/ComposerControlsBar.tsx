@@ -146,7 +146,10 @@ export function ComposerControlsBar(props: {
       option.disabledReason ?? runtimeModeUnavailableReason(runtimeModeSupport, option.mode);
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });
-  const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
+  // A mode the provider refuses stays on show, whatever the default.
+  const accessMatchesDefault =
+    compatibleRuntimeMode === defaultRuntimeMode &&
+    runtimeModeUnavailableReason(runtimeModeSupport, compatibleRuntimeMode) === undefined;
   const {
     accessDisplay,
     showModeBlock,

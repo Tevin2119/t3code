@@ -1,6 +1,10 @@
 import { useThreadInspection } from "./chat/ThreadInspectionContext";
 import { useThreadPanelHost } from "./chat/ThreadPanelHostContext";
+import { useThreadPanelFallback } from "./delivery/BoardTaskContext";
 import { useBoardTask } from "./delivery/BoardTaskContext";
+import { StepsCutByT3 } from "./delivery/StepsCutByT3";
+import { TaskTeamHeader } from "./delivery/TaskTeamHeader";
+import { getAppModelOptionsForInstance } from "../modelSelection";
 import {
   deriveEngineStageLabel,
   deriveTeamChatPhase,
@@ -11,7 +15,7 @@ import { useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { ChevronDownIcon, ChevronUpIcon, SquareKanbanIcon } from "lucide-react";
 import { SessionStatusFooter } from "./chat/SessionStatusFooter";
-import { resolveDraftTeam, selectableTeams, teamListStatus } from "../lib/delivery";
+import { resolveDraftTeam, selectableTeams, stepsCutByT3, teamListStatus } from "../lib/delivery";
 import {
   deliveryEnvironment,
   useDeliveryDraftStore,
@@ -36,6 +40,7 @@ import {
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  providerThreadRuntimeMode,
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -131,6 +136,7 @@ import {
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
+  isServerOwnedThreadLineage,
 } from "@t3tools/contracts";
 import {
   canResumeThread,
@@ -1159,7 +1165,7 @@ export default function ChatView(props: ChatViewProps) {
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
-  const runtimeMode =
+  const chosenRuntimeMode =
     composerRuntimeMode ??
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
     defaultRuntimeMode;
@@ -1281,7 +1287,10 @@ export default function ChatView(props: ChatViewProps) {
   const savedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, panelThreadRef),
   );
-  const boardTaskInView = useBoardTask() !== null;
+  const boardTask = useBoardTask();
+  const boardTaskInView = boardTask !== null;
+  // A step T3's restart cut short needs a person even while the engine runs it again.
+  const cutSteps = stepsCutByT3(boardTask?.task ?? null);
   const rightPanelState = shownRightPanelState(savedRightPanelState, boardTaskInView);
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -1593,8 +1602,35 @@ export default function ChatView(props: ChatViewProps) {
     deliveryBinding,
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
+  // A board task's thread is a team thread from the start: its team and lead stand where an empty
+  // thread asks for a first message.
+  // The timeline is handed it only while it is empty, so a thread with messages keeps its memo.
+  const taskTeamHeader =
+    activeThread && isServerOwnedThreadLineage(activeThread.lineage) ? (
+      <TaskTeamHeader
+        environmentId={activeThread.environmentId}
+        threadId={activeThread.id}
+        driver={selectedProvider}
+        entries={providerInstanceEntries}
+        models={
+          new Map(
+            providerInstanceEntries.map((entry) => [
+              entry.instanceId,
+              getAppModelOptionsForInstance(settings, entry),
+            ]),
+          )
+        }
+        leadModelSelection={activeThread.modelSelection}
+      />
+    ) : undefined;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const runtimeMode = providerThreadRuntimeMode({
+    mode: chosenRuntimeMode,
+    chosen: composerRuntimeMode !== null || isServerThread,
+    provider: activeProviderStatus,
+    multipleModelSelections,
+  });
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -2284,8 +2320,14 @@ export default function ChatView(props: ChatViewProps) {
       params: buildThreadRouteParams(activeThreadRef),
     });
   };
+  const threadPanelFallback = useThreadPanelFallback(panelThreadRef);
   const threadPanelInlineOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, panelThreadRef, "inline"),
+    selectThreadPanelOpen(
+      state.threadPanelVisibilityByThreadKey,
+      panelThreadRef,
+      "inline",
+      threadPanelFallback,
+    ),
   );
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
@@ -2305,6 +2347,7 @@ export default function ChatView(props: ChatViewProps) {
       state.threadPanelVisibilityByThreadKey,
       panelThreadRef,
       threadPanelPresentation,
+      threadPanelFallback,
     ),
   );
   const supportsThreadPullRequests = serverConfig !== null;
@@ -3662,7 +3705,7 @@ export default function ChatView(props: ChatViewProps) {
   const queuedRunsControl =
     isServerThread && activeThread ? (
       <>
-        {teamSeatsWorking ? (
+        {teamSeatsWorking && !(cutSteps.length > 0 && engineStageLabel !== null) ? (
           <p
             className="mx-auto w-full max-w-(--chat-content-max-width) pb-3 text-sm text-muted-foreground"
             role="status"
@@ -3769,12 +3812,14 @@ export default function ChatView(props: ChatViewProps) {
       .filter((part) => part !== null)
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
-  // its lifecycle status, guest messages awaiting you, then your queued messages.
+  // its lifecycle status, guest messages awaiting you, a board step that needs a person, then your
+  // queued messages.
   const timelineFooter =
     pendingHandoff === null &&
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
+    cutSteps.length === 0 &&
     !hasQueuedTurns &&
     !hasTeamChatActivity ? null : (
       <>
@@ -3801,6 +3846,13 @@ export default function ChatView(props: ChatViewProps) {
             threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
             onImageExpand={onExpandTimelineImageStable}
             onFileOpen={openFileAttachmentStable}
+          />
+        ) : null}
+        {/* Outside the run's controls: a cut step needs a person with no run here at all. */}
+        {isServerThread ? (
+          <StepsCutByT3
+            steps={cutSteps}
+            className="mx-auto w-full max-w-(--chat-content-max-width) pb-3 text-sm"
           />
         ) : null}
         {hasQueuedTurns || hasTeamChatActivity ? queuedRunsControl : null}
@@ -4182,6 +4234,7 @@ export default function ChatView(props: ChatViewProps) {
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  {...(taskTeamHeader && timelineEmpty ? { emptyState: taskTeamHeader } : {})}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -4511,6 +4564,11 @@ export default function ChatView(props: ChatViewProps) {
                                               multipleModelSelections,
                                               providerStatuses,
                                             )}
+                                            runtimeModeSupport={
+                                              multipleModelSelections === null
+                                                ? activeProviderStatus?.runtimeModes
+                                                : undefined
+                                            }
                                             instanceId={draftRuntimeModeLimitsInstance(
                                               activeProviderStatus?.instanceId,
                                               multipleModelSelections,

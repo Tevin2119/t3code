@@ -108,8 +108,8 @@ qualified, deployed and verified.
 Start with **Manual** mode to approve each step. **Auto-qualify** checks new
 candidates and waits before deployment. **Full auto** also deploys and verifies;
 changing to it requires explicit consent. Dependencies can require another
-release to be live first. Every deployment change asks for the engine's approval
-passphrase, even while an approval window is open. While one release for an
+release to be live first. The Deployments page asks for the engine's approval
+passphrase on each change, even while an approval window is open. While one release for an
 environment is running, the others there can only be cancelled.
 
 For a Firebase Hosting site, choose the **Firebase Hosting** adapter. After you
@@ -128,6 +128,14 @@ configuration. Leaving commands blank keeps the saved ones. The built-in engine
 adapter is offered only for the engine's own checkout in production, when the
 engine has it configured. A missing command configuration or a failed check
 appears on the deployment rather than being reported as a successful release.
+
+Ask an agent in a local full-access thread to configure an instance or run a deployment.
+It uses the approval key saved in **Settings → Threads → Board**. Review its dry run
+and give your explicit approval and name before it changes saved commands, the adapter,
+or the target, enables automatic work, adopts an unknown release, deploys, or promotes.
+The preview shows the instance's configured command arguments and marks any truncation.
+Steps managed by the adapter may have no configured arguments. You can ask an agent to
+inspect deployment status without saving a key.
 
 ### Link a board and follow a task's deployment
 
@@ -158,6 +166,31 @@ Every change requires a saved approval passphrase and your name; On also require
 confirmation. Inherit removes only that override and can reveal inherited On permission.
 Policy eligibility is not merge readiness: full-auto mode and the engine's independent merge
 checks still apply. Merge permission never enables automatic deployment.
+
+### What agents can do with boards
+
+When Delivery is on, an agent in any thread can do with boards and tasks what you can do
+from the board. It can list boards and tasks, create, edit and remove a board, and edit,
+submit, move, close or discard a task. Ask it in plain words, for example "close every task
+on the Old board that hasn't moved since October". The task's history records the agent's
+thread as the one who made the change. An agent on another machine can do the same through a
+linked environment paired with full access.
+
+- **Anything that can't be undone previews first.** Removing a board, discarding a draft,
+  and closing or moving many tasks (up to 200 per call) start as a dry run that shows
+  exactly what would change. The agent acts only after you agree, and only on that same list.
+  Just before each change it reads the task again, and leaves alone any task that changed.
+- **Some things can't be undone.** A closed task stays closed: file a new one to restart the
+  work. A discarded draft is gone. Removing a board keeps its tasks, which end up on no
+  board, but loses the board's seats, mode and merge settings.
+- **Live and protected work needs your word.** An agent won't close, discard or re-board a
+  task with a run in progress, or change a deployment-linked board or one bound to a
+  protected repository, unless you tell it to.
+- **Engine controls.** With the approval key saved in **Settings → Threads → Board**, the
+  Engine panel's Stop, Restart, Update, Defer and release channel no longer ask for the
+  passphrase. An agent in a thread here, running with full access, can stop or restart the
+  engine when you ask; a linked machine or outside client can't. Restarting pauses running
+  seats until the engine is back. The key stays on the server.
 
 ## Fork baseline: nightly integration for delivery work
 

@@ -88,6 +88,8 @@ const DeliveryCodeVersion = Schema.Struct({
 
 export const DeliveryEngineCapabilities = Schema.Struct({
   launcherLifecycle: Schema.Boolean,
+  /** The engine's launcher checks main when asked. Absent on engines from before it could. */
+  mainCheck: Schema.optional(Schema.Boolean),
 });
 
 export const DeliveryEngineLifecycleReceipt = Schema.Struct({
@@ -126,7 +128,7 @@ export const DeliveryEngineVersions = Schema.Struct({
       commit: Schema.NullOr(DeliveryCommit),
       at: Schema.String,
       snapshot: Schema.optional(Schema.NullOr(Schema.String)),
-      problem: Schema.optional(Schema.String),
+      problem: Schema.optional(Schema.NullOr(Schema.String)),
     }),
   ),
 });
@@ -339,6 +341,23 @@ export const DeliveryThreadState = Schema.Struct({
 export type DeliveryThreadState = typeof DeliveryThreadState.Type;
 
 /**
+ * Whether this server holds the engine's board approval key, never the key itself. `environment`
+ * is the server's `T3_DELIVERY_BOARD_THREAD_KEY`, which wins over one saved in Settings; `stored`
+ * says a saved key exists, also while the variable overrides it.
+ */
+export const DeliveryBoardApprovalKeyStatus = Schema.Struct({
+  source: Schema.Literals(["environment", "settings", "none"]),
+  stored: Schema.Boolean,
+});
+export type DeliveryBoardApprovalKeyStatus = typeof DeliveryBoardApprovalKeyStatus.Type;
+
+/** Saves the board approval key in this server's secret store; `null` clears it. */
+export const DeliverySetBoardApprovalKeyInput = Schema.Struct({
+  key: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(1_024))),
+});
+export type DeliverySetBoardApprovalKeyInput = typeof DeliverySetBoardApprovalKeyInput.Type;
+
+/**
  * The archived conversations of board tasks. A task that ended (deleted, its project removed, or
  * held by another conversation) leaves its thread archived, and no thread list shows it: this is
  * how the board reaches them.
@@ -454,6 +473,7 @@ export class DeliveryError extends Schema.TaggedError<DeliveryError>()("Delivery
   detail: TrimmedNonEmptyString,
   /** The engine's HTTP status, when it answered. */
   status: Schema.optional(Schema.Number),
+  linkedRefusalMessage: Schema.optionalKey(TrimmedNonEmptyString),
   /** The engine's answer when it refused, e.g. the roles to choose from. */
   body: Schema.optional(Schema.Unknown),
 }) {

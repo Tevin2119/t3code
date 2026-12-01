@@ -10,8 +10,6 @@ export interface BoardPreferences {
   readonly grouping: BoardGrouping;
   readonly laneFolds: Readonly<Record<string, boolean>>;
   readonly panelFolds: Readonly<Record<string, boolean>>;
-  readonly shared: boolean;
-  readonly sharedBoardSet: string;
 }
 
 const DEFAULT_BOARD_PREFERENCES: BoardPreferences = {
@@ -21,8 +19,6 @@ const DEFAULT_BOARD_PREFERENCES: BoardPreferences = {
   grouping: "none",
   laneFolds: {},
   panelFolds: {},
-  shared: false,
-  sharedBoardSet: "",
 };
 
 export interface BoardState {

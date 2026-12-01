@@ -6,6 +6,7 @@ import type {
   ManagedPolicySummary,
   ProviderRuntimeModeLimit,
   RuntimeMode,
+  ServerProvider,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
@@ -65,6 +66,23 @@ export function withManagedRuntimeModeLimits(
       .map((policy) => managedRuntimeModeDenial(policy, choice.mode, resolve))
       .find((denial) => denial !== undefined);
     return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/** Marks modes the provider cannot run anywhere. They stay listed with its reason, as on web. */
+export function withProviderRuntimeModeSupport(
+  choices: ReadonlyArray<RuntimeModeChoice>,
+  support: ServerProvider["runtimeModes"],
+): ReadonlyArray<RuntimeModeChoice> {
+  return choices.map((choice) => {
+    const entry = support?.find((item) => item.mode === choice.mode);
+    if (choice.disabledReason !== undefined || entry === undefined || entry.available) {
+      return choice;
+    }
+    return {
+      ...choice,
+      disabledReason: entry.reason ?? "This provider cannot run in this mode.",
+    };
   });
 }
 

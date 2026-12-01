@@ -1,3 +1,4 @@
+import * as DeliveryService from "../delivery/DeliveryService.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -90,6 +91,10 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  HERMES_RUNTIME_MODES,
+  PI_RUNTIME_MODES,
+} from "@t3tools/provider-core/server/runtimeModeSupport";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2180,11 +2185,23 @@ describe("OrchestratorMcpService provider resolution", () => {
             driver: ProviderDriverKind.make("claudeAgent"),
             model: "claude-sonnet-4-6",
           }),
-          providerSnapshot({
-            instanceId: ProviderInstanceId.make("pi"),
-            driver: ProviderDriverKind.make("pi"),
-            model: "pi-model",
-          }),
+          {
+            ...providerSnapshot({
+              instanceId: ProviderInstanceId.make("pi"),
+              driver: ProviderDriverKind.make("pi"),
+              model: "pi-model",
+            }),
+            supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            runtimeModes: PI_RUNTIME_MODES,
+          },
+          {
+            ...providerSnapshot({
+              instanceId: ProviderInstanceId.make("hermes"),
+              driver: ProviderDriverKind.make("hermes"),
+              model: "hermes-model",
+            }),
+            runtimeModes: HERMES_RUNTIME_MODES,
+          },
           providerSnapshot({
             instanceId: ProviderInstanceId.make("acpRegistry"),
             driver: ProviderDriverKind.make("acpRegistry"),
@@ -2231,6 +2248,10 @@ describe("OrchestratorMcpService provider resolution", () => {
                 driver: ProviderDriverKind.make("pi"),
                 enabled: true,
               },
+              [ProviderInstanceId.make("hermes")]: {
+                driver: ProviderDriverKind.make("hermes"),
+                enabled: true,
+              },
               [ProviderInstanceId.make("acpRegistry")]: {
                 driver: ProviderDriverKind.make("acpRegistry"),
                 enabled: true,
@@ -2255,6 +2276,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             projectDisabledInstanceId,
             ProviderInstanceId.make("claudeAgent"),
             ProviderInstanceId.make("pi"),
+            ProviderInstanceId.make("hermes"),
             ProviderInstanceId.make("acpRegistry"),
             antigravityInstanceId,
             disabledAntigravityInstanceId,
@@ -2316,6 +2338,18 @@ describe("OrchestratorMcpService provider resolution", () => {
             assert.isTrue(entry!.canRunCrossProviderChildTask);
             assert.deepEqual(entry!.constraints, []);
           }
+
+          // Only the modes each provider can really run, whichever way it reports them.
+          assert.deepEqual(byId.get(ProviderInstanceId.make("hermes"))?.runtimeModes, [
+            "full-access",
+          ]);
+          assert.deepEqual(byId.get(ProviderInstanceId.make("pi"))?.runtimeModes, ["full-access"]);
+          assert.deepEqual(byId.get(codexInstanceId)?.runtimeModes, [
+            "approval-required",
+            "auto-accept-edits",
+            "auto",
+            "full-access",
+          ]);
 
           const disabled = byId.get(disabledAntigravityInstanceId);
           assert.isDefined(disabled);
@@ -4220,6 +4254,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       saved: ScheduledTask = tasks[0]!,
       /** Stores each keyed create under the id its key derives, as the real service does. */
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
+      caller?: OrchestrationV2ThreadShell,
     ) =>
       OrchestratorMcpService.layer.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -4237,6 +4272,11 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: (threadId) =>
                 Effect.succeed(threadId === boundThreadId ? boundThread : null),
+              ...(caller === undefined
+                ? {}
+                : {
+                    getThreadRecords: () => Effect.succeed(idleThreadProjection(caller)),
+                  }),
             }),
             ServerSettings.layerTest(),
             Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
@@ -4254,6 +4294,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              getLinkOrigin: () => Effect.succeed(caller?.linkOrigin),
               list: () =>
                 created === undefined
                   ? Effect.succeed({ tasks })
@@ -4400,6 +4441,63 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.equal(error.code, "runtime_mode_escalation_denied");
           assert.equal(yield* Ref.get(upserted), 1);
         }),
+    );
+
+    it.effect("refuses to replay a keyed create after it is rebound to a private thread", () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make(0);
+        const created = yield* Ref.make<ReadonlyArray<ScheduledTask>>([]);
+        const caller = ThreadId.make("thread:linked-scheduler");
+        const bound = task({ threadId: boundThreadId });
+        const scope = {
+          ...supervisedClient,
+          client: undefined,
+          thread: {
+            threadId: caller,
+            providerSessionId: "linked-scheduler",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            linkOrigin: { sessionId: "link", label: "Peer", access: "full-access" },
+          },
+        } satisfies McpInvocationScope;
+        const shell = {
+          ...liveThreadShell(caller, { runtimeMode: "approval-required" }),
+          linkOrigin: scope.thread.linkOrigin,
+          projectId,
+        };
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              [bound],
+              liveThreadShell(boundThreadId, { runtimeMode: "approval-required" }),
+              upserted,
+              bound,
+              created,
+              shell,
+            ).pipe(
+              Layer.provide(
+                DeliveryService.layerTestWithThreadIndex({
+                  ownerTiedThreads: () =>
+                    Effect.succeed(
+                      DeliveryService.ownerThreadIndexFixture(new Map([[boundThreadId, false]])),
+                    ),
+                }),
+              ),
+            ),
+          ),
+        );
+        const create = (prompt: string) =>
+          mcp.scheduleTask(scope, {
+            projectId,
+            prompt,
+            schedule: { type: "webhook" },
+            freshSession: true,
+            clientRequestId: "nightly",
+          });
+        yield* create("Check the build");
+        const error = yield* create("Something else").pipe(Effect.flip);
+        assert.equal(error.code, "task_not_found");
+        assert.equal(yield* Ref.get(upserted), 1);
+      }),
     );
 
     it.effect("reports a saved task even when its bound thread cannot be read", () =>
@@ -5455,6 +5553,44 @@ describe("OrchestratorMcpService provider resolution", () => {
       Effect.gen(function* () {
         assert.equal(yield* resolveRuntimeMode("full-access", "inherit", muse), "full-access");
         assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
+      }),
+    );
+
+    const hermes = {
+      modelSelection: { instanceId: ProviderInstanceId.make("hermes"), model: "hermes-model" },
+      runtimeModes: HERMES_RUNTIME_MODES,
+    };
+
+    it.effect("gives an omitted mode the one mode a single-mode provider runs", () =>
+      Effect.gen(function* () {
+        assert.equal(yield* resolveRuntimeMode("full-access", undefined, hermes), "full-access");
+        // t3_thread_launch: a project default the provider cannot run, under a full-access caller.
+        assert.equal(
+          yield* resolveRuntimeMode("approval-required", undefined, hermes, "full-access"),
+          "full-access",
+        );
+      }),
+    );
+
+    it.effect("refuses an explicit unavailable mode with the provider's reason", () =>
+      Effect.gen(function* () {
+        const error = yield* resolveRuntimeMode("full-access", "approval-required", hermes).pipe(
+          Effect.flip,
+        );
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, "Hermes asks before its file tool changes a file");
+        assert.include(error.message, "Use one of: full-access.");
+      }),
+    );
+
+    it.effect("refuses a single-mode provider whose mode is above the caller's limit", () =>
+      Effect.gen(function* () {
+        const error = yield* resolveRuntimeMode("approval-required", undefined, hermes).pipe(
+          Effect.flip,
+        );
+        assert.equal(error.code, "runtime_mode_escalation_denied");
+        assert.include(error.message, "runs only in full-access");
+        assert.include(error.message, "approval-required");
       }),
     );
   });

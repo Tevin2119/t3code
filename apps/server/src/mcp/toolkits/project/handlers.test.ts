@@ -164,6 +164,7 @@ const clientLaunchHarness = (input: {
               projectId: launch.projectId,
               title: launch.title,
               modelSelection: launch.modelSelection,
+              runtimeMode: launch.runtimeMode,
             },
             runs: [],
           },
