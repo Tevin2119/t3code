@@ -109,13 +109,6 @@ export const DeploymentAgentWriteResult = Schema.Struct({
         verify: CommandPreview,
       }),
       candidate: Schema.NullOr(Candidate),
-      board: Schema.optionalKey(
-        Schema.Struct({
-          id: BoardId,
-          linkedProjectId: Schema.NullOr(id),
-          route: Schema.NullOr(RouteId),
-        }),
-      ),
       adoptionCommit: Schema.NullOr(commit),
       promotion: Schema.NullOr(
         Schema.Struct({

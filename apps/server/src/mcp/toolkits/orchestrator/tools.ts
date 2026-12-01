@@ -391,7 +391,7 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 const DeliveryReadTool = Tool.make("delivery_read", {
   description:
-    "Read Operation-PaperClip board and deployment observations for a folder: repository, boards, teams, routes, deployments, linked tasks. Read-only; never repairs setup. `fresh` bypasses the cache; `preflight` reports delivery readiness. `cards: true` returns summaries for one named custom board.",
+    "Read Operation-PaperClip delivery observations for a folder. Read-only; never repairs setup. `fresh` skips the cache; `preflight` checks readiness. `cards: true` returns summaries for one named custom board.",
   // PeerForwarding.readDelivery also sanitizes remote failures into discovery diagnostics.
   parameters: Schema.Struct({
     ...DeliveryDiscoveryInput.fields,
@@ -515,7 +515,7 @@ const TasksTool = Tool.make("delivery_tasks", {
 
 const DeploymentsTool = Tool.make("delivery_deployments", {
   description:
-    "args: projectId, candidateId/commit, from/to, board/route, repository/branch/environment/mode/adapter/target/commands/promotesTo. by: approving person's name. Command adapter verify must print JSON {commit, healthy: true}. link_board/unlink_board set a board's instance; save_route its delivery route (what delivery_read reports). Deploy/promote, board changes, auto modes, unknown adoption and command/adapter/target changes preview first. With explicit go and name, resend with confirm: true and dryRunToken.",
+    "args: projectId, candidateId/commit, from/to, board/route, repository/branch/environment/mode/adapter/target/commands/promotesTo; verify prints {commit,healthy:true}. by: approver's name. Deploy/promote, board links/routes, auto modes, unknown adoption and command/adapter/target changes preview; on explicit go resend with confirm: true, dryRunToken.",
   parameters: DeploymentAgentToolInput,
   success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
   failure: OrchestratorMcpFailure,

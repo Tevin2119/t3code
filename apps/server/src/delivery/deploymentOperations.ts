@@ -418,11 +418,6 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
         if (!board) return yield* missing("No board has that id. List boards with delivery_board.");
         const linked = board.deploymentProjectId ?? null;
         const current = data.projects.find(({ id }) => id === linked);
-        const boardPreview = (route: string | null) => ({
-          id: board.id,
-          linkedProjectId: linked,
-          route,
-        });
         const path = `/api/boards/${board.id}/deployment`;
         if (input.action === "unlink_board") {
           if (linked === null)
@@ -436,7 +431,6 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
               ...noPreview,
               instance: current ? instanceSummary(current) : null,
               commands: current?.commands,
-              board: boardPreview(null),
             },
           };
         }
@@ -462,7 +456,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
             body: { deploymentProjectId: project.id },
             consent: true,
             before: [linked, projectState(project)],
-            preview: { ...shown, board: boardPreview(null) },
+            preview: shown,
           };
         }
         const repository = data.repositories.find(({ id }) => id === project.repository);
@@ -490,7 +484,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
             projectState(project),
             saved.routes.filter((row) => row.board === board.id),
           ],
-          preview: { ...shown, board: boardPreview(route) },
+          preview: shown,
         };
       }
 

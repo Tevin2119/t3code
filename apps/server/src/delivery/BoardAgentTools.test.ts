@@ -1051,7 +1051,6 @@ it.effect("an agent links a board, saves its route and unlinks it, each previewe
       });
       assert.deepInclude(dry, { state: "dry-run" });
       const preview = "preview" in dry ? dry.preview : null;
-      assert.deepEqual(preview?.board, { id: "web", linkedProjectId: null, route: null });
       assert.equal(preview?.instance?.id, qa.id);
       assert.isEmpty(engine.writes);
       const token = "dryRunToken" in dry ? dry.dryRunToken! : "";
@@ -1075,11 +1074,7 @@ it.effect("an agent links a board, saves its route and unlinks it, each previewe
       const route = { action: "save_route", board: "web", projectId: qa.id, by: "Sam" } as const;
       const routeDry = yield* delivery.writeDeployments(route, "caller");
       assert.equal(routeDry.state, "dry-run");
-      assert.deepEqual(routeDry.preview?.board, {
-        id: "web",
-        linkedProjectId: null,
-        route: "web-qa",
-      });
+      assert.equal(routeDry.preview?.instance?.id, qa.id);
       engine.receipt.id = "web-qa";
       const saved = yield* delivery.writeDeployments(
         { ...route, confirm: true, dryRunToken: routeDry.dryRunToken! },
@@ -1109,11 +1104,7 @@ it.effect("an agent links a board, saves its route and unlinks it, each previewe
       engine.addBoard("web", { repository: "app", base: "qa", deploymentProjectId: qa.id });
       const unlink = { action: "unlink_board", board: "web", by: "Sam" } as const;
       const unlinkDry = yield* delivery.writeDeployments(unlink, "caller");
-      assert.deepEqual(unlinkDry.preview?.board, {
-        id: "web",
-        linkedProjectId: qa.id,
-        route: null,
-      });
+      assert.equal(unlinkDry.preview?.instance?.id, qa.id);
       yield* delivery.writeDeployments(
         { ...unlink, confirm: true, dryRunToken: unlinkDry.dryRunToken! },
         "caller",
