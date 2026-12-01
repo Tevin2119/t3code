@@ -21,7 +21,12 @@ import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const PATH = "/api/deployments";
 const LIMIT = 30;
-const Repository = DeploymentsSnapshot.fields.repositories.value;
+const Repository = Schema.Struct({
+  ...DeploymentsSnapshot.fields.repositories.value.fields,
+  delivery: Schema.optional(
+    Schema.NullOr(Schema.Struct({ host: Schema.optional(Schema.NullOr(Schema.String)) })),
+  ),
+});
 const Project = Schema.Struct({
   ...DeploymentProject.fields,
   path: Schema.optional(Schema.String),
@@ -45,6 +50,27 @@ const Snapshot = Schema.Struct({
   candidates: Schema.Array(Candidate),
   repositories: Schema.Array(Repository),
 });
+const decodeBoards = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      target: Schema.optional(
+        Schema.NullOr(
+          Schema.Struct({
+            repository: Schema.optional(Schema.NullOr(Schema.String)),
+            base: Schema.optional(Schema.NullOr(Schema.String)),
+          }),
+        ),
+      ),
+      deploymentProjectId: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+const decodeRoutes = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    routes: Schema.Array(Schema.Struct({ id: Schema.String, board: Schema.String })),
+  }),
+);
 type Project = typeof Project.Type;
 type Candidate = typeof Candidate.Type;
 type Instance = DeploymentAgentReadResult["projects"][number];
@@ -95,6 +121,14 @@ const projectState = (project: Project | undefined) =>
         project.busy,
       ];
 
+// The engine saves project paths through its canonicalPath: forward slashes, no trailing slash,
+// and lower case on case-insensitive hosts (win32, darwin). The registry keeps the folder as typed.
+const lexicalPath = (folder: string) => folder.replaceAll("\\", "/").replace(/\/+$/, "");
+export const sameRepositoryFolder = (saved: string, registered: string) => {
+  const folder = lexicalPath(registered);
+  return lexicalPath(saved) === folder || saved === folder.toLowerCase();
+};
+
 const commandSteps = ["setup", "qualify", "deploy", "verify"] as const;
 const commandsChanged = (previous: Commands, next: Commands) =>
   commandSteps.some((step) => {
@@ -141,6 +175,9 @@ const receiptIdByAction = {
   create_project: projectReceiptId,
   configure_instance: projectReceiptId,
   discover: null,
+  link_board: null,
+  unlink_board: null,
+  save_route: /^[\w-]{1,80}$/,
   qualify: candidateReceiptId,
   adopt: candidateReceiptId,
   deploy: candidateReceiptId,
@@ -156,6 +193,8 @@ const noPreview: PlannedPreview = {
   adoptionCommit: null,
   promotion: null,
 };
+const routeIdFor = (board: string, environment: string) =>
+  `${board}-${environment}`.replace(/[^\w-]+/g, "-").slice(0, 80);
 
 interface Plan {
   readonly path: string;
@@ -273,13 +312,14 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
           data.projects.some(
             (project) =>
               project.environment === environment &&
-              (project.repository === repository || project.path === entry.path),
+              (project.repository === repository ||
+                (project.path !== undefined && sameRepositoryFolder(project.path, entry.path))),
           )
         )
           return yield* invalid(
             "This repository and environment already have a deployment instance. Use configure_instance.",
           );
-        if (existing?.path !== undefined && existing.path !== entry.path)
+        if (existing?.path !== undefined && !sameRepositoryFolder(existing.path, entry.path))
           return yield* invalid(
             "The repository path has changed. Check the engine's deployment configuration.",
           );
@@ -361,6 +401,96 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
               lastResult: null,
             },
           },
+        };
+      }
+
+      if (
+        input.action === "link_board" ||
+        input.action === "unlink_board" ||
+        input.action === "save_route"
+      ) {
+        if (!input.board) return yield* invalid("Name the board id from delivery_board list.");
+        const boards = yield* engine.read("/api/boards", configuration).pipe(
+          Effect.flatMap((response) => decodeBoards(response.body)),
+          Effect.mapError(incompatible),
+        );
+        const board = boards.find(({ id }) => id === input.board);
+        if (!board) return yield* missing("No board has that id. List boards with delivery_board.");
+        const linked = board.deploymentProjectId ?? null;
+        const current = data.projects.find(({ id }) => id === linked);
+        const boardPreview = (route: string | null) => ({
+          id: board.id,
+          linkedProjectId: linked,
+          route,
+        });
+        const path = `/api/boards/${board.id}/deployment`;
+        if (input.action === "unlink_board") {
+          if (linked === null)
+            return yield* invalid("This board has no linked deployment instance.");
+          return {
+            path,
+            body: { deploymentProjectId: null },
+            consent: true,
+            before: [linked, projectState(current)],
+            preview: {
+              ...noPreview,
+              instance: current ? instanceSummary(current) : null,
+              commands: current?.commands,
+              board: boardPreview(null),
+            },
+          };
+        }
+        const project = data.projects.find(({ id }) => id === input.projectId);
+        if (!project) return yield* missing("Choose a projectId from list.");
+        if (
+          project.repository !== board.target?.repository ||
+          project.branch !== board.target?.base
+        )
+          return yield* invalid(
+            "The instance must watch the board's repository and target branch. Choose another projectId, or configure_instance its branch.",
+          );
+        const shown = {
+          ...noPreview,
+          instance: instanceSummary(project),
+          commands: project.commands,
+        };
+        if (input.action === "link_board") {
+          if (linked === project.id)
+            return yield* invalid("This board already links that deployment instance.");
+          return {
+            path,
+            body: { deploymentProjectId: project.id },
+            consent: true,
+            before: [linked, projectState(project)],
+            preview: { ...shown, board: boardPreview(null) },
+          };
+        }
+        const repository = data.repositories.find(({ id }) => id === project.repository);
+        const host = repository?.delivery?.host;
+        if (host !== undefined && host !== "github")
+          return yield* invalid(
+            "Delivery routes publish through GitHub. Configure GitHub publication for this repository first.",
+          );
+        const route = input.route ?? routeIdFor(board.id, project.environment);
+        const saved = yield* engine.read("/api/delivery", configuration).pipe(
+          Effect.flatMap((response) => decodeRoutes(response.body)),
+          Effect.mapError(incompatible),
+        );
+        if (saved.routes.some(({ id }) => id === route))
+          return yield* invalid(
+            "A delivery route with that id is already saved. Name another route, or change it in Board delivery settings.",
+          );
+        return {
+          path: "/api/delivery/routes",
+          // Automatic host merging stays a person's choice in Board delivery settings.
+          body: { id: route, board: board.id, project: project.id, autoMerge: false },
+          consent: true,
+          before: [
+            linked,
+            projectState(project),
+            saved.routes.filter((row) => row.board === board.id),
+          ],
+          preview: { ...shown, board: boardPreview(route) },
         };
       }
 
