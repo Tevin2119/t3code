@@ -15,6 +15,9 @@ const { repository, branch, environment, mode, adapter, firebase } = DeploymentP
 const { id, promotesTo, liveCommit } = DeploymentProject.fields;
 const { commit } = DeploymentCandidate.fields;
 
+const BoardId = Schema.String.check(Schema.isPattern(/^[\w-]{1,160}$/));
+const RouteId = Schema.String.check(Schema.isPattern(/^[\w-]{1,80}$/));
+
 export const DeploymentAgentReadInput = Schema.Struct({
   action: Schema.Literals(["list", "get"]),
   repository: Schema.optional(repository),
@@ -31,6 +34,9 @@ export const DeploymentAgentWriteInput = Schema.Struct({
     "adopt",
     "deploy",
     "promote",
+    "link_board",
+    "unlink_board",
+    "save_route",
   ]),
   repository: Schema.optional(repository),
   projectId: Schema.optional(id),
@@ -45,6 +51,8 @@ export const DeploymentAgentWriteInput = Schema.Struct({
   commit: Schema.optional(commit),
   from: Schema.optional(id),
   to: Schema.optional(id),
+  board: Schema.optional(BoardId),
+  route: Schema.optional(RouteId),
   by: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(60))),
   confirm: Schema.optional(Schema.Boolean),
   dryRunToken: Schema.optional(Schema.String),

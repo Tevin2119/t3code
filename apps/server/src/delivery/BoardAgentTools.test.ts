@@ -18,6 +18,7 @@ import { McpInvocationContext, type McpInvocationScope } from "../mcp/McpInvocat
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BoardAgentTools, actorOf, layer } from "./BoardAgentTools.ts";
+import { sameRepositoryFolder } from "./deploymentOperations.ts";
 import { agentEngine, agentEngineHttp, type AgentEngine } from "./boardAgentEngine.testkit.ts";
 import * as DeliveryService from "./DeliveryService.ts";
 
@@ -493,6 +494,8 @@ const deploymentsEngine = () => {
   const receipt = { id: "secret-deploy-test" };
   const projects = [qa, production].map((project) => ({ ...project }));
   const candidate = { ...release };
+  const repository = { path: "/fixture/app" };
+  const routes: Array<{ id: string; board: string }> = [];
   const comparePoints = {
     fromLive: qa.liveCommit,
     fromTip: qa.latestCommit,
@@ -512,6 +515,8 @@ const deploymentsEngine = () => {
     candidate,
     comparePoints,
     receipt,
+    repository,
+    routes,
     handle(method: string, path: string, body: Record<string, unknown>, query: URLSearchParams) {
       if (method === "GET" && path === "/api/deployments")
         return {
@@ -532,7 +537,7 @@ const deploymentsEngine = () => {
               {
                 id: "app",
                 title: "App",
-                path: "/fixture/app",
+                path: repository.path,
                 branches: ["main", "qa"],
                 defaultBase: "main",
                 kind: "owned",
@@ -552,7 +557,13 @@ const deploymentsEngine = () => {
             problem: null,
           },
         };
-      if (method === "POST" && path.startsWith("/api/deployments/")) {
+      if (method === "GET" && path === "/api/delivery") return { status: 200, body: { routes } };
+      if (
+        method === "POST" &&
+        (path.startsWith("/api/deployments/") ||
+          path === "/api/delivery/routes" ||
+          /^\/api\/boards\/[\w-]+\/deployment$/.test(path))
+      ) {
         engine.writes.push({ path, body });
         if (body.key !== "secret-deploy-test")
           return { status: 403, body: { error: `Wrong key: ${String(body.key)}` } };
@@ -968,6 +979,141 @@ it.effect("a linked caller reaches none of the board tools or the saved-key cont
         listed.tasks?.map((item) => [item.id, item.state]),
         [[task.id, task.state]],
       );
+    }),
+  );
+});
+
+it("an engine-folded path names the registered folder it came from", () => {
+  assert.isTrue(sameRepositoryFolder("c:/users/sam/app", "C:/Users/Sam/App"));
+  assert.isTrue(sameRepositoryFolder("c:/users/sam/app", "C:\\Users\\Sam\\App\\"));
+  assert.isTrue(sameRepositoryFolder("/home/sam/App", "/home/sam/App/"));
+  assert.isFalse(sameRepositoryFolder("c:/users/sam/app", "C:/Users/Sam/Other"));
+  assert.isFalse(sameRepositoryFolder("/home/sam/App", "/home/sam/app"));
+});
+
+it.effect("configure_instance accepts the engine's lower-cased copy of a Windows path", () => {
+  const engine = deploymentsEngine();
+  engine.repository.path = "C:/Users/Sam/App";
+  Object.assign(engine.projects[0]!, { path: "c:/users/sam/app" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      const input = { action: "configure_instance", projectId: qa.id, by: "Sam" } as const;
+      const saved = yield* delivery.writeDeployments(input, "caller");
+      assert.equal(saved.state, "submitted");
+
+      engine.repository.path = "C:/Users/Sam/Elsewhere";
+      const moved = yield* Effect.flip(delivery.writeDeployments(input, "caller"));
+      assert.equal(
+        moved.detail,
+        "The repository path has changed. Check the engine's deployment configuration.",
+      );
+      const duplicate = yield* Effect.flip(
+        delivery.writeDeployments(
+          { action: "create_project", repository: "app", environment: "qa" },
+          "caller",
+        ),
+      );
+      assert.include(duplicate.detail, "already have a deployment instance");
+    }),
+  );
+});
+
+it.effect("an agent links a board, saves its route and unlinks it, each previewed first", () => {
+  const engine = deploymentsEngine();
+  engine.addBoard("web", { repository: "app", base: "qa" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      const link = { action: "link_board", board: "web", projectId: qa.id, by: "Sam" } as const;
+
+      const wrongBranch = yield* Effect.flip(
+        delivery.writeDeployments({ ...link, projectId: production.id }, "caller"),
+      );
+      assert.include(wrongBranch.detail, "board's repository and target branch");
+      const unknown = yield* Effect.flip(
+        delivery.writeDeployments({ ...link, board: "nope" }, "caller"),
+      );
+      assert.include(unknown.detail, "No board has that id");
+      const nothingLinked = yield* Effect.flip(
+        delivery.writeDeployments({ action: "unlink_board", board: "web", by: "Sam" }, "caller"),
+      );
+      assert.include(nothingLinked.detail, "no linked deployment instance");
+
+      const dry = yield* tools.deployments(scope, {
+        action: "link_board",
+        args: { board: "web", projectId: qa.id },
+      });
+      assert.deepInclude(dry, { state: "dry-run" });
+      const preview = "preview" in dry ? dry.preview : null;
+      assert.equal(preview?.instance?.id, qa.id);
+      assert.isEmpty(engine.writes);
+      const token = "dryRunToken" in dry ? dry.dryRunToken! : "";
+      const unnamed = yield* failureOf(
+        tools.deployments(scope, {
+          action: "link_board",
+          args: { board: "web", projectId: qa.id, confirm: true, dryRunToken: token },
+        }),
+      );
+      assert.equal(unnamed.message, "Supply the approving person's name in by.");
+      const linked = yield* delivery.writeDeployments(
+        { ...link, confirm: true, dryRunToken: token },
+        "mcp:session",
+      );
+      assert.equal(linked.state, "submitted");
+      assert.deepEqual(engine.writes.at(-1), {
+        path: "/api/boards/web/deployment",
+        body: { deploymentProjectId: qa.id, by: "Sam", key: "secret-deploy-test" },
+      });
+
+      const route = { action: "save_route", board: "web", projectId: qa.id, by: "Sam" } as const;
+      const routeDry = yield* delivery.writeDeployments(route, "caller");
+      assert.equal(routeDry.state, "dry-run");
+      assert.equal(routeDry.preview?.instance?.id, qa.id);
+      engine.receipt.id = "web-qa";
+      const saved = yield* delivery.writeDeployments(
+        { ...route, confirm: true, dryRunToken: routeDry.dryRunToken! },
+        "caller",
+      );
+      assert.deepEqual(saved, {
+        state: "submitted",
+        id: "web-qa",
+        dryRunToken: null,
+        preview: null,
+      });
+      assert.deepEqual(engine.writes.at(-1), {
+        path: "/api/delivery/routes",
+        body: {
+          id: "web-qa",
+          board: "web",
+          project: qa.id,
+          autoMerge: false,
+          by: "Sam",
+          key: "secret-deploy-test",
+        },
+      });
+      engine.routes.push({ id: "web-qa", board: "web" });
+      const again = yield* Effect.flip(delivery.writeDeployments(route, "caller"));
+      assert.include(again.detail, "already saved");
+
+      engine.addBoard("web", { repository: "app", base: "qa", deploymentProjectId: qa.id });
+      const unlink = { action: "unlink_board", board: "web", by: "Sam" } as const;
+      const unlinkDry = yield* delivery.writeDeployments(unlink, "caller");
+      assert.equal(unlinkDry.preview?.instance?.id, qa.id);
+      yield* delivery.writeDeployments(
+        { ...unlink, confirm: true, dryRunToken: unlinkDry.dryRunToken! },
+        "caller",
+      );
+      assert.deepEqual(engine.writes.at(-1)?.body, {
+        deploymentProjectId: null,
+        by: "Sam",
+        key: "secret-deploy-test",
+      });
     }),
   );
 });
