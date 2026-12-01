@@ -2443,21 +2443,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     startedLineupQuery.refresh();
     after?.();
   };
-  // A pick that differs while a team is on means single chat with that harness
-  // and model: the team is remembered and the pick goes on as it always has.
-  const leaveOrchestratorToSingleChat = (instanceId: ProviderInstanceId, model: string) => {
-    setIsComposerModelPickerOpen(false);
-    if (routeKind === "draft") {
-      if (activeThreadId) {
-        leaveOrchestrator(activeThreadId);
-        useDeliveryDraftStore
-          .getState()
-          .chooseTeam(activeThreadId, environmentId, { team: null, role: null });
-      }
-      onProviderModelSelect(instanceId, model);
-      return;
-    }
-    void switchStartedThreadToSingle(() => onProviderModelSelect(instanceId, model));
+  const exitDraftOrchestrator = () => {
+    if (!activeThreadId) return;
+    leaveOrchestrator(activeThreadId);
+    useDeliveryDraftStore
+      .getState()
+      .chooseTeam(activeThreadId, environmentId, { team: null, role: null });
   };
   // A single chat with one participant stays in this conversation: the team is
   // remembered server-side and the thread takes the participant's harness and
@@ -2480,12 +2471,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     model: string,
     options?: { focusComposer?: boolean },
   ) => {
-    if (
+    if (orchestratorMode) {
+      exitDraftOrchestrator();
+    } else if (
       startedLineup !== undefined &&
       !boardOwned &&
       (instanceId !== selectedInstanceId || model !== selectedModel)
     ) {
-      leaveOrchestratorToSingleChat(instanceId, model);
+      setIsComposerModelPickerOpen(false);
+      void switchStartedThreadToSingle(() => onProviderModelSelect(instanceId, model));
       return;
     }
     onProviderModelSelect(instanceId, model, options);
@@ -2940,6 +2934,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ? {
                 active: orchestratorMode,
                 onSelect: () => enterOrchestratorChat(activeThreadId, environmentId),
+                onHarnessSelect: exitDraftOrchestrator,
                 panel: (
                   <OrchestratorChatSetup
                     environmentId={environmentId}
@@ -2959,12 +2954,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onLeadChange={(instanceId, model) =>
                       onProviderModelSelect(instanceId, model, { focusComposer: false })
                     }
-                    onExit={() => {
-                      leaveOrchestrator(activeThreadId);
-                      useDeliveryDraftStore
-                        .getState()
-                        .chooseTeam(activeThreadId, environmentId, { team: null, role: null });
-                    }}
+                    onExit={exitDraftOrchestrator}
                   />
                 ),
               }

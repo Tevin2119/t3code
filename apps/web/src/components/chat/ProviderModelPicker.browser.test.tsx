@@ -366,6 +366,7 @@ const orchestratorPickEntries = () =>
   );
 
 function OrchestratorPicker(props: {
+  onHarnessSelect?: () => void;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
 }) {
   const entries = orchestratorPickEntries();
@@ -389,21 +390,29 @@ function OrchestratorPicker(props: {
       orchestrator={{
         active: true,
         onSelect: () => {},
+        ...(props.onHarnessSelect ? { onHarnessSelect: props.onHarnessSelect } : {}),
         panel: <div data-orchestrator-panel>Team setup</div>,
       }}
     />
   );
 }
 
-it("applies a pick straight through while a team is active", async () => {
+it("exits draft team setup on harness click before applying a model pick", async () => {
   const onInstanceModelChange = vi.fn();
+  const onHarnessSelect = vi.fn();
   await using screen = await render(
-    <OrchestratorPicker onInstanceModelChange={onInstanceModelChange} />,
+    <OrchestratorPicker
+      onHarnessSelect={onHarnessSelect}
+      onInstanceModelChange={onInstanceModelChange}
+    />,
   );
   await screen.getByRole("button", { name: "Choose model" }).click();
   await expect.element(page.getByText("Team setup")).toBeInTheDocument();
   // Choosing another harness in the rail leaves the team setup for its models.
   await page.getByRole("button", { name: "Claude" }).click();
+  expect(onHarnessSelect).toHaveBeenCalledOnce();
+  expect(onInstanceModelChange).not.toHaveBeenCalled();
+  await expect.element(page.getByText("Team setup")).not.toBeInTheDocument();
   await page.getByRole("option", { name: /Opus model/ }).click();
 
   // No chooser: the pick goes to the composer, which takes a team conversation
