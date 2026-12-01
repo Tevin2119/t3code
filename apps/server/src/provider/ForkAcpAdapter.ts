@@ -92,6 +92,42 @@ function forkApprovalOptions(
   ];
 }
 
+type ForkModelSelectionInput = Parameters<
+  NonNullable<Parameters<typeof makeAcpAdapterV2>[0]["flavor"]["applyModelSelection"]>
+>[0];
+
+/** Sets the picked model and reasoning option on a fork harness's session. */
+export const forkModelSelection = (kind: "hermes" | "kimi" | "deepseek") =>
+  Effect.fn("applyModelSelection")(function* (input: ForkModelSelectionInput) {
+    const selected =
+      kind === "hermes"
+        ? resolveHermesAcpModelId(input.modelSelection.model)
+        : kind === "kimi"
+          ? resolveKimiAcpModelId(input.modelSelection.model)
+          : resolveDeepSeekAcpModelId(input.modelSelection.model);
+    if (selected) {
+      if (kind === "deepseek")
+        yield* input.runtime.setConfigOption(DEEPSEEK_MODEL_CONFIG_ID, selected);
+      // A session already on the model is left alone: Hermes refuses to switch to some names
+      // it starts on itself, and that refusal would keep the session from opening.
+      else if (input.startResult.sessionSetupResult.models?.currentModelId !== selected)
+        yield* input.runtime.setSessionModel(selected);
+    }
+    // Hermes and DeepSeek both name the option `reasoning_effort`.
+    const option = kind === "kimi" ? "thinking" : "reasoning_effort";
+    const chosen = getModelSelectionStringOptionValue(input.modelSelection, option);
+    const result = yield* applyAcpSessionOption(input.runtime, option, chosen);
+    // Kimi 2.7 replaced its On switch with levels and always thinks, so a saved On that
+    // the session no longer offers asks for the harness default.
+    const retiredOn = kind === "kimi" && chosen === "on" && !result.offered.includes("on");
+    if (chosen && chosen !== "harness-default" && !result.applied && !retiredOn)
+      return yield* new EffectAcpErrors.AcpTransportError({
+        detail: "The harness did not apply the requested reasoning option.",
+        cause: result,
+      });
+    return selected;
+  });
+
 /** Keep native failure receipts and permission limits while sharing the V2 ACP lifecycle. */
 export function makeForkAcpAdapter(
   kind: "hermes" | "kimi" | "deepseek",
@@ -120,32 +156,7 @@ export function makeForkAcpAdapter(
           : kind === "kimi"
             ? resolveKimiAcpModelId(selection.model)
             : resolveDeepSeekAcpModelId(selection.model),
-      applyModelSelection: Effect.fn("applyModelSelection")(function* (input) {
-        const selected =
-          kind === "hermes"
-            ? resolveHermesAcpModelId(input.modelSelection.model)
-            : kind === "kimi"
-              ? resolveKimiAcpModelId(input.modelSelection.model)
-              : resolveDeepSeekAcpModelId(input.modelSelection.model);
-        if (selected) {
-          if (kind === "deepseek")
-            yield* input.runtime.setConfigOption(DEEPSEEK_MODEL_CONFIG_ID, selected);
-          else yield* input.runtime.setSessionModel(selected);
-        }
-        // Hermes and DeepSeek both name the option `reasoning_effort`.
-        const option = kind === "kimi" ? "thinking" : "reasoning_effort";
-        const chosen = getModelSelectionStringOptionValue(input.modelSelection, option);
-        const result = yield* applyAcpSessionOption(input.runtime, option, chosen);
-        // Kimi 2.7 replaced its On switch with levels and always thinks, so a saved On that
-        // the session no longer offers asks for the harness default.
-        const retiredOn = kind === "kimi" && chosen === "on" && !result.offered.includes("on");
-        if (chosen && chosen !== "harness-default" && !result.applied && !retiredOn)
-          return yield* new EffectAcpErrors.AcpTransportError({
-            detail: "The harness did not apply the requested reasoning option.",
-            cause: result,
-          });
-        return selected;
-      }),
+      applyModelSelection: forkModelSelection(kind),
       makeRuntime: Effect.fn("makeRuntime")(function* (input) {
         const problem = runtimeModeProblem(support, input.runtimePolicy.runtimeMode);
         if (problem)
