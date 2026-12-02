@@ -24,6 +24,21 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+export const CLAUDE_SCOPED_WINDOW_PREFIX = "seven_day_";
+export const claudeScopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+/** A model-scoped weekly allowance blocks only its own model; an unknown model is not blocked. */
+export function windowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string | null,
+): boolean {
+  if (!window.id.startsWith(CLAUDE_SCOPED_WINDOW_PREFIX)) return true;
+  return (
+    model !== null &&
+    claudeScopeToken(model).includes(window.id.slice(CLAUDE_SCOPED_WINDOW_PREFIX.length))
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -54,6 +69,19 @@ export function exhaustedUsageWindow(
         (window) => window.id === "primary" || window.id === "secondary",
       );
       return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
+    }
+    case "claudeAgent": {
+      // A full plan window stops a model only while extra usage cannot carry it on.
+      const spend = windows.find((window) => window.id === "monthly_spend");
+      const extraUsageLeft =
+        spend !== undefined &&
+        (spend.usedPercent ?? 0) < 100 &&
+        provider?.usageLimits?.zeroSpendCap !== true;
+      return extraUsageLeft
+        ? undefined
+        : exhausted.find(
+            (window) => window.id !== "monthly_spend" && windowLimitsModel(window, model),
+          );
     }
     case "opencode":
       return exhausted.find(
