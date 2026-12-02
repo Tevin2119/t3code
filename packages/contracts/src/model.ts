@@ -154,7 +154,7 @@ export const DEFAULT_TEXT_GENERATION_REASONING_EFFORT = "low";
 export const HERMES_DEFAULT_MODEL = "hermes-default";
 
 /** A model of the DeepSeek Harness official backend; other backends are `backend/model`. */
-export const DEEPSEEK_DEFAULT_MODEL = "deepseek-v4-pro";
+export const DEEPSEEK_DEFAULT_MODEL = "deepseek-v4-flash";
 /** Let Muse pick the account's default model. Never send this ID to Muse. */
 export const MUSE_DEFAULT_MODEL = "default";
 

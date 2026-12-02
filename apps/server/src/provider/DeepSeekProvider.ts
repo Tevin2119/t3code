@@ -29,6 +29,7 @@ import {
 } from "@t3tools/provider-core/server/snapshotProbe";
 import { DEEPSEEK_RUNTIME_MODES } from "@t3tools/provider-core/server/runtimeModeSupport";
 import { ACP_OPTION_HARNESS_DEFAULT } from "./acp/AcpSessionOption.ts";
+import { DEEPSEEK_DEFAULT_REASONING } from "./acp/DeepSeekAcpSupport.ts";
 
 const DEEPSEEK_PRESENTATION = {
   runtimeModes: DEEPSEEK_RUNTIME_MODES,
@@ -58,13 +59,14 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
       label: "Reasoning",
       type: "select",
       options: [
-        { id: ACP_OPTION_HARNESS_DEFAULT, label: "Harness default", isDefault: true },
+        { id: ACP_OPTION_HARNESS_DEFAULT, label: "Harness default" },
         ...DEEPSEEK_REASONING_LEVELS.map((level) => ({
           id: level,
           label: LEVEL_LABELS[level] ?? level,
+          ...(level === DEEPSEEK_DEFAULT_REASONING ? { isDefault: true } : {}),
         })),
       ],
-      currentValue: ACP_OPTION_HARNESS_DEFAULT,
+      currentValue: DEEPSEEK_DEFAULT_REASONING,
     },
   ],
 });
@@ -77,14 +79,14 @@ const API_KEY_NAME = "DEEPSEEK_API_KEY";
 const DEEPSEEK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: DEEPSEEK_DEFAULT_MODEL,
-    name: "DeepSeek V4 Pro",
+    name: "DeepSeek V4 Flash",
     isCustom: false,
     isDefault: true,
     capabilities: EMPTY_CAPABILITIES,
   },
   {
-    slug: "deepseek-v4-flash",
-    name: "DeepSeek V4 Flash",
+    slug: "deepseek-v4-pro",
+    name: "DeepSeek V4 Pro",
     isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },

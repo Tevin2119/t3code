@@ -18,6 +18,8 @@ const DEEPSEEK_AUTH_METHOD_ID = "deepseek-api-key";
 /** The backend the harness ships for DeepSeek's own API. */
 const DEEPSEEK_OFFICIAL_BACKEND = "deepseek-official";
 export const DEEPSEEK_MODEL_CONFIG_ID = "model";
+/** The level a session is set to when a person picked none; the harness itself starts on high. */
+export const DEEPSEEK_DEFAULT_REASONING = "low";
 
 export type DeepSeekAcpRuntimeSettings = Pick<DeepSeekSettings, "binaryPath" | "homePath">;
 

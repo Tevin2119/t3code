@@ -20,7 +20,11 @@ import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSession
 import { applyAcpSessionOption } from "./acp/AcpSessionOption.ts";
 import { resolveHermesAcpModelId } from "./acp/HermesAcpSupport.ts";
 import { resolveKimiAcpModelId } from "./acp/KimiAcpSupport.ts";
-import { DEEPSEEK_MODEL_CONFIG_ID, resolveDeepSeekAcpModelId } from "./acp/DeepSeekAcpSupport.ts";
+import {
+  DEEPSEEK_DEFAULT_REASONING,
+  DEEPSEEK_MODEL_CONFIG_ID,
+  resolveDeepSeekAcpModelId,
+} from "./acp/DeepSeekAcpSupport.ts";
 import {
   HERMES_RUNTIME_MODES,
   KIMI_RUNTIME_MODES,
@@ -115,12 +119,14 @@ export const forkModelSelection = (kind: "hermes" | "kimi" | "deepseek") =>
     }
     // Hermes and DeepSeek both name the option `reasoning_effort`.
     const option = kind === "kimi" ? "thinking" : "reasoning_effort";
-    const chosen = getModelSelectionStringOptionValue(input.modelSelection, option);
+    const picked = getModelSelectionStringOptionValue(input.modelSelection, option);
+    // A level nobody picked is asked for, not required: a model may not offer it.
+    const chosen = picked ?? (kind === "deepseek" ? DEEPSEEK_DEFAULT_REASONING : undefined);
     const result = yield* applyAcpSessionOption(input.runtime, option, chosen);
     // Kimi 2.7 replaced its On switch with levels and always thinks, so a saved On that
     // the session no longer offers asks for the harness default.
     const retiredOn = kind === "kimi" && chosen === "on" && !result.offered.includes("on");
-    if (chosen && chosen !== "harness-default" && !result.applied && !retiredOn)
+    if (picked && picked !== "harness-default" && !result.applied && !retiredOn)
       return yield* new EffectAcpErrors.AcpTransportError({
         detail: "The harness did not apply the requested reasoning option.",
         cause: result,
