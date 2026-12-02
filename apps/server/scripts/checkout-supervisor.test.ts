@@ -90,6 +90,7 @@ function setup(input: {
   const baseDir = NodePath.join(root, "data");
   const logs: string[] = [];
   const checked = Promise.withResolvers<void>();
+  const swapped = Promise.withResolvers<void>();
   const commands: string[] = [];
   const servers: FakeServer[] = [];
   const exec = async (command: string, args: readonly string[]): Promise<ExecResult> => {
@@ -140,6 +141,13 @@ function setup(input: {
         ) {
           checked.resolve();
         }
+        if (
+          message.type === "t3-checkout.state" &&
+          message.state.phase === "idle" &&
+          message.state.running.commit !== A
+        ) {
+          swapped.resolve();
+        }
       });
       if (input.startsFrom?.(releaseDir) ?? true) queueMicrotask(() => server.ready());
       return server;
@@ -148,7 +156,16 @@ function setup(input: {
   supervisors.push(supervisor);
   const pointer = () =>
     JSON.parse(NodeFS.readFileSync(NodePath.join(baseDir, "checkout-release.json"), "utf8")).commit;
-  return { supervisor, servers, commands, releases, pointer, logs, checked: checked.promise };
+  return {
+    supervisor,
+    servers,
+    commands,
+    releases,
+    pointer,
+    logs,
+    checked: checked.promise,
+    swapped: swapped.promise,
+  };
 }
 
 /** Starts the supervisor and waits for its first check to finish. */
@@ -286,6 +303,53 @@ describe("CheckoutSupervisor", () => {
     );
     server.emit("message", { type: "t3-checkout.update-pinned", expected: C, requestId: "req-1" });
     expect(await answered).toMatchObject({ requestId: "req-1", accepted: false });
+  });
+
+  it.each([
+    { name: "mismatched expected and requestId", expected: C, requestId: "legacy-1" },
+    { name: "mismatched expected only", expected: C },
+    { name: "requestId only", requestId: "legacy-2" },
+    { name: "matching expected and requestId", expected: B, requestId: "legacy-3" },
+  ])("refuses a legacy update carrying $name", async ({ name: _name, ...fields }) => {
+    // B is offered and C is mismatched, equivalent to criterion 1's C offered and D expected.
+    const context = setup({});
+    await started(context);
+    const server = context.servers[0]!;
+    const before = context.commands.length;
+
+    server.emit("message", { type: "t3-checkout.update", ...fields });
+    await Promise.resolve();
+
+    expect(context.commands.slice(before)).toEqual([]);
+    expect(server.sent.some((message) => message.type === "t3-checkout.prepare")).toBe(false);
+    expect(context.pointer()).toBe(A);
+    expect(context.supervisor.snapshot()).toMatchObject({ phase: "idle", running: { commit: A } });
+    expect(
+      context.logs.some(
+        (line) =>
+          line.includes("t3-checkout.update") &&
+          line.includes("Nothing was started") &&
+          (!fields.requestId || line.includes(fields.requestId)),
+      ),
+    ).toBe(true);
+    expect(server.sent.some((message) => message.type === "t3-checkout.update-answer")).toBe(false);
+
+    const answer = context.supervisor.requestUpdate(B);
+    expect(answer).toMatchObject({ accepted: true, reason: null });
+    await answer.finished;
+  });
+
+  it("installs the offered commit for a plain update over the channel", async () => {
+    const context = setup({});
+    await started(context);
+    const server = context.servers[0]!;
+
+    server.emit("message", { type: "t3-checkout.update" });
+    await withDeadline(context.swapped, 1_000, "plain update swap");
+
+    expect(context.pointer()).toBe(B);
+    expect(context.servers).toHaveLength(2);
+    expect(server.sent.some((message) => message.type === "t3-checkout.prepare")).toBe(true);
   });
 
   it("refuses an approved update after a failed check, until a check succeeds again", async () => {
