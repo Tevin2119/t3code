@@ -331,6 +331,14 @@ export class CheckoutSupervisor {
     } else if (message.type === "t3-checkout.check") {
       await this.check();
     } else if (message.type === "t3-checkout.update") {
+      // Only the never-released 684b3f56f7 sent this shape. update-pinned has its own
+      // protocol type so older supervisors drop pinned requests instead of guessing.
+      if ("expected" in message || "requestId" in message) {
+        this.#options.log(
+          `Refused t3-checkout.update carrying pin fields${"requestId" in message ? ` (requestId: ${String(message.requestId)})` : ""}. Nothing was started.`,
+        );
+        return;
+      }
       await this.update();
     } else if (message.type === "t3-checkout.update-pinned") {
       const answer = this.requestUpdate(message.expected);
