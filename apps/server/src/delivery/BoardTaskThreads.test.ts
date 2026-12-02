@@ -604,6 +604,31 @@ it.effect(
   },
 );
 
+it.effect("neither beats nor claims a task given back to the engine, until it is no more", () => {
+  const engine = board();
+  engine.addTask({ id: "task-7" });
+  const store = threadStore();
+  return Effect.gen(function* () {
+    const threads = yield* service(store);
+    yield* threads.reconcile();
+    assert.isTrue(yield* threads.heartbeatLive("task-7", THREAD));
+    assert.isNotNull(engine.leaseOf("task-7"));
+    // A step of it that no provider here runs: the engine's fallback must not wait on this server.
+    yield* threads.yieldTasks(new Set(["task-7"]));
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.isFalse(yield* threads.heartbeatLive("task-7", THREAD));
+    const before = acks(engine, "task-7").length;
+    yield* threads.reconcile();
+    assert.isFalse(yield* threads.holdTask("task-7", THREAD));
+    assert.lengthOf(acks(engine, "task-7"), before);
+    assert.isNull(engine.leaseOf("task-7"));
+    yield* threads.yieldTasks(new Set());
+    yield* threads.reconcile();
+    assert.isTrue(yield* threads.heartbeatLive("task-7", THREAD));
+    assert.isNotNull(engine.leaseOf("task-7"));
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-threads-yield-")));
+});
+
 it.effect(
   "beats again first thing after a restart, and never renews a waiting task's lease",
   () => {

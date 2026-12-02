@@ -326,9 +326,21 @@ type ThreadStore = ReturnType<typeof threadStore>;
 function boardClaims(engine: ScratchEngine) {
   const holders = new Map<string, string>();
   const calls: Array<string> = [];
+  // The tasks the last pass gave back: neither claimed nor beating, their lease released.
+  let yielded: ReadonlySet<string> = new Set();
+  const release = (taskId: string) => {
+    const held = holders.get(taskId);
+    if (held === undefined) return;
+    holders.delete(taskId);
+    engine.handle("POST", `/api/orchestration/tasks/${taskId}/release`, { holder: held });
+  };
   const holdTask = (taskId: string, threadId: ThreadId) =>
     Effect.sync(() => {
       calls.push(taskId);
+      if (yielded.has(taskId)) {
+        release(taskId);
+        return false;
+      }
       const held = holders.get(taskId);
       const path = `/api/orchestration/tasks/${taskId}`;
       if (held && engine.handle("POST", `${path}/ack`, { holder: held }).status === 200)
@@ -342,8 +354,24 @@ function boardClaims(engine: ScratchEngine) {
     });
   // Tasks whose board thread's heartbeat the board pass renewed, as BoardTaskThreads keeps them.
   const beating = new Set<string>();
-  const heartbeatLive = (taskId: string) => Effect.sync(() => beating.has(taskId));
-  return { calls, holdTask, beating, heartbeatLive };
+  const heartbeatLive = (taskId: string) =>
+    Effect.sync(() => beating.has(taskId) && !yielded.has(taskId));
+  const yieldTasks = (taskIds: ReadonlySet<string>) =>
+    Effect.sync(() => {
+      yielded = new Set(taskIds);
+      for (const taskId of yielded) {
+        beating.delete(taskId);
+        release(taskId);
+      }
+    });
+  return {
+    calls,
+    holdTask,
+    beating,
+    heartbeatLive,
+    yieldTasks,
+    yielded: () => yielded,
+  };
 }
 
 /** One server process: a fresh service over the same store, engine and claims. */
@@ -352,6 +380,7 @@ function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
     Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
       holdTask: claims.holdTask,
       heartbeatLive: claims.heartbeatLive,
+      yieldTasks: claims.yieldTasks,
     } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
     withBoardApprovalKey("scratch approval passphrase"),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -984,7 +1013,7 @@ it.effect("takes no lease for a waiting task's read-only step, after a restart t
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-heartbeat-restart-")));
 });
 
-it.effect("runs a read-only step under a live heartbeat with no lease, and no writer", () => {
+it.effect("runs every step under a live heartbeat, with no lease taken for a read-only one", () => {
   // A task waiting for a slot: the engine takes no claim from it (the cap is reached).
   const engine = scratchEngine({ cap: 0 });
   engine.setBoard("work", "/work/repo");
@@ -1012,7 +1041,8 @@ it.effect("runs a read-only step under a live heartbeat with no lease, and no wr
     assert.deepEqual(order(engine, "att-triage"), ["native.claimed", "native.attached"]);
     assert.deepEqual(claims.calls, []);
     assert.isNull(engine.leaseOf("task-7"));
-    // A writer step of the same task still waits for a lease.
+    // The heartbeat holds a writer step from the engine's fallback too, so it runs under it,
+    // the lease still asked for and refused.
     engine.queueAttempt({
       id: "att-build",
       task: "task-7",
@@ -1022,19 +1052,178 @@ it.effect("runs a read-only step under a live heartbeat with no lease, and no wr
     });
     yield* execution.reconcile();
     assert.deepEqual(claims.calls, ["task-7"]);
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-build"), ["native.claimed", "native.attached"]);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-heartbeat-")));
+});
+
+it.effect("claims a split child's team plan whose task the engine will not lease", () => {
+  // A triage-filed child of a split task is worked with no submit of its own, so the engine
+  // refuses its task claim while its thread beats and the plan waits for T3.
+  const engine = scratchEngine();
+  engine.setBoard("work", "/work/repo");
+  engine.addTask({ id: "task-7", title: "Ship the export", state: "doing", submitted: false });
+  engine.writeLink("task-7", { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  engine.queueAttempt({
+    id: "att-plan",
+    task: "task-7",
+    stage: "plan",
+    kind: "team-plan",
+    seat: "lead",
+    lead: true,
+    participants: [{ seat: "developer", role: "lead-developer", harness: "codex", model: null }],
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  claims.beating.add("task-7");
+  return Effect.gen(function* () {
+    yield* (yield* service(store, claims)).reconcile();
+    assert.deepEqual(claims.calls, ["task-7"]);
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-plan"), ["native.claimed", "native.attached"]);
+    assert.equal(engine.attempts.get("att-plan")!.owner, OWNER);
+    const [brief] = store.sent();
+    assert.equal(brief?.messageId, briefMessageId("att-plan"));
+    assert.equal(brief?.threadId, THREAD);
+    assert.deepEqual([...claims.yielded()], []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-split-child-")));
+});
+
+it.effect("gives a step no provider here runs back to the engine: no heartbeat, no lease", () => {
+  // A QA seat on a harness this server has no provider for.
+  const engine = board();
+  engine.queueAttempt({
+    id: "att-qa",
+    task: "task-7",
+    stage: "qa",
+    kind: "qa",
+    seat: "qa-validate",
+    harness: "kimi",
+    model: null,
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  claims.beating.add("task-7");
+  return Effect.gen(function* () {
+    const execution = yield* service(store, claims);
+    // A lease this server took on an earlier pass is let go with the heartbeat.
+    yield* claims.holdTask("task-7", THREAD);
+    assert.isNotNull(engine.leaseOf("task-7"));
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    assert.isFalse(yield* claims.heartbeatLive("task-7"));
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-qa"), []);
+    assert.lengthOf(store.commands, 0);
+    // Once the engine took it, the task beats and is claimed here again.
+    engine.attempts.get("att-qa")!.state = "cancelled";
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-give-back-")));
+});
+
+it.effect("keeps a step given back while its record cannot be read", () => {
+  const engine = board();
+  engine.queueAttempt({
+    id: "att-qa",
+    task: "task-7",
+    stage: "qa",
+    kind: "qa",
+    seat: "qa-validate",
+    harness: "kimi",
+    model: null,
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  claims.beating.add("task-7");
+  return Effect.gen(function* () {
+    const execution = yield* service(store, claims);
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    // Still listed, but its record is lost on the way: nothing shows it ended or can run here.
+    for (let pass = 0; pass < 3; pass += 1) {
+      engine.dropNext(/^\/api\/native-builds\/att-qa$/);
+      yield* execution.reconcile();
+      assert.deepEqual([...claims.yielded()], ["task-7"]);
+      assert.isNull(engine.leaseOf("task-7"));
+    }
+    // So is a pass whose read of the task fails.
+    engine.dropNext(/^\/api\/tasks\/task-7$/);
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    // A read that shows it taken by the engine ends the hand-back.
+    engine.attempts.get("att-qa")!.state = "cancelled";
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-give-back-unread-")));
+});
+
+it.effect("claims no step of a task relinked to another environment mid-pass", () => {
+  const engine = scratchEngine();
+  engine.setBoard("work", "/work/repo");
+  engine.addTask({ id: "task-7", title: "Ship the export", state: "doing", submitted: false });
+  engine.writeLink("task-7", { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  engine.queueAttempt({
+    id: "att-build",
+    task: "task-7",
+    stage: "build",
+    kind: "build",
+    seat: "dev",
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  // The heartbeat cached here is still live when the link moves.
+  claims.beating.add("task-7");
+  const other = EnvironmentId.make("other-environment");
+  const holdTask = claims.holdTask;
+  claims.holdTask = (taskId: string, threadId: ThreadId) =>
+    holdTask(taskId, threadId).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          engine.writeLink("task-7", { environmentId: other, threadId: "theirs", setBy: other }),
+        ),
+      ),
+    );
+  return Effect.gen(function* () {
+    yield* (yield* service(store, claims)).reconcile();
     assert.deepEqual(order(engine, "att-build"), []);
-    // So does a read-only step of a stage that is not read-only in the engine.
+    assert.isNull(engine.attempts.get("att-build")!.owner);
+    assert.lengthOf(store.commands, 0);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-relinked-")));
+});
+
+it.effect("gives a stranded step back only once the steps claimed here have ended", () => {
+  const engine = board();
+  engine.queueAttempt({ id: "att-qa-1", task: "task-7", stage: "qa", kind: "qa", seat: "qa-1" });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  return Effect.gen(function* () {
+    const execution = yield* service(store, claims);
+    yield* execution.reconcile();
+    assert.equal(engine.attempts.get("att-qa-1")!.owner, OWNER);
+    // A seat of the same stage that no provider here runs: the claimed seat keeps its lease.
     engine.queueAttempt({
-      id: "att-plan",
+      id: "att-qa-2",
       task: "task-7",
-      stage: "plan",
-      kind: "plan",
-      seat: "lead",
-      access: "read-only",
+      stage: "qa",
+      kind: "qa",
+      seat: "qa-2",
+      harness: "kimi",
+      model: null,
     });
     yield* execution.reconcile();
-    assert.deepEqual(order(engine, "att-plan"), []);
-  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-heartbeat-")));
+    assert.deepEqual([...claims.yielded()], []);
+    assert.isNotNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-qa-2"), []);
+    store.startSeats(store.stages()[0]!);
+    store.finishSeat("att-qa-1", "Passed.", "completed", "claude-fable-5-1");
+    yield* execution.reconcile();
+    assert.equal(engine.attempts.get("att-qa-1")!.state, "completed");
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    assert.isNull(engine.leaseOf("task-7"));
+    assert.deepEqual(order(engine, "att-qa-2"), []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-give-back-later-")));
 });
 
 it.effect("keeps a stage turn's id when only some of its seats were attached", () => {

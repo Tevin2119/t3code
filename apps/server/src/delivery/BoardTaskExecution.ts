@@ -74,8 +74,8 @@ const decodeAttempt = Schema.decodeUnknownEffect(NativeAttempt);
 const decodeTaskDetail = Schema.decodeUnknownEffect(TaskDetail);
 
 const TASK_ID = /^[\w-]{1,256}$/;
-// The engine's read-only native stages (READ_ONLY_NATIVE_STAGES, slice S2), which wait for a live
-// thread heartbeat as for a lease. Only a step of one that cannot write runs under a heartbeat.
+// The engine's read-only native stages (READ_ONLY_NATIVE_STAGES, slice S2): a task holding only
+// such steps takes no lease for them.
 const HEARTBEAT_STAGES = new Set(["triage", "comms", "chat"]);
 const runsOnHeartbeat = (record: Pick<NativeAttempt, "stage" | "access">) =>
   record.access === "read-only" && HEARTBEAT_STAGES.has(record.stage);
@@ -164,6 +164,9 @@ export const make = Effect.gen(function* () {
   // is attested once more.
   const attested = new Map<string, string>();
   const toldUnavailable = new Map<string, string>();
+  // The steps of each task given back to the engine. A task stays given back until a read of its
+  // steps shows otherwise: a failed read never renews what keeps them from the fallback.
+  let givenBack = new Map<string, ReadonlySet<string>>();
 
   const engine = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -202,6 +205,20 @@ export const make = Effect.gen(function* () {
     const marked = boardTaskOfMarker(records.value.thread.lineage.engineIntake);
     if (marked?.id !== taskId || records.value.thread.archivedAt !== null) return null;
     return { threadId, detail, records: records.value };
+  });
+
+  const linkedHere = Effect.fn("BoardTaskExecution.linkedHere")(function* (
+    taskId: string,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  ) {
+    const detail = yield* engine(delivery.read({ path: `/api/tasks/${taskId}` })).pipe(
+      Effect.flatMap((response) => engine(decodeTaskDetail(response.body))),
+    );
+    return (
+      detail.boardThread?.environmentId === environmentId &&
+      detail.boardThread.threadId === threadId
+    );
   });
 
   const planOf = Effect.fn("BoardTaskExecution.planOf")(function* (
@@ -366,34 +383,63 @@ export const make = Effect.gen(function* () {
     owner: string,
   ) {
     const found = yield* taskThreadOf(taskId, environmentId);
-    if (found === null) return;
+    if (found === null) return { yielded: true };
     const { threadId, detail } = found;
     let shell = found.records;
     const refresh = Effect.suspend(() =>
       local(projections.getThreadRecords(threadId, ["runs", "subagents", "providerTurns"])),
     ).pipe(Effect.tap((records) => Effect.sync(() => (shell = records))));
-    // The claim on the task keeps a step T3 works from the engine's fallback. A read-only step is
-    // kept by the thread's heartbeat alone: a task holding only such steps never takes a lease
-    // for them, also before its first heartbeat lands, when they wait.
-    const beating = yield* boardThreads.heartbeatLive(taskId, threadId);
-    const held = records.every(runsOnHeartbeat)
-      ? false
-      : yield* boardThreads.holdTask(taskId, threadId);
     const lineup =
       (yield* delivery.threadState(threadId).pipe(Effect.option)).pipe(
         Option.flatMap((state) => Option.fromNullishOr(state.lineup)),
         Option.map((value) => value.participants),
         Option.getOrUndefined,
       ) ?? [];
+    const planned: Array<{ record: NativeAttempt; plan: Plan }> = [];
+    for (const record of records)
+      planned.push({ record, plan: yield* planOf(record, shell.thread.modelSelection, lineup) });
+    // The engine holds every waiting step of a task back from its fallback while the task's
+    // thread beats or is claimed. A step no provider here runs is given back by withholding both,
+    // once the steps claimed here have ended.
+    const stranded = planned.find(
+      (entry): entry is { record: NativeAttempt; plan: Extract<Plan, { mode: "unavailable" }> } =>
+        entry.plan.mode === "unavailable" &&
+        entry.record.owner === null &&
+        !entry.record.cancelRequested,
+    );
+    if (stranded !== undefined && records.every((record) => record.owner === null)) {
+      if (toldUnavailable.get(stranded.record.id) !== stranded.plan.why) {
+        toldUnavailable.set(stranded.record.id, stranded.plan.why);
+        yield* Effect.logInfo(
+          "A board step has no provider here; it is given back to the engine.",
+          {
+            attempt: stranded.record.id,
+            harness: stranded.record.harness,
+            why: stranded.plan.why,
+          },
+        );
+      }
+      return { yielded: true };
+    }
+    // What keeps a step from the engine's fallback is what lets it be claimed here: the thread's
+    // heartbeat or the task's claim, so neither is ever renewed for a step left waiting. A task
+    // holding only read-only steps takes no lease for them.
+    const beating = yield* boardThreads.heartbeatLive(taskId, threadId);
+    const held = records.every(runsOnHeartbeat)
+      ? false
+      : yield* boardThreads.holdTask(taskId, threadId);
     const idle = () => !shell.runs.some((run) => ACTIVE_RUN.has(run.status));
 
     const claim = Effect.fn("BoardTaskExecution.claim")(function* (record: NativeAttempt) {
-      // Without a live claim, or for a read-only step a live heartbeat, no step advances here,
-      // one this server owns included: the engine takes a step whose claim lapsed for abandoned.
-      if (!held && !(beating && runsOnHeartbeat(record))) return null;
+      // Without a live claim or heartbeat no step advances here, one this server owns included:
+      // the engine takes a step whose claim lapsed for abandoned.
+      if (!held && !beating) return null;
       if (record.owner !== null) return record;
       // A step the engine stopped before it was claimed stays the engine's.
       if (record.cancelRequested) return null;
+      // The link is read again just before: a task relinked to another environment since this
+      // pass began is that environment's to claim, whatever heartbeat was cached here.
+      if (!(yield* linkedHere(taskId, environmentId, threadId))) return null;
       const claimed = yield* act(record, "claim", { owner, worktree: record.worktree });
       return claimed.owner === owner ? claimed : null;
     });
@@ -658,17 +704,8 @@ export const make = Effect.gen(function* () {
         record.lead ? { threadId: childOf(record) } : { childThreadId: childOf(record) };
       const owned: Array<{ record: NativeAttempt; plan: Plan }> = [];
       for (const entry of entries) {
-        if (entry.plan.mode === "unavailable" && entry.record.owner === null) {
-          if (toldUnavailable.get(entry.record.id) !== entry.plan.why) {
-            toldUnavailable.set(entry.record.id, entry.plan.why);
-            yield* Effect.logInfo("A board step has no provider here; the engine keeps it.", {
-              attempt: entry.record.id,
-              harness: entry.record.harness,
-              why: entry.plan.why,
-            });
-          }
-          continue;
-        }
+        // Given back once the steps claimed here end.
+        if (entry.plan.mode === "unavailable" && entry.record.owner === null) continue;
         const current = yield* claim(entry.record);
         if (current !== null && !isTerminalAttempt(current.state))
           owned.push({ record: current, plan: entry.plan });
@@ -851,12 +888,12 @@ export const make = Effect.gen(function* () {
         ),
       );
     const seats: Array<{ record: NativeAttempt; plan: Plan }> = [];
-    for (const record of records) {
-      const plan = yield* planOf(record, shell.thread.modelSelection, lineup);
+    for (const { record, plan } of planned) {
       if (plan.mode === "turn") yield* isolated(record.id, stepBrief(record, plan));
       else seats.push({ record, plan });
     }
     yield* isolated(seats.map((entry) => entry.record.id).join(","), stepSeats(seats));
+    return { yielded: false };
   });
 
   const reconcile = Effect.fn("BoardTaskExecution.reconcile")(
@@ -879,25 +916,39 @@ export const make = Effect.gen(function* () {
       const list = decodeList(listed.body);
       if (Option.isNone(list)) return;
       const byTask = new Map<string, Array<NativeAttempt>>();
+      const unread = new Set<string>();
       for (const { id } of list.value.pending) {
         if (!/^att-[A-Za-z0-9-]+$/.test(id)) continue;
         const record = yield* readAttempt(id).pipe(Effect.option);
+        if (Option.isNone(record)) unread.add(id);
         // Another coordinator's step, or one this build cannot read, is left alone.
         if (Option.isNone(record) || !TASK_ID.test(record.value.task)) continue;
         if (record.value.owner !== null && record.value.owner !== owner) continue;
         byTask.set(record.value.task, [...(byTask.get(record.value.task) ?? []), record.value]);
       }
+      const kept = new Map<string, ReadonlySet<string>>();
+      // A task given back whose step is still listed but could not be read stays given back.
+      for (const [taskId, attempts] of givenBack)
+        if ([...attempts].some((id) => unread.has(id))) kept.set(taskId, attempts);
       for (const [taskId, records] of byTask) {
+        if (kept.has(taskId)) continue;
         // One task's step never stops the pass: it is tried again on the next one.
         const result = yield* reconcileTask(taskId, records, environmentId, owner).pipe(
           Effect.result,
         );
+        if (result._tag === "Success" && result.success.yielded)
+          kept.set(taskId, new Set(records.map((record) => record.id)));
+        // A pass that could not decide keeps what the last one gave back.
+        const before = givenBack.get(taskId);
+        if (result._tag === "Failure" && before !== undefined) kept.set(taskId, before);
         if (result._tag === "Failure")
           yield* Effect.logWarning("A board task's engine step did not advance.", {
             task: taskId,
             cause: result.failure.message,
           });
       }
+      givenBack = kept;
+      yield* boardThreads.yieldTasks(new Set(kept.keys()));
     },
     (effect) => lock.withPermits(1)(effect),
   );

@@ -327,6 +327,7 @@ const execution = () =>
       Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
         holdTask: () => Effect.succeed(true),
         heartbeatLive: () => Effect.succeed(false),
+        yieldTasks: () => Effect.void,
       } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
       Effect.provideService(BoardThreadRows.BoardThreadRows, {
         list: () => Effect.succeed([{ threadId: THREAD }]),
