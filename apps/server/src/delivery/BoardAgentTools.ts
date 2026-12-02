@@ -22,6 +22,7 @@ import {
   type DeliveryEngineControlInput,
   type DeliveryEngineControlResult,
   type DeliveryEngineLifecycleInput,
+  type DeliveryBoardExecutionMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -105,6 +106,13 @@ function engineControlSummary(
     commit: shaped(field(body, "commit"), COMMIT),
     channel: CHANNELS.find((known) => known === channel) ?? null,
   };
+}
+
+/** The mode a board-execution answer saved, `{ entry: { mode } }`, or null when it has none. */
+export function savedMode(body: unknown): DeliveryBoardExecutionMode | null {
+  const entry = field(body, "entry");
+  const mode = field(entry ?? body, "mode");
+  return mode === "engine" || mode === "t3" ? mode : null;
 }
 
 /** The engine's own cap on one task search. It has no cursor. */
@@ -278,9 +286,9 @@ export class BoardAgentTools extends Context.Service<
     readonly engineControl: (
       input: DeliveryEngineControlInput,
     ) => Effect.Effect<DeliveryEngineControlResult, DeliveryError>;
-    readonly engineLifecycle: (
-      input: DeliveryEngineLifecycleInput,
-    ) => Effect.Effect<typeof DeliveryEngineLifecycleReceipt.Type, DeliveryError>;
+    readonly engineLifecycle: (input: {
+      readonly action: Extract<DeliveryEngineLifecycleInput["action"], "stop" | "restart">;
+    }) => Effect.Effect<typeof DeliveryEngineLifecycleReceipt.Type, DeliveryError>;
   }
 >()("t3/delivery/BoardAgentTools") {}
 

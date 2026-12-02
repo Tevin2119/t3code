@@ -16,6 +16,7 @@ import * as DeliveryAgentAccess from "../../../delivery/deliveryAgentAccess.ts";
 import * as BoardThreadTasks from "../../../delivery/BoardThreadTasks.ts";
 import * as NativeBuildExecution from "../../../delivery/NativeBuildExecution.ts";
 import * as SeatHandoffs from "../../../delivery/SeatHandoffs.ts";
+import * as ServeUpdates from "../../../delivery/ServeUpdates.ts";
 
 /** A board read: no caller needed, so a linked environment's agent can read here too. */
 const boardRead = <P, A>(
@@ -36,13 +37,13 @@ const boardRead = <P, A>(
  * A board, task or engine change. `deliveryAgentAccess` decides it, as it does for the same
  * actions over WebSocket; the change is recorded as the calling thread's.
  */
-const boardWrite = <P, A>(
+const boardWrite = <P, A, R = never>(
   action: DeliveryAgentAccess.DeliveryAgentAction,
   run: (
     service: BoardAgentTools.BoardAgentTools["Service"],
     scope: McpInvocationContext.McpInvocationScope,
     params: P,
-  ) => Effect.Effect<A, OrchestratorMcpFailure>,
+  ) => Effect.Effect<A, OrchestratorMcpFailure, R>,
 ) =>
   McpToolAccess.writes(
     (params: P) =>
@@ -64,8 +65,14 @@ const boardWrite = <P, A>(
   );
 
 const handlers = {
-  delivery_engine_lifecycle: boardWrite("maintain", (service, _scope, input) =>
-    service.engineLifecycle({ action: input.action }).pipe(
+  delivery_engine_lifecycle: boardWrite("maintain", (service, scope, input) =>
+    Effect.gen(function* () {
+      const { action } = input;
+      if (action === "stop" || action === "restart")
+        return yield* service.engineLifecycle({ action });
+      const serve = yield* ServeUpdates.ServeUpdates;
+      return yield* serve.serve(ServeUpdates.callerOf(scope), { ...input, action });
+    }).pipe(
       Effect.mapError(
         (error) =>
           new OrchestratorMcpFailure({

@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as CheckoutUpdate from "./CheckoutUpdate.ts";
@@ -16,6 +17,7 @@ const STATE: CheckoutUpdateSnapshot = {
   phase: "idle",
   message: null,
   checkedAt: "2026-10-07T20:00:00.000Z",
+  checkProblem: null,
   lastOutcome: null,
 };
 
@@ -121,6 +123,72 @@ describe("CheckoutUpdate", () => {
       );
     },
   );
+
+  it.effect("sends the approved commit and reports the supervisor's own answer", () => {
+    const fake = fakeChannel();
+    return Effect.gen(function* () {
+      const service = yield* CheckoutUpdate.make;
+      const asked = yield* service.startExpected("b".repeat(40)).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const request = fake.sent.find((message) => message.type === "t3-checkout.update-pinned");
+      assert.deepInclude(request, { expected: "b".repeat(40) });
+      const requestId =
+        request?.type === "t3-checkout.update-pinned" ? request.requestId : undefined;
+      assert.isString(requestId);
+      fake.deliver({
+        type: "t3-checkout.update-answer",
+        requestId: "someone-else",
+        accepted: true,
+        reason: null,
+      });
+      fake.deliver({
+        type: "t3-checkout.update-answer",
+        requestId,
+        accepted: false,
+        reason: "busy",
+      });
+      assert.deepStrictEqual(yield* Fiber.join(asked), { accepted: false, reason: "busy" });
+    }).pipe(provide(fake.channel), Effect.scoped);
+  });
+
+  it.effect("fails rather than assuming acceptance when the supervisor never answers", () => {
+    const fake = fakeChannel();
+    return Effect.gen(function* () {
+      const service = yield* CheckoutUpdate.make;
+      const asked = yield* service
+        .startExpected("b".repeat(40))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      const result = yield* Fiber.join(asked);
+      assert.isTrue(Exit.isFailure(result));
+    }).pipe(provide(fake.channel), Effect.scoped);
+  });
+
+  it.effect("an older supervisor drops a pinned request, so nothing installs unconfirmed", () => {
+    const fake = fakeChannel();
+    // The message types a supervisor from before pinned requests acts on.
+    const OLD_SUPERVISOR_ACTS_ON = new Set([
+      "t3-checkout.ready",
+      "t3-checkout.check",
+      "t3-checkout.update",
+    ]);
+    return Effect.gen(function* () {
+      const service = yield* CheckoutUpdate.make;
+      const asked = yield* service
+        .startExpected("b".repeat(40))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      const result = yield* Fiber.join(asked);
+      assert.isTrue(Exit.isFailure(result));
+      const installs = fake.sent.filter(
+        (message) =>
+          OLD_SUPERVISOR_ACTS_ON.has(message.type) && message.type !== "t3-checkout.ready",
+      );
+      assert.deepStrictEqual(installs, []);
+    }).pipe(provide(fake.channel), Effect.scoped);
+  });
 
   it.effect("refuses requests on a server the supervisor does not run", () => {
     const fake = fakeChannel();

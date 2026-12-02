@@ -70,6 +70,7 @@ import { BoardLinkedVisibilityControls } from "./BoardLinkedVisibilityControls";
 import { BoardDeploymentControls, BoardDeploymentSummary } from "./BoardDeploymentControls";
 import { BoardDeployments } from "./BoardDeployments";
 import { MergePermissionControls, MergePermissionSummary } from "./MergePermissionControls";
+import { BoardExecutionControls } from "./BoardExecutionControls";
 import { DeploymentSnapshotStale } from "./TaskDeploymentStatus";
 import { DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
 import { deliveryReadDiagnostic } from "../../lib/deliveryStates";
@@ -651,6 +652,7 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                       stale={stale}
                       onDone={board.refresh}
                     />
+                    <BoardExecutionControls environmentId={environmentId} board={chosenBoard.id} />
                     <BoardLinkedVisibilityControls
                       environmentId={environmentId}
                       board={chosenBoard.id}

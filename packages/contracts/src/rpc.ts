@@ -515,7 +515,12 @@ import {
   BoardTaskFiling,
   BoardThreadFilingInput,
 } from "./boardThreadTasks.ts";
-import { DeliveryEngineControlInput, DeliveryEngineControlResult } from "./boardAgentTools.ts";
+import {
+  DeliveryEngineControlInput,
+  DeliveryEngineControlResult,
+  DeliveryServeInput,
+  DeliveryServeResult,
+} from "./boardAgentTools.ts";
 import { DeploymentPortInput } from "./deployments.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -737,6 +742,7 @@ export const WS_METHODS = {
   deliveryBoardApprovalKey: "delivery.boardApprovalKey",
   deliverySetBoardApprovalKey: "delivery.setBoardApprovalKey",
   deliveryEngineControl: "delivery.engineControl",
+  deliveryServe: "delivery.serve",
   deliveryReadDeployments: "delivery.readDeployments",
   deliveryWriteDeployments: "delivery.writeDeployments",
   deliveryReleaseThread: "delivery.releaseThread",
@@ -1553,6 +1559,13 @@ const WsDeliverySetBoardApprovalKeyRpc = Rpc.make(WS_METHODS.deliverySetBoardApp
 const WsDeliveryEngineControlRpc = Rpc.make(WS_METHODS.deliveryEngineControl, {
   payload: DeliveryEngineControlInput,
   success: DeliveryEngineControlResult,
+  error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
+});
+
+/** A T3 update, an engine update or a board's execution mode: a preview, then its confirm. */
+const WsDeliveryServeRpc = Rpc.make(WS_METHODS.deliveryServe, {
+  payload: DeliveryServeInput,
+  success: DeliveryServeResult,
   error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
 });
 
@@ -3232,6 +3245,7 @@ export const ForkWsRpcGroup = RpcGroup.make(
   WsDeliveryBoardApprovalKeyRpc,
   WsDeliverySetBoardApprovalKeyRpc,
   WsDeliveryEngineControlRpc,
+  WsDeliveryServeRpc,
   WsDeliveryReadDeploymentsRpc,
   WsDeliveryWriteDeploymentsRpc,
   WsDeliveryReleaseThreadRpc,

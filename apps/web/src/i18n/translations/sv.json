@@ -13474,5 +13474,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} motormeddelande} other {{count} motormeddelanden}}",
   "7da55961fff67c3c": "Motormeddelanden",
   "960457d63e89057b": "Motorn visar ett meddelande igen om det händer igen.",
-  "e4f757addabe005d": "{count, plural, one {Sett en gång.} other {Sett {count} gånger.}}"
+  "e4f757addabe005d": "{count, plural, one {Sett en gång.} other {Sett {count} gånger.}}",
+  "a7e8956d972dd2c4": "Motorns arbetare",
+  "7c44814a8f41002b": "T3-trådar",
+  "4328480d68feb3e4": "Tavlans körning",
+  "0c72f701d6e8ce36": "Vem som kör tavlans modellsteg",
+  "a93e3df76b4a8121": "Nya körningar på tavlan tar sina modellsteg i T3-trådar.",
+  "fe724ef00e0092c9": "Nya körningar på tavlan tar sina modellsteg i motorns arbetare.",
+  "81ceeceeb521bba6": "Byt till {mode}",
+  "871c145151143edc": "Tavlans körning",
+  "e8170748cf312941": "Vem som kör tavlans modellsteg. Körningar som tas in efter en ändring får det nya läget; pågående behåller sitt.",
+  "e7ec9affddec4950": "Spara tavlans godkännandenyckel i Inställningar för att ändra detta.",
+  "b7e78293048761b0": "Den här motorn rapporterar inte det aktuella läget. Körningar använder som standard motorns arbetare.",
+  "1bf083b9030a930e": "Byt tavlans körning"
 }

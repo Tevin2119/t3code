@@ -64,6 +64,7 @@ import { BoardIcon } from "./BoardIcon";
 import { BoardDeploymentControls } from "./BoardDeploymentControls";
 import { BoardLinkedVisibilityControls } from "./BoardLinkedVisibilityControls";
 import { MergePermissionControls } from "./MergePermissionControls";
+import { BoardExecutionControls } from "./BoardExecutionControls";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { EngineDownNotice } from "./EnginePanel";
 import { relatedTaskGroups, taskHasLineage } from "./relatedTaskGroups";
@@ -775,6 +776,11 @@ function EnvironmentBoardSidebar({
               stale={stale}
               onDone={lanesRead.refresh}
             />
+          </div>
+        </SidebarGroup>
+        <SidebarGroup>
+          <div className="px-1">
+            <BoardExecutionControls environmentId={environmentId} board={settingsBoard.id} />
           </div>
         </SidebarGroup>
         <SidebarGroup>

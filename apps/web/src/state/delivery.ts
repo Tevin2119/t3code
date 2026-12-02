@@ -9,6 +9,8 @@ import {
   type BoardTaskFiling,
   type BoardThreadFilingInput,
   type DeliveryEngineControlInput,
+  type DeliveryServeInput,
+  type DeliveryServeResult,
   type DeploymentPortInput,
   type EnvironmentId,
   type LinkedDeliveryDiagnostic,
@@ -204,6 +206,29 @@ export function useSavedKeyEngineControl(environmentId: EnvironmentId) {
               channel: result.value.channel,
             },
           };
+    },
+  };
+}
+
+/**
+ * The server's preview-then-confirm serving operations (`delivery.serve`): a board's execution
+ * mode, and T3 and engine updates. A change needs its preview's token and a person's name.
+ */
+export function useServe(environmentId: EnvironmentId) {
+  const allowed = useAtomValue(deliveryEnvironment.serve.permissionAtom(environmentId));
+  const run = useAtomCommand(deliveryEnvironment.serve, {
+    label: "serve",
+    reportFailure: false,
+  });
+  return {
+    allowed,
+    run: async (
+      input: DeliveryServeInput,
+    ): Promise<{ ok: true; result: DeliveryServeResult } | { ok: false; why: string }> => {
+      const result = await run({ environmentId, input });
+      return result._tag === "Failure"
+        ? { ok: false, why: deliveryFailureText(squashAtomCommandFailure(result)) }
+        : { ok: true, result: result.value };
     },
   };
 }

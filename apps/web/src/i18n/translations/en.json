@@ -13476,5 +13476,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} engine notice} other {{count} engine notices}}",
   "7da55961fff67c3c": "Engine notices",
   "960457d63e89057b": "The engine shows a notice again if it happens again.",
-  "e4f757addabe005d": "{count, plural, one {Seen once.} other {Seen {count} times.}}"
+  "e4f757addabe005d": "{count, plural, one {Seen once.} other {Seen {count} times.}}",
+  "a7e8956d972dd2c4": "Engine workers",
+  "7c44814a8f41002b": "T3 threads",
+  "4328480d68feb3e4": "Board execution",
+  "0c72f701d6e8ce36": "Who runs this board's model steps",
+  "a93e3df76b4a8121": "New runs on this board take their model steps in T3 threads.",
+  "fe724ef00e0092c9": "New runs on this board take their model steps in the engine's workers.",
+  "81ceeceeb521bba6": "Switch to {mode}",
+  "871c145151143edc": "Board execution",
+  "e8170748cf312941": "Who runs this board's model steps. Runs admitted after a change take the new mode; runs in flight keep theirs.",
+  "e7ec9affddec4950": "Save the board approval key in Settings to change this.",
+  "b7e78293048761b0": "This engine does not report the current mode. Runs default to engine workers.",
+  "1bf083b9030a930e": "Switch board execution"
 }

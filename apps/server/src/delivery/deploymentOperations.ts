@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as Semaphore from "effect/Semaphore";
 
-import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
+import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const PATH = "/api/deployments";
 const LIMIT = 30;
@@ -574,7 +574,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
       ): Effect.fn.Return<DeploymentAgentWriteResult, DeliveryError> {
         const configuration = yield* engine.configuration;
         const planned = yield* plan(input, configuration);
-        const by = input.by?.replace(/\s+/g, " ").trim();
+        const by = approverName(input.by);
         const binding = yield* encodePreviewState([
           caller,
           configuration,
@@ -598,12 +598,7 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
               : null,
           };
         }
-        if (
-          !by ||
-          /^(person|automation|full[ -]auto)$/i.test(by) ||
-          /^(engine|seat|agent|model)(?!\p{L})/iu.test(by)
-        )
-          return yield* invalid("Supply the approving person's name in by.");
+        if (by === null) return yield* invalid("Supply the approving person's name in by.");
         if (planned.consent || input.confirm === true || input.dryRunToken !== undefined) {
           if (input.confirm !== true) return yield* invalid("Set confirm to use a dryRunToken.");
           const shown = yield* previews.confirmed(input.dryRunToken, binding);
