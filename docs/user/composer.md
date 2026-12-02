@@ -58,13 +58,13 @@ Choose **No team** in the setup to run a conversation with participants of your 
 only: add two or more, each with any provider and model. They join as themselves,
 with no team instructions, and nothing is saved.
 
-Once a conversation has started, open the model picker and choose **Orchestrator** to
-change who joins: tick seats on or off, add or remove participants, or change the
+Once a team conversation has started, open the model picker and choose **Orchestrator**
+to change who joins: tick seats on or off, add or remove participants, or change the
 critique round and access. Every change is saved as you make it, from your next
-message on; messages already answered are not rerun. The same panel brings
-participants into an ordinary conversation that has already started, from a team's
-seats or of your own choosing, and **Use ordinary chat** sends them away again. A
-conversation keeps the team it started with.
+message on; messages already answered are not rerun. **Use ordinary chat** sends them
+away again. A conversation keeps the team it started with. A conversation started with
+a single model stays one: the picker shows its harness and model, and a team chat is
+started by choosing **Orchestrator** before the first message.
 
 When that team's setup changes, the next discussion adopts the updated setup
 automatically in the same conversation. Messages, context and recorded contributions

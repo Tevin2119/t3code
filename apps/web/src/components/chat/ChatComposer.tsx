@@ -22,6 +22,7 @@ import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { composerOrchestratorOffer } from "../../lib/orchestratorChat";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
   draftRuntimeModeLimitsInstance,
@@ -2409,6 +2410,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null,
   );
   const startedLineup = startedLineupQuery.data?.boardLineup ?? startedLineupQuery.data?.lineup;
+  const startedTeamShown =
+    composerOrchestratorOffer({
+      deliveryEnabled: deliveryEnabledForComposer,
+      draft: routeKind === "draft",
+      startedLineup,
+    }) === "started-lineup";
   // A board task's conversation: the engine picks its team and models, so nothing here changes them.
   const boardOwned = activeThread !== undefined && isServerOwnedThreadLineage(activeThread.lineage);
   const setComposerThreadLineup = useAtomCommand(deliveryEnvironment.setThreadLineup, {
@@ -2958,9 +2965,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   />
                 ),
               }
-            : lineupOffered
+            : startedTeamShown && activeThreadId
               ? {
-                  active: startedLineup !== undefined,
+                  active: true,
                   onSelect: () => {},
                   panel: (
                     <OrchestratorLineup

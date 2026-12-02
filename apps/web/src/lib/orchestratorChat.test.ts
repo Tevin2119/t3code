@@ -8,7 +8,11 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { parseTeams } from "./delivery";
-import { decideOrchestrationForSend, resolveOrchestratorRoster } from "./orchestratorChat";
+import {
+  composerOrchestratorOffer,
+  decideOrchestrationForSend,
+  resolveOrchestratorRoster,
+} from "./orchestratorChat";
 
 function provider(driver: string, instanceId = driver): ServerProvider {
   return {
@@ -610,4 +614,29 @@ it("holds the orchestrator to the seat named by its id over others in its role a
   });
   expect(result.rows.filter((row) => row.orchestrator).map((row) => row.seat)).toEqual(["critic"]);
   expect(result.rows.find((row) => row.seat === "critic")?.modelSelection).toEqual(lead);
+});
+
+it("offers a started conversation's team only when it has one", () => {
+  const lineup = {
+    participants: [
+      {
+        seat: "lead",
+        role: "team-lead",
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5"),
+      },
+    ],
+  };
+  // A single-model thread launched over MCP: the server reads it with no lineup.
+  expect(
+    composerOrchestratorOffer({ deliveryEnabled: true, draft: false, startedLineup: undefined }),
+  ).toBeNull();
+  expect(
+    composerOrchestratorOffer({ deliveryEnabled: true, draft: false, startedLineup: lineup }),
+  ).toBe("started-lineup");
+  expect(
+    composerOrchestratorOffer({ deliveryEnabled: true, draft: true, startedLineup: undefined }),
+  ).toBe("draft-setup");
+  expect(
+    composerOrchestratorOffer({ deliveryEnabled: false, draft: true, startedLineup: lineup }),
+  ).toBeNull();
 });
