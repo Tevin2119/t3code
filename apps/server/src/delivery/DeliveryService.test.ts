@@ -2326,7 +2326,7 @@ describe("DeliveryService", () => {
         ordinaryCaller,
       );
       expect(observed.task?.id).toBe("existing");
-      expect(observed.preflight).toBe(scenario === "genuine-null" ? "ready" : "blocked");
+      expect(observed.preflight).toBe("ready");
       expect(observed.diagnostics).toEqual(
         scenario === "genuine-null" ? [] : ["missing-deployment"],
       );
@@ -2511,7 +2511,7 @@ describe("DeliveryService", () => {
       const service = yield* DeliveryService.DeliveryService;
       expect(
         (yield* service.discover(
-          { folder: REPO, board: "work", team: "development", preflight: true },
+          { folder: REPO, board: "work", team: "development", route: "release", preflight: true },
           ordinaryCaller,
         )).preflight,
       ).toBe("blocked");
@@ -3540,7 +3540,8 @@ describe("DeliveryService", () => {
         ]) {
           fake.replies = { ...fake.replies, [path]: { ...scoped, tracking } };
           const refused = yield* service.discover(input, ordinaryCaller);
-          expect(refused.preflight).toBe("blocked");
+          expect(refused.diagnostics).toContain("missing-deployment");
+          expect(refused.preflight).toBe(tracking.length > 0 ? "ready" : "blocked");
           expect(refused.linkedTasks).toEqual([]);
         }
         expect(fake.requests.every((r) => r.method === "GET")).toBe(true);
@@ -3573,7 +3574,7 @@ describe("DeliveryService", () => {
     return Effect.gen(function* () {
       const service = yield* DeliveryService.DeliveryService;
       const observed = yield* service.discover(
-        { folder: REPO, board: "work", team: "development", preflight: true },
+        { folder: REPO, board: "work", team: "development", route: "release", preflight: true },
         ordinaryCaller,
       );
       expect(observed.preflight).toBe("blocked");
@@ -3611,9 +3612,9 @@ describe("DeliveryService", () => {
             ],
           },
         };
-        expect((yield* service.discover(input, ordinaryCaller)).diagnostics).toContain(
-          "ambiguous-deployment",
-        );
+        const ambiguous = yield* service.discover(input, ordinaryCaller);
+        expect(ambiguous.diagnostics).toContain("ambiguous-deployment");
+        expect(ambiguous.preflight).toBe("ready");
         expect(
           (yield* service.discover({ ...input, route: "production" }, ordinaryCaller)).preflight,
         ).toBe("ready");
@@ -3628,9 +3629,8 @@ describe("DeliveryService", () => {
         };
         const result = yield* service.discover(input, ordinaryCaller);
         expect(result.preflight).toBe("blocked");
-        expect(result.diagnostics).toEqual(
-          expect.arrayContaining(["missing-target", "missing-deployment"]),
-        );
+        expect(result.diagnostics).toContain("missing-target");
+        expect(result.diagnostics).not.toContain("missing-deployment");
         expect(result.boards[0]?.branch).toBeNull();
         expect(
           (yield* service.discover({ ...input, team: "missing" }, ordinaryCaller)).diagnostics,
@@ -3639,6 +3639,84 @@ describe("DeliveryService", () => {
       }).pipe(Effect.provide(layer(fake, { prefix: "discovery-preflight-" })));
     },
   );
+  const withoutDeployments = () => {
+    const fake = discoveryEngine();
+    const data = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    fake.replies = {
+      ...fake.replies,
+      "/api/delivery": {
+        ...data,
+        routes: [],
+        projects: [],
+        tracking: [
+          {
+            request: null,
+            task: { id: "queued", state: "ready", repository: "repo", base: "master" },
+          },
+        ],
+      },
+    };
+    return fake;
+  };
+  it.effect("preflights a board without deployments as ready to file tasks", () => {
+    const fake = withoutDeployments();
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const observed = yield* service.discover(
+        { folder: REPO, board: "work", team: "development", preflight: true },
+        ordinaryCaller,
+      );
+      expect(observed.diagnostics).toEqual([]);
+      expect(observed.preflight).toBe("ready");
+      expect(observed.boardDeployment.state).toBe("unlinked");
+      expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+    }).pipe(
+      Effect.provide(layer(fake, { prefix: "no-deployment-", environment: discoveryProfile })),
+    );
+  });
+  it.effect("preflights a known task on a board without deployments as ready to run", () => {
+    const fake = withoutDeployments();
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const observed = yield* service.discover(
+        { folder: REPO, board: "work", team: "development", task: "queued", preflight: true },
+        ordinaryCaller,
+      );
+      expect(observed.task?.id).toBe("queued");
+      expect(observed.diagnostics).toEqual([]);
+      expect(observed.preflight).toBe("ready");
+    }).pipe(
+      Effect.provide(layer(fake, { prefix: "no-deployment-task-", environment: discoveryProfile })),
+    );
+  });
+  it.effect("reports a broken saved route and blocks only that route", () => {
+    const fake = discoveryEngine();
+    const data = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    fake.replies = {
+      ...fake.replies,
+      "/api/delivery": {
+        ...data,
+        projects: data.projects.map((project) => ({ ...project, branch: "main" })),
+      },
+    };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const input = { folder: REPO, board: "work", team: "development", preflight: true };
+      const board = yield* service.discover(input, ordinaryCaller);
+      expect(board.diagnostics).toEqual(["missing-deployment"]);
+      expect(board.preflight).toBe("ready");
+      const route = yield* service.discover({ ...input, route: "release" }, ordinaryCaller);
+      expect(route.diagnostics).toContain("missing-deployment");
+      expect(route.preflight).toBe("blocked");
+      const launch = yield* service
+        .act({ path: "/api/delivery/requests", body: { route: "release", team: "development" } })
+        .pipe(Effect.flip);
+      expect(launch.detail).toContain("missing-deployment");
+      expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+    }).pipe(
+      Effect.provide(layer(fake, { prefix: "broken-route-", environment: discoveryProfile })),
+    );
+  });
   it.effect(
     "forwards one board snapshot and keyed link/policy writes without projecting or fanning out",
     () => {
