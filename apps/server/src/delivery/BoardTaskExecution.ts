@@ -164,6 +164,9 @@ export const make = Effect.gen(function* () {
   // is attested once more.
   const attested = new Map<string, string>();
   const toldUnavailable = new Map<string, string>();
+  // The steps of each task given back to the engine. A task stays given back until a read of its
+  // steps shows otherwise: a failed read never renews what keeps them from the fallback.
+  let givenBack = new Map<string, ReadonlySet<string>>();
 
   const engine = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -202,6 +205,20 @@ export const make = Effect.gen(function* () {
     const marked = boardTaskOfMarker(records.value.thread.lineage.engineIntake);
     if (marked?.id !== taskId || records.value.thread.archivedAt !== null) return null;
     return { threadId, detail, records: records.value };
+  });
+
+  const linkedHere = Effect.fn("BoardTaskExecution.linkedHere")(function* (
+    taskId: string,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  ) {
+    const detail = yield* engine(delivery.read({ path: `/api/tasks/${taskId}` })).pipe(
+      Effect.flatMap((response) => engine(decodeTaskDetail(response.body))),
+    );
+    return (
+      detail.boardThread?.environmentId === environmentId &&
+      detail.boardThread.threadId === threadId
+    );
   });
 
   const planOf = Effect.fn("BoardTaskExecution.planOf")(function* (
@@ -420,6 +437,9 @@ export const make = Effect.gen(function* () {
       if (record.owner !== null) return record;
       // A step the engine stopped before it was claimed stays the engine's.
       if (record.cancelRequested) return null;
+      // The link is read again just before: a task relinked to another environment since this
+      // pass began is that environment's to claim, whatever heartbeat was cached here.
+      if (!(yield* linkedHere(taskId, environmentId, threadId))) return null;
       const claimed = yield* act(record, "claim", { owner, worktree: record.worktree });
       return claimed.owner === owner ? claimed : null;
     });
@@ -896,28 +916,39 @@ export const make = Effect.gen(function* () {
       const list = decodeList(listed.body);
       if (Option.isNone(list)) return;
       const byTask = new Map<string, Array<NativeAttempt>>();
+      const unread = new Set<string>();
       for (const { id } of list.value.pending) {
         if (!/^att-[A-Za-z0-9-]+$/.test(id)) continue;
         const record = yield* readAttempt(id).pipe(Effect.option);
+        if (Option.isNone(record)) unread.add(id);
         // Another coordinator's step, or one this build cannot read, is left alone.
         if (Option.isNone(record) || !TASK_ID.test(record.value.task)) continue;
         if (record.value.owner !== null && record.value.owner !== owner) continue;
         byTask.set(record.value.task, [...(byTask.get(record.value.task) ?? []), record.value]);
       }
-      const yielded = new Set<string>();
+      const kept = new Map<string, ReadonlySet<string>>();
+      // A task given back whose step is still listed but could not be read stays given back.
+      for (const [taskId, attempts] of givenBack)
+        if ([...attempts].some((id) => unread.has(id))) kept.set(taskId, attempts);
       for (const [taskId, records] of byTask) {
+        if (kept.has(taskId)) continue;
         // One task's step never stops the pass: it is tried again on the next one.
         const result = yield* reconcileTask(taskId, records, environmentId, owner).pipe(
           Effect.result,
         );
-        if (result._tag === "Success" && result.success.yielded) yielded.add(taskId);
+        if (result._tag === "Success" && result.success.yielded)
+          kept.set(taskId, new Set(records.map((record) => record.id)));
+        // A pass that could not decide keeps what the last one gave back.
+        const before = givenBack.get(taskId);
+        if (result._tag === "Failure" && before !== undefined) kept.set(taskId, before);
         if (result._tag === "Failure")
           yield* Effect.logWarning("A board task's engine step did not advance.", {
             task: taskId,
             cause: result.failure.message,
           });
       }
-      yield* boardThreads.yieldTasks(yielded);
+      givenBack = kept;
+      yield* boardThreads.yieldTasks(new Set(kept.keys()));
     },
     (effect) => lock.withPermits(1)(effect),
   );

@@ -1122,6 +1122,76 @@ it.effect("gives a step no provider here runs back to the engine: no heartbeat, 
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-give-back-")));
 });
 
+it.effect("keeps a step given back while its record cannot be read", () => {
+  const engine = board();
+  engine.queueAttempt({
+    id: "att-qa",
+    task: "task-7",
+    stage: "qa",
+    kind: "qa",
+    seat: "qa-validate",
+    harness: "kimi",
+    model: null,
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  claims.beating.add("task-7");
+  return Effect.gen(function* () {
+    const execution = yield* service(store, claims);
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    // Still listed, but its record is lost on the way: nothing shows it ended or can run here.
+    for (let pass = 0; pass < 3; pass += 1) {
+      engine.dropNext(/^\/api\/native-builds\/att-qa$/);
+      yield* execution.reconcile();
+      assert.deepEqual([...claims.yielded()], ["task-7"]);
+      assert.isNull(engine.leaseOf("task-7"));
+    }
+    // So is a pass whose read of the task fails.
+    engine.dropNext(/^\/api\/tasks\/task-7$/);
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], ["task-7"]);
+    // A read that shows it taken by the engine ends the hand-back.
+    engine.attempts.get("att-qa")!.state = "cancelled";
+    yield* execution.reconcile();
+    assert.deepEqual([...claims.yielded()], []);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-give-back-unread-")));
+});
+
+it.effect("claims no step of a task relinked to another environment mid-pass", () => {
+  const engine = scratchEngine();
+  engine.setBoard("work", "/work/repo");
+  engine.addTask({ id: "task-7", title: "Ship the export", state: "doing", submitted: false });
+  engine.writeLink("task-7", { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  engine.queueAttempt({
+    id: "att-build",
+    task: "task-7",
+    stage: "build",
+    kind: "build",
+    seat: "dev",
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  // The heartbeat cached here is still live when the link moves.
+  claims.beating.add("task-7");
+  const other = EnvironmentId.make("other-environment");
+  const holdTask = claims.holdTask;
+  claims.holdTask = (taskId: string, threadId: ThreadId) =>
+    holdTask(taskId, threadId).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          engine.writeLink("task-7", { environmentId: other, threadId: "theirs", setBy: other }),
+        ),
+      ),
+    );
+  return Effect.gen(function* () {
+    yield* (yield* service(store, claims)).reconcile();
+    assert.deepEqual(order(engine, "att-build"), []);
+    assert.isNull(engine.attempts.get("att-build")!.owner);
+    assert.lengthOf(store.commands, 0);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-relinked-")));
+});
+
 it.effect("gives a stranded step back only once the steps claimed here have ended", () => {
   const engine = board();
   engine.queueAttempt({ id: "att-qa-1", task: "task-7", stage: "qa", kind: "qa", seat: "qa-1" });
