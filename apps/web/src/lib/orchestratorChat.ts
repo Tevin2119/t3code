@@ -298,3 +298,19 @@ export function decideOrchestrationForSend(input: {
     source: input.draftConfiguration !== undefined ? "draft" : null,
   };
 }
+
+/**
+ * What the model picker's Orchestrator entry stands for. A draft can start as a team chat. A
+ * started conversation shows its team only while it has one: a single-model thread is not
+ * turned into a team from the picker, so it shows its own provider and model.
+ */
+export function composerOrchestratorOffer(input: {
+  readonly deliveryEnabled: boolean;
+  readonly draft: boolean;
+  /** Who joins the started conversation now, as the server reads it. */
+  readonly startedLineup: unknown;
+}): "draft-setup" | "started-lineup" | null {
+  if (!input.deliveryEnabled) return null;
+  if (input.draft) return "draft-setup";
+  return input.startedLineup !== undefined ? "started-lineup" : null;
+}
