@@ -21,6 +21,7 @@ import {
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
+const C = "c".repeat(40);
 
 class FakeServer extends NodeEvents.EventEmitter implements ServerProcess {
   connected = true;
@@ -74,6 +75,7 @@ afterEach(async () => {
 function setup(input: {
   readonly ahead?: boolean;
   readonly buildFails?: boolean;
+  readonly fetchFails?: () => boolean;
   readonly prepareReply?: "ready" | "fail" | "none";
   readonly prepareMs?: number;
   readonly restartMs?: number;
@@ -97,6 +99,8 @@ function setup(input: {
     commands.push(line);
     if (command === "git") {
       const git = args.slice(2);
+      if (git[0] === "fetch" && input.fetchFails?.())
+        return { code: 128, output: "fatal: unable to access remote" };
       if (git[0] === "rev-parse") return { code: 0, output: git[1] === "HEAD" ? A : B };
       if (git[0] === "log")
         return { code: 0, output: git.at(-1) === B ? "Newer work" : "Older work" };
@@ -231,6 +235,72 @@ describe("CheckoutSupervisor", () => {
     expect(failing.logs.filter((line) => line.includes("Server exited"))).toEqual([]);
     expect(failing.supervisor.snapshot().phase).toBe("failed");
     expect(failing.supervisor.snapshot().message).toContain("vite: something broke");
+  });
+
+  it("refuses an approved commit that is no longer the one offered, and builds nothing", async () => {
+    const context = setup({});
+    await started(context);
+    const before = context.commands.length;
+
+    const answer = context.supervisor.requestUpdate(C);
+
+    expect(answer).toMatchObject({ accepted: false });
+    expect(answer.reason).toContain(B.slice(0, 7));
+    await answer.finished;
+    expect(context.commands.slice(before).some((line) => line.includes("build"))).toBe(false);
+    expect(context.servers).toHaveLength(1);
+  });
+
+  it("refuses an approved update while another one is under way", async () => {
+    const context = setup({});
+    await started(context);
+    const first = context.supervisor.update();
+
+    const answer = context.supervisor.requestUpdate(B);
+
+    expect(answer).toMatchObject({ accepted: false });
+    expect(answer.reason).toContain("under way");
+    await first;
+  });
+
+  it("accepts the approved offered commit, answers before the swap, and installs it", async () => {
+    const context = setup({});
+    await started(context);
+
+    const answer = context.supervisor.requestUpdate(B);
+
+    expect(answer).toMatchObject({ accepted: true, reason: null });
+    await answer.finished;
+    expect(context.pointer()).toBe(B);
+    expect(context.supervisor.snapshot()).toMatchObject({ running: { commit: B } });
+  });
+
+  it("answers an update request carrying its id over the channel", async () => {
+    const context = setup({});
+    await started(context);
+    const server = context.servers[0]!;
+    const answered = new Promise<SupervisorMessage>((resolve) =>
+      server.on("sent", (message: SupervisorMessage) => {
+        if (message.type === "t3-checkout.update-answer") resolve(message);
+      }),
+    );
+    server.emit("message", { type: "t3-checkout.update", expected: C, requestId: "req-1" });
+    expect(await answered).toMatchObject({ requestId: "req-1", accepted: false });
+  });
+
+  it("publishes a failed check instead of reading it as nothing to install", async () => {
+    let failing = false;
+    const context = setup({ fetchFails: () => failing });
+    await started(context);
+    expect(context.supervisor.snapshot().checkProblem).toBeNull();
+
+    failing = true;
+    await context.supervisor.check();
+    expect(context.supervisor.snapshot().checkProblem).toContain("unable to access remote");
+
+    failing = false;
+    await context.supervisor.check();
+    expect(context.supervisor.snapshot().checkProblem).toBeNull();
   });
 
   it("never offers a commit that is not after the running one", async () => {

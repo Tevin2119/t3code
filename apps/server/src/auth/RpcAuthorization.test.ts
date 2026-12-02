@@ -82,6 +82,7 @@ describe("RPC authorization scopes", () => {
     for (const method of [
       WS_METHODS.deliverySetBoardApprovalKey,
       WS_METHODS.deliveryEngineControl,
+      WS_METHODS.deliveryServe,
       WS_METHODS.deliveryWriteDeployments,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthEnvironmentMaintainScope);

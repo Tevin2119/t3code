@@ -27,6 +27,18 @@ import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
 type ServeAction = DeliveryServeResult["action"];
 export type ServeInput = DeliveryEngineLifecycleInput & { readonly action: ServeAction };
 
+/** Who asks: previews bind to `namespace`; a linked caller is refused everything. */
+export interface ServeCaller {
+  readonly namespace: string;
+  readonly linked: boolean;
+}
+
+/** An MCP caller, as `serve` sees it. */
+export const callerOf = (scope: McpInvocationContext.McpInvocationScope): ServeCaller => ({
+  namespace: `mcp:${scope.requestNamespace}`,
+  linked: McpInvocationContext.isLinkedDeliveryCaller(scope),
+});
+
 export class ServeUpdates extends Context.Service<
   ServeUpdates,
   {
@@ -35,7 +47,7 @@ export class ServeUpdates extends Context.Service<
      * with `confirm`, its `dryRunToken` and `by` it acts on exactly what the preview showed.
      */
     readonly serve: (
-      caller: McpInvocationContext.McpInvocationScope,
+      caller: ServeCaller,
       input: ServeInput,
     ) => Effect.Effect<DeliveryServeResult, DeliveryError>;
   }
@@ -82,7 +94,10 @@ const make = Effect.gen(function* () {
     Effect.map(Option.flatten),
     Effect.mapError(checkoutRefusal),
   );
-  /** Asks the supervisor to look now, and answers its state once that check has finished. */
+  /**
+   * Asks the supervisor to look now, and answers its state once that check has finished. A check
+   * that fails or does not finish is refused: the old offer may be stale.
+   */
   const checkedCheckout = Effect.gen(function* () {
     const before = yield* latestCheckout;
     yield* checkout.check.pipe(Effect.mapError(checkoutRefusal));
@@ -97,7 +112,15 @@ const make = Effect.gen(function* () {
       Effect.map(Option.flatten),
       Effect.mapError(checkoutRefusal),
     );
-    return Option.orElse(after, () => before);
+    if (Option.isNone(after))
+      return yield* refused(
+        "The checkout supervisor's check did not finish, so the offer may be stale. Try again shortly.",
+      );
+    if (after.value.checkProblem)
+      return yield* refused(
+        `${after.value.checkProblem} Nothing is offered until a check succeeds.`,
+      );
+    return after.value;
   });
 
   const engineVersions = delivery
@@ -128,10 +151,7 @@ const make = Effect.gen(function* () {
       offered: state.available?.commit ?? null,
     });
     if (input.confirm !== true) {
-      const found = yield* checkedCheckout;
-      if (Option.isNone(found))
-        return yield* refused("The checkout supervisor has not reported yet. Try again shortly.");
-      const state = found.value;
+      const state = yield* checkedCheckout;
       if (state.phase !== "idle" && state.phase !== "failed")
         return result(action, {
           ...describe(state),
@@ -158,7 +178,9 @@ const make = Effect.gen(function* () {
     const shown = yield* previews.confirmed(input.dryRunToken, binding);
     if (Option.isNone(found) || offered !== shown)
       return yield* invalid("The offered T3 update changed since the preview. Preview again.");
-    yield* checkout.start.pipe(Effect.mapError(checkoutRefusal));
+    const answer = yield* checkout.startExpected(shown).pipe(Effect.mapError(checkoutRefusal));
+    if (!answer.accepted)
+      return yield* refused(answer.reason ?? "The checkout supervisor refused the update.");
     yield* Effect.logInfo("T3 checkout update started by an agent", {
       by,
       from: found.value.running.commit,
@@ -167,7 +189,7 @@ const make = Effect.gen(function* () {
     return result(action, {
       ...describe(found.value),
       state: "accepted",
-      note: "Accepted, not finished: the server builds it and restarts into it. Running turns continue afterwards. Preview again later to see the new running commit.",
+      note: "The checkout supervisor accepted it; not finished: it builds the commit and restarts into it. Running turns continue afterwards. Preview again later to see the new running commit.",
     });
   });
 
@@ -199,14 +221,14 @@ const make = Effect.gen(function* () {
         running,
         offered,
         state: "preview",
-        dryRunToken: yield* previews.preview(binding, offered),
+        dryRunToken: yield* previews.preview(binding, `${versions.channel} ${offered}`),
         note: `Installs ${offered} on the ${versions.channel} channel. Running seats pause while the engine restarts. Resend with confirm: true, dryRunToken and by.`,
       });
     }
     const by = approverName(input.by);
     if (by === null) return yield* invalid("Supply the approving person's name in by.");
     const shown = yield* previews.confirmed(input.dryRunToken, binding);
-    if (offered === null || offered !== shown)
+    if (offered === null || `${versions.channel} ${offered}` !== shown)
       return yield* invalid("The offered engine update changed since the preview. Preview again.");
     const receipt = yield* tools.engineControl({
       action: "update",
@@ -278,10 +300,13 @@ const make = Effect.gen(function* () {
     if (by === null) return yield* invalid("Supply the approving person's name in by.");
     if ((yield* previews.confirmed(input.dryRunToken, binding)) !== input.mode)
       return yield* invalid("This confirm names another mode than its preview. Preview again.");
-    const saved = yield* tools.engineControl({ action: "execution", board, mode: input.mode, by });
+    const key = yield* delivery.boardApprovalKey;
+    if (!key) return yield* refused(Delivery.NO_BOARD_APPROVAL_KEY);
+    if (by.includes(key)) return yield* invalid("Supply the approving person's name in by.");
+    const saved = yield* delivery.setBoardExecution(board, { mode: input.mode, by, key });
     return result(action, {
       board,
-      mode: saved.mode ?? input.mode,
+      mode: BoardAgentTools.savedMode(saved.body) ?? input.mode,
       state: "done",
       note: "Saved. Runs admitted from now on take this mode.",
     });
@@ -289,10 +314,10 @@ const make = Effect.gen(function* () {
 
   return ServeUpdates.of({
     serve: Effect.fn("ServeUpdates.serve")(function* (caller, input) {
-      if (McpInvocationContext.isLinkedDeliveryCaller(caller))
+      if (caller.linked)
         return yield* refused("Only this environment's owner can update or switch what it serves.");
       // A confirm acts only on its own preview: same caller, action and board.
-      const binding = `${caller.requestNamespace}\u0000${input.action}\u0000${input.board ?? ""}`;
+      const binding = `${caller.namespace}\u0000${input.action}\u0000${input.board ?? ""}`;
       switch (input.action) {
         case "t3-update":
           return yield* t3Update(binding, input);

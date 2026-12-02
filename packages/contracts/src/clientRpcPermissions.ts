@@ -39,6 +39,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.deliverySetBoardApprovalKey]: AuthEnvironmentMaintainScope,
   // Uses the saved approval key, so it is the key holder's decision: the same scope that saves it.
   [WS_METHODS.deliveryEngineControl]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.deliveryServe]: AuthEnvironmentMaintainScope,
   [WS_METHODS.deliveryReadDeployments]: AuthOrchestrationReadScope,
   [WS_METHODS.deliveryWriteDeployments]: AuthEnvironmentMaintainScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,

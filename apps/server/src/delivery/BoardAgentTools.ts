@@ -31,7 +31,7 @@ import * as Schema from "effect/Schema";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as Delivery from "./DeliveryService.ts";
-import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
+import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const { readOrNull } = Delivery;
 
@@ -702,7 +702,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const ENGINE_PATH: Record<Exclude<DeliveryEngineControlInput["action"], "execution">, string> = {
+  const ENGINE_PATH: Record<DeliveryEngineControlInput["action"], string> = {
     stop: "/api/engine/lifecycle",
     restart: "/api/engine/lifecycle",
     update: "/api/engine/update",
@@ -711,27 +711,13 @@ const make = Effect.gen(function* () {
   };
   const engineControl: BoardAgentTools["Service"]["engineControl"] = Effect.fn(
     "BoardAgentTools.engineControl",
-  )(function* ({ action, commit, channel, board, mode, by }) {
+  )(function* ({ action, commit, channel }) {
     const key = yield* delivery.boardApprovalKey;
     if (!key)
       return yield* new DeliveryError({
         reason: "refused",
         detail: Delivery.NO_BOARD_APPROVAL_KEY,
       });
-    if (action === "execution") {
-      const person = approverName(by);
-      if (board === undefined || mode === undefined || person === null || person.includes(key))
-        return yield* new DeliveryError({
-          reason: "invalid",
-          detail: "Setting a board's execution needs its board, a mode of engine or t3, and by.",
-        });
-      const response = yield* delivery.setBoardExecution(board, { mode, by: person, key });
-      return {
-        ...engineControlSummary(action, response.body),
-        state: "done",
-        mode: savedMode(response.body),
-      };
-    }
     const body =
       action === "stop" || action === "restart" ? { key, action } : { key, commit, channel };
     // The relay gives a keyed refusal in fixed words; an answer is reduced here.

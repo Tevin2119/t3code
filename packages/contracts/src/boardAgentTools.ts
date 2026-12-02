@@ -175,18 +175,29 @@ export type BoardAgentTasksToolResult = typeof BoardAgentTasksToolResult.Type;
 export const DeliveryBoardExecutionMode = Schema.Literals(["engine", "t3"]);
 export type DeliveryBoardExecutionMode = typeof DeliveryBoardExecutionMode.Type;
 
+const ServeFields = {
+  board: Schema.optional(Id),
+  mode: Schema.optional(DeliveryBoardExecutionMode),
+  by: Schema.optional(Schema.String),
+  ...Confirmation,
+};
+
 /**
  * `delivery_engine_lifecycle`: the owner's serving controls. Stop and restart act at once; a T3
  * update, an engine update and a board's execution mode preview first and act on a confirm.
  */
 export const DeliveryEngineLifecycleInput = Schema.Struct({
   action: Schema.Literals(["stop", "restart", "t3-update", "engine-update", "execution"]),
-  board: Schema.optional(Id),
-  mode: Schema.optional(DeliveryBoardExecutionMode),
-  by: Schema.optional(Schema.String),
-  ...Confirmation,
+  ...ServeFields,
 });
 export type DeliveryEngineLifecycleInput = typeof DeliveryEngineLifecycleInput.Type;
+
+/** The same preview-then-confirm operations over WebSocket, for the owner's own clients. */
+export const DeliveryServeInput = Schema.Struct({
+  action: Schema.Literals(["t3-update", "engine-update", "execution"]),
+  ...ServeFields,
+});
+export type DeliveryServeInput = typeof DeliveryServeInput.Type;
 
 /** A T3 update, an engine update or a board's execution mode: a preview, or what was done. */
 export const DeliveryServeResult = Schema.Struct({
@@ -212,13 +223,9 @@ export type DeliveryServeResult = typeof DeliveryServeResult.Type;
  * server. The key never reaches the client, and refusals come back as fixed text.
  */
 export const DeliveryEngineControlInput = Schema.Struct({
-  action: Schema.Literals(["stop", "restart", "update", "later", "channel", "execution"]),
+  action: Schema.Literals(["stop", "restart", "update", "later", "channel"]),
   commit: Schema.optional(Schema.String),
   channel: Schema.optional(DeliveryReleaseChannel),
-  /** For `execution`: the board, its new mode and the person setting it. */
-  board: Schema.optional(Id),
-  mode: Schema.optional(DeliveryBoardExecutionMode),
-  by: Schema.optional(Schema.String),
 });
 export type DeliveryEngineControlInput = typeof DeliveryEngineControlInput.Type;
 
@@ -234,7 +241,5 @@ export const DeliveryEngineControlResult = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   commit: Schema.NullOr(Schema.String),
   channel: Schema.NullOr(DeliveryReleaseChannel),
-  /** For `execution`: the mode the engine saved. */
-  mode: Schema.optional(Schema.NullOr(DeliveryBoardExecutionMode)),
 });
 export type DeliveryEngineControlResult = typeof DeliveryEngineControlResult.Type;

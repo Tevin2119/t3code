@@ -8,6 +8,7 @@ import {
   useDeliveryRead,
   usePersonName,
   useSavedKeyEngineControl,
+  useServe,
 } from "../../state/delivery";
 import {
   AlertDialog,
@@ -23,8 +24,8 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 /**
- * Who runs a board's model steps: the engine's own workers or T3 threads. Saved with the
- * server's approval key, so the person only confirms and signs it.
+ * Who runs a board's model steps: the engine's own workers or T3 threads. The server previews
+ * the change, then saves it with its approval key on a confirm of that preview, signed by a person.
  */
 export function BoardExecutionControls(props: {
   readonly environmentId: EnvironmentId;
@@ -34,28 +35,57 @@ export function BoardExecutionControls(props: {
   const labels = { engine: gt("Engine workers"), t3: gt("T3 threads") };
   const read = useDeliveryRead(props.environmentId, `/api/boards/${props.board}/execution`);
   const control = useSavedKeyEngineControl(props.environmentId);
+  const serve = useServe(props.environmentId);
   const person = usePersonName();
   const setPerson = useBoardStore((state) => state.setPerson);
   const [saved, setSaved] = useState<DeliveryBoardExecutionMode | null>(null);
-  const [pending, setPending] = useState<DeliveryBoardExecutionMode | null>(null);
+  const [pending, setPending] = useState<{
+    readonly mode: DeliveryBoardExecutionMode;
+    readonly token: string;
+  } | null>(null);
   const [name, setName] = useState(person);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Engines without the read route answer an error: the mode is then unknown, not "engine".
   const current = saved ?? (read.error ? null : parseBoardExecutionMode(read.body));
 
+  const preview = (mode: DeliveryBoardExecutionMode) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    void serve.run({ action: "execution", board: props.board, mode }).then((outcome) => {
+      setBusy(false);
+      if (!outcome.ok) return setProblem(outcome.why);
+      if (outcome.result.state === "current") return setSaved(mode);
+      if (outcome.result.dryRunToken === null) return setProblem(outcome.result.note);
+      setName(person);
+      setPending({ mode, token: outcome.result.dryRunToken });
+    });
+  };
+
   const confirm = () => {
     const by = name.trim();
     if (!pending || !by || busy) return;
     setBusy(true);
     setProblem(null);
-    void control
-      .run({ action: "execution", board: props.board, mode: pending, by })
+    void serve
+      .run({
+        action: "execution",
+        board: props.board,
+        mode: pending.mode,
+        confirm: true,
+        dryRunToken: pending.token,
+        by,
+      })
       .then((outcome) => {
         setBusy(false);
-        if (!outcome.ok) return setProblem(outcome.why);
+        // A refused confirm spends its preview: the person picks the mode again.
+        if (!outcome.ok) {
+          setPending(null);
+          return setProblem(outcome.why);
+        }
         setPerson(by);
-        setSaved(pending);
+        setSaved(outcome.result.mode ?? pending.mode);
         setPending(null);
         read.refresh();
       });
@@ -75,12 +105,9 @@ export function BoardExecutionControls(props: {
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={current}
+          disabled={busy || !serve.allowed}
           onValueChange={(value) => {
-            if ((value === "engine" || value === "t3") && value !== current) {
-              setName(person);
-              setProblem(null);
-              setPending(value);
-            }
+            if ((value === "engine" || value === "t3") && value !== current) preview(value);
           }}
         >
           <SelectTrigger aria-label={gt("Who runs this board's model steps")} size="sm">
@@ -112,7 +139,7 @@ export function BoardExecutionControls(props: {
                 <T>Switch board execution</T>
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {pending === "t3"
+                {pending.mode === "t3"
                   ? gt("New runs on this board take their model steps in T3 threads.")
                   : gt("New runs on this board take their model steps in the engine's workers.")}
               </AlertDialogDescription>
@@ -131,7 +158,7 @@ export function BoardExecutionControls(props: {
                 <T>Cancel</T>
               </AlertDialogClose>
               <Button disabled={!control.usable || busy || !name.trim()} onClick={confirm}>
-                {busy ? gt("Saving…") : gt("Switch to {mode}", { mode: labels[pending] })}
+                {busy ? gt("Saving…") : gt("Switch to {mode}", { mode: labels[pending.mode] })}
               </Button>
             </AlertDialogFooter>
           </AlertDialogPopup>

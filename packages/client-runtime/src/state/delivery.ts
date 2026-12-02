@@ -158,6 +158,12 @@ export function createDeliveryEnvironmentAtoms<R, E>(
       tag: WS_METHODS.deliveryEngineControl,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    /** A T3 update, an engine update or a board's execution mode: a preview, then its confirm. */
+    serve: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:delivery:serve",
+      tag: WS_METHODS.deliveryServe,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     /** A thread's team, or the team choice that is still held. Cheap, and read often. */
     threadBinding,
     linkedBring: createEnvironmentRpcCommand(runtime, {

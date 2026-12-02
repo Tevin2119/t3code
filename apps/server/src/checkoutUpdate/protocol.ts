@@ -39,6 +39,8 @@ export interface CheckoutUpdateSnapshot {
   readonly phase: CheckoutUpdatePhase;
   readonly message: string | null;
   readonly checkedAt: string | null;
+  /** Why the last check failed, or null when it succeeded: `available` may then be stale. */
+  readonly checkProblem: string | null;
   /** The last update this supervisor made, so a restarted server can say how it went. */
   readonly lastOutcome: CheckoutUpdateOutcome | null;
 }
@@ -46,13 +48,24 @@ export interface CheckoutUpdateSnapshot {
 export type SupervisorMessage =
   | { readonly type: "t3-checkout.state"; readonly state: CheckoutUpdateSnapshot }
   /** Mark running turns to continue: the server is about to be stopped. */
-  | { readonly type: "t3-checkout.prepare" };
+  | { readonly type: "t3-checkout.prepare" }
+  /** The answer to an update that named its approved commit and a request id. */
+  | {
+      readonly type: "t3-checkout.update-answer";
+      readonly requestId: string;
+      readonly accepted: boolean;
+      readonly reason: string | null;
+    };
 
 export type ServerMessage =
   /** Asks for the state; sent once the server can take requests. */
   | { readonly type: "t3-checkout.ready" }
   | { readonly type: "t3-checkout.check" }
-  | { readonly type: "t3-checkout.update" }
+  /**
+   * With `expected`, only that offered commit is installed, and an answer goes back under
+   * `requestId`. Without it, the current offer is installed, as the sidebar asks.
+   */
+  | { readonly type: "t3-checkout.update"; readonly expected?: string; readonly requestId?: string }
   | { readonly type: "t3-checkout.preparation-failed" }
   | { readonly type: "t3-checkout.prepared"; readonly threads: number };
 
@@ -76,5 +89,9 @@ export function isServerMessage(value: unknown): value is ServerMessage {
 
 export function isSupervisorMessage(value: unknown): value is SupervisorMessage {
   const type = typeOf(value);
-  return type === "t3-checkout.state" || type === "t3-checkout.prepare";
+  return (
+    type === "t3-checkout.state" ||
+    type === "t3-checkout.prepare" ||
+    type === "t3-checkout.update-answer"
+  );
 }

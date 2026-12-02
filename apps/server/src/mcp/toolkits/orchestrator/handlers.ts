@@ -71,7 +71,7 @@ const handlers = {
       if (action === "stop" || action === "restart")
         return yield* service.engineLifecycle({ action });
       const serve = yield* ServeUpdates.ServeUpdates;
-      return yield* serve.serve(scope, { ...input, action });
+      return yield* serve.serve(ServeUpdates.callerOf(scope), { ...input, action });
     }).pipe(
       Effect.mapError(
         (error) =>

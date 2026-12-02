@@ -111,6 +111,7 @@ export class CheckoutSupervisor {
   #phase: CheckoutUpdatePhase = "idle";
   #message: string | null = null;
   #checkedAt: string | null = null;
+  #checkProblem: string | null = null;
   #lastOutcome: CheckoutUpdateSnapshot["lastOutcome"] = null;
   #server: ServerProcess | null = null;
   #swapping = false;
@@ -142,6 +143,7 @@ export class CheckoutSupervisor {
       phase: this.#phase,
       message: this.#message,
       checkedAt: this.#checkedAt,
+      checkProblem: this.#checkProblem,
       lastOutcome: this.#lastOutcome,
     };
   }
@@ -329,7 +331,15 @@ export class CheckoutSupervisor {
     } else if (message.type === "t3-checkout.check") {
       await this.check();
     } else if (message.type === "t3-checkout.update") {
-      await this.update();
+      if (message.expected === undefined || message.requestId === undefined) return this.update();
+      const answer = this.requestUpdate(message.expected);
+      this.#send({
+        type: "t3-checkout.update-answer",
+        requestId: message.requestId,
+        accepted: answer.accepted,
+        reason: answer.reason,
+      });
+      await answer.finished;
     }
   }
 
@@ -394,12 +404,11 @@ export class CheckoutSupervisor {
       const target = await this.#git(["rev-parse", `refs/remotes/${remote}/${branch}`]);
       this.#checkedAt = this.#now().toISOString();
       if (fetched.code !== 0 || target.code !== 0) {
-        this.#set(
-          "idle",
-          `Could not check ${remote}/${branch}: ${lastLines(fetched.output || target.output, 2)}`,
-        );
+        this.#checkProblem = `Could not check ${remote}/${branch}: ${lastLines(fetched.output || target.output, 2)}`;
+        this.#set("idle", this.#checkProblem);
         return;
       }
+      this.#checkProblem = null;
       const commit = target.output.trim();
       // Only a commit after the running one is offered: never a step back.
       const ahead = await this.#git(["merge-base", "--is-ancestor", this.#running.commit, commit]);
@@ -428,6 +437,32 @@ export class CheckoutSupervisor {
     const target = this.#available;
     if (!target || this.#busy) return;
     this.#busy = true;
+    await this.#install(target);
+  }
+
+  /**
+   * Installs `expected` only while it is the commit on offer and nothing else is under way.
+   * The answer comes at once; `finished` settles when the install does.
+   */
+  requestUpdate(expected: string): {
+    readonly accepted: boolean;
+    readonly reason: string | null;
+    readonly finished: Promise<void>;
+  } {
+    const refuse = (reason: string) => ({ accepted: false, reason, finished: Promise.resolve() });
+    if (this.#busy || this.#swapping)
+      return refuse("A check or an update is already under way. Nothing was started.");
+    const target = this.#available;
+    if (!target) return refuse("No newer commit is on offer. Nothing was started.");
+    if (target.commit !== expected)
+      return refuse(
+        `The offered commit is now ${short(target.commit)}, not the approved ${short(expected)}. Nothing was started.`,
+      );
+    this.#busy = true;
+    return { accepted: true, reason: null, finished: this.#install(target) };
+  }
+
+  async #install(target: NonNullable<CheckoutUpdateSnapshot["available"]>): Promise<void> {
     const previous = this.#running;
     try {
       await this.#ensureRelease(target.commit);

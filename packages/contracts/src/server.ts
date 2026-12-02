@@ -1199,6 +1199,8 @@ export const CheckoutUpdateState = Schema.Struct({
   phase: Schema.Literals(["idle", "checking", "installing", "building", "restarting", "failed"]),
   message: Schema.NullOr(Schema.String),
   checkedAt: Schema.NullOr(IsoDateTime),
+  /** Why the last check failed: `available` may then be stale. Absent from older supervisors. */
+  checkProblem: Schema.optional(Schema.NullOr(Schema.String)),
   /** The last update the supervisor made: done, or undone because the new commit did not start. */
   lastOutcome: Schema.NullOr(
     Schema.Struct({

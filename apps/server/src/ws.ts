@@ -272,6 +272,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
+import * as ServeUpdates from "./delivery/ServeUpdates.ts";
 import { missingDeliveryScope } from "./delivery/deliveryAgentAccess.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -3859,6 +3860,7 @@ const layerForkWsRpc = (
       const delivery = yield* DeliveryService.DeliveryService;
       const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
       const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
+      const serveUpdates = yield* ServeUpdates.ServeUpdates;
       const limitedSeatSwap = yield* Effect.serviceOption(LimitedSeatSwap.LimitedSeatSwap);
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const sql = yield* SqlClient.SqlClient;
@@ -3988,6 +3990,16 @@ const layerForkWsRpc = (
             ? boardAgentTools.engineControl(input)
             : Effect.fail(rpcAuthorizationError(missing));
         },
+        // Previews bind to this session; the owner's clients are never a linked caller here.
+        [WS_METHODS.deliveryServe]: (input) => {
+          const missing = missingDeliveryScope(currentSession.scopes, "maintain");
+          return missing === null
+            ? serveUpdates.serve(
+                { namespace: `ws:${currentSession.sessionId}`, linked: false },
+                input,
+              )
+            : Effect.fail(rpcAuthorizationError(missing));
+        },
         [WS_METHODS.deliveryReadDeployments]: (input) => delivery.readDeployments(input),
         [WS_METHODS.deliveryWriteDeployments]: (input) =>
           delivery.writeDeployments(input, `ws:${currentSession.sessionId}`),
@@ -4029,6 +4041,7 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
     const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
+    const serveUpdates = yield* ServeUpdates.ServeUpdates;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const linkedDelivery = yield* PeerForwarding.PeerForwarding;
@@ -4143,9 +4156,10 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(BoardThreadTasks.BoardThreadTasks, boardThreadTasks),
                   Layer.succeed(BoardAgentTools.BoardAgentTools, boardAgentTools),
+                  Layer.succeed(ServeUpdates.ServeUpdates, serveUpdates),
                 ),
               ),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
