@@ -13467,5 +13467,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} aviso do motor} other {{count} avisos do motor}}",
   "7da55961fff67c3c": "Avisos do motor",
   "960457d63e89057b": "O motor mostra um aviso de novo se isso acontecer de novo.",
-  "e4f757addabe005d": "{count, plural, one {Visto uma vez.} other {Visto {count} vezes.}}"
+  "e4f757addabe005d": "{count, plural, one {Visto uma vez.} other {Visto {count} vezes.}}",
+  "a7e8956d972dd2c4": "Workers do motor",
+  "7c44814a8f41002b": "Threads do T3",
+  "4328480d68feb3e4": "Execução do quadro",
+  "0c72f701d6e8ce36": "Quem executa as etapas de modelo deste quadro",
+  "a93e3df76b4a8121": "Novas execuções neste quadro fazem as etapas de modelo em threads do T3.",
+  "fe724ef00e0092c9": "Novas execuções neste quadro fazem as etapas de modelo nos workers do motor.",
+  "81ceeceeb521bba6": "Mudar para {mode}",
+  "871c145151143edc": "Execução do quadro",
+  "e8170748cf312941": "Quem executa as etapas de modelo deste quadro. Execuções admitidas após uma mudança usam o novo modo; as em andamento mantêm o seu.",
+  "e7ec9affddec4950": "Salve a chave de aprovação do quadro nas Configurações para mudar isto.",
+  "b7e78293048761b0": "Este motor não informa o modo atual. As execuções usam por padrão os workers do motor.",
+  "1bf083b9030a930e": "Mudar a execução do quadro"
 }

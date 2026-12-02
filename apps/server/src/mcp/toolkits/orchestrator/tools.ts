@@ -9,6 +9,7 @@ import {
   BoardTaskDraft,
   DeliveryEngineLifecycleInput,
   DeliveryEngineLifecycleReceipt,
+  DeliveryServeResult,
   BoardTaskOutcome,
   DeploymentAgentToolInput,
   DeploymentAgentReadResult,
@@ -77,6 +78,7 @@ import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import { DeliveryService } from "../../../delivery/DeliveryService.ts";
 import { BoardThreadTasks } from "../../../delivery/BoardThreadTasks.ts";
 import { BoardAgentTools } from "../../../delivery/BoardAgentTools.ts";
+import * as ServeUpdates from "../../../delivery/ServeUpdates.ts";
 import { SeatHandoffs } from "../../../delivery/SeatHandoffs.ts";
 
 const dependencies = [
@@ -528,14 +530,14 @@ const DeploymentsTool = Tool.make("delivery_deployments", {
 
 const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   description:
-    "Stop or restart the delivery engine with the saved approval key; owner only. Running seats pause until it is back. Returns acceptance, not completion.",
+    "Owner only. stop/restart the engine. t3-update (this server restarts; running turns continue), engine-update, execution (board, mode engine|t3; no mode reads) preview; on explicit go resend with confirm: true, dryRunToken, by: approver's name. Acceptance, not completion.",
   parameters: onBoard(DeliveryEngineLifecycleInput),
-  success: DeliveryEngineLifecycleReceipt,
+  success: Schema.Union([DeliveryEngineLifecycleReceipt, DeliveryServeResult]),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies: boardDependencies,
+  dependencies: [...boardDependencies, ServeUpdates.ServeUpdates],
 })
-  .annotate(Tool.Title, "Stop or restart the delivery engine")
+  .annotate(Tool.Title, "Serve T3 and engine updates")
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
 

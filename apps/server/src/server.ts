@@ -239,6 +239,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
+import * as ServeUpdates from "./delivery/ServeUpdates.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "./delivery/DeliveryService.ts";
 import * as TeamChatReadOnlyReactor from "./delivery/TeamChatReadOnlyReactor.ts";
@@ -1004,7 +1005,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
-  Layer.provide(Layer.mergeAll(BoardThreadTasks.layer, BoardAgentTools.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      BoardThreadTasks.layer,
+      ServeUpdates.layer.pipe(Layer.provideMerge(BoardAgentTools.layer)),
+    ),
+  ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),

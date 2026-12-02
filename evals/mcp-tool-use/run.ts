@@ -41,6 +41,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import * as DeliveryService from "../../apps/server/src/delivery/DeliveryService.ts";
 import * as BoardAgentTools from "../../apps/server/src/delivery/BoardAgentTools.ts";
+import * as ServeUpdates from "../../apps/server/src/delivery/ServeUpdates.ts";
 import * as BoardThreadTasks from "../../apps/server/src/delivery/BoardThreadTasks.ts";
 import * as SeatHandoffs from "../../apps/server/src/delivery/SeatHandoffs.ts";
 import { teamDiscussionContext } from "../../apps/server/src/delivery/teamDiscussionContext.ts";
@@ -3578,6 +3579,7 @@ if (import.meta.main) {
         SeatHandoffs.layerTest,
         BoardThreadTasks.layerTest,
         BoardAgentTools.layerTest,
+        ServeUpdates.layerTest,
       ),
     ),
     NodeRuntime.runMain,

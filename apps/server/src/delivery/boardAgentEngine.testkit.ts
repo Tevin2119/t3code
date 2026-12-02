@@ -48,6 +48,11 @@ export function agentEngine() {
   let clock = Date.parse("2026-11-28T10:00:00.000Z");
   let numbers = 0;
   const tick = () => DateTime.formatIso(DateTime.makeUnsafe((clock += 1_000)));
+  /** What `/api/health` reports as `versions`; null leaves them out, as older engines do. */
+  const health: { versions: unknown } = { versions: null };
+  const execution = new Map<string, { mode: string; by: string; since: string }>();
+  /** Whether `GET /api/boards/:id/execution` exists. The engine has no such read yet. */
+  const executionRead = { enabled: false };
 
   const refuse = (status: number, error: string) => ({ status, body: { error } });
   const cardOf = (task: AgentEngineTask) => ({
@@ -88,6 +93,30 @@ export function agentEngine() {
       if (typeof body.by === "string" && MACHINE.test(body.by.trim()))
         return refuse(400, "That name is used by the engine. Sign with your own name.");
       writes.push({ path, body });
+    }
+    if (method === "GET" && path === "/api/health")
+      return {
+        status: 200,
+        body: { ok: true, ...(health.versions === null ? {} : { versions: health.versions }) },
+      };
+    const executionPath = /^\/api\/boards\/([^/]+)\/execution$/.exec(path);
+    if (executionPath && method === "GET" && executionRead.enabled) {
+      const board = decodeURIComponent(executionPath[1]!);
+      return { status: 200, body: { board, entry: execution.get(board) ?? null } };
+    }
+    if (executionPath && method === "PUT") {
+      writes.push({ path, body });
+      // The keyed refusal of an enveloped route (api.mjs `keyed`, `enveloped: true`).
+      if (body.key !== KEY) return refuse(403, `the approval key ${String(body.key)} is wrong`);
+      const board = decodeURIComponent(executionPath[1]!);
+      if (!boards.has(board)) return refuse(404, "no such custom board");
+      if (body.mode !== "engine" && body.mode !== "t3") return refuse(400, "mode is engine or t3");
+      const by = typeof body.by === "string" ? body.by.trim() : "";
+      if (!by) return refuse(400, "name the person setting the board's execution");
+      const previous = execution.get(board) ?? null;
+      const entry = { mode: body.mode, by, since: tick() };
+      execution.set(board, entry);
+      return { status: 200, body: { board, entry, previous } };
     }
     if (method === "POST" && path === "/api/engine/update") {
       if (body.key !== KEY) return refuse(403, `the approval key ${String(body.key)} is wrong`);
@@ -270,6 +299,9 @@ export function agentEngine() {
 
   return {
     key: KEY,
+    health,
+    execution,
+    executionRead,
     /** Keyed requests the engine is checking now, and the most it ever checked at once. */
     keyChecks: { inFlight: 0, most: 0 },
     handle,

@@ -43,3 +43,18 @@ export const makeDeliveryPreviews = Effect.fn("DeliveryPreviews.make")(function*
 
   return { preview, confirmed };
 });
+
+/**
+ * The approving person named in `by`, collapsed to single spaces, or null when it names no
+ * person: blank, a role, automation, or the engine, a seat, an agent or a model.
+ */
+export function approverName(by: string | undefined): string | null {
+  const name = by?.replace(/\s+/g, " ").trim();
+  if (
+    !name ||
+    /^(person|automation|full[ -]auto)$/i.test(name) ||
+    /^(engine|seat|agent|model)(?!\p{L})/iu.test(name)
+  )
+    return null;
+  return name;
+}

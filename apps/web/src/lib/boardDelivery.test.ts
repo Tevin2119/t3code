@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   boardDeliveryRequest,
   parseBoardDeployment,
+  parseBoardExecutionMode,
   parseMergePermission,
   validBoardDeliveryRoutes,
   parseTaskDeployment,
@@ -69,6 +70,14 @@ const mergePermission = {
 };
 
 describe("board delivery contract", () => {
+  it("reads a board's execution mode only from a saved entry, never guessing engine", () => {
+    expect(parseBoardExecutionMode({ board: "work", entry: { mode: "t3", by: "Sam" } })).toBe("t3");
+    expect(parseBoardExecutionMode({ board: "work", entry: { mode: "engine" } })).toBe("engine");
+    expect(parseBoardExecutionMode({ board: "work", entry: null })).toBeNull();
+    expect(parseBoardExecutionMode({ board: "work", entry: { mode: "auto" } })).toBeNull();
+    expect(parseBoardExecutionMode(null)).toBeNull();
+  });
+
   it("links explicit IDs without mode changes and rejects ambiguous selectors", () => {
     const path = "/api/boards/work/deployment";
     const auth = { by: "Sam", key: "test-only-key" };

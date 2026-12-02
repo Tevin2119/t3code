@@ -191,6 +191,18 @@ linked environment paired with full access.
   passphrase. An agent in a thread here, running with full access, can stop or restart the
   engine when you ask; a linked machine or outside client can't. Restarting pauses running
   seats until the engine is back. The key stays on the server.
+- **Serving updates.** The same agent can check for and install this server's checkout
+  update, install the engine's offered update, and read or set who runs a board's model
+  steps. Each shows a preview first (the running and offered commit, or the new mode) and
+  acts only after you agree and give your name. A T3 update restarts the server; running
+  turns continue afterwards. The agent reports that the update started, not that it finished.
+
+### Board execution
+
+**Board delivery settings → Board execution** chooses who runs a board's model steps: the
+engine's workers or T3 threads. Runs admitted after the change take the new mode; runs in
+flight keep theirs. It uses the saved approval key and your name. Engines that don't report
+the current mode show **Not reported**; their runs default to engine workers.
 
 ## Fork baseline: nightly integration for delivery work
 

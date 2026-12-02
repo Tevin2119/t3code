@@ -13462,5 +13462,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} aviso del motor} other {{count} avisos del motor}}",
   "7da55961fff67c3c": "Avisos del motor",
   "960457d63e89057b": "El motor vuelve a mostrar un aviso si vuelve a ocurrir.",
-  "e4f757addabe005d": "{count, plural, one {Visto una vez.} other {Visto {count} veces.}}"
+  "e4f757addabe005d": "{count, plural, one {Visto una vez.} other {Visto {count} veces.}}",
+  "a7e8956d972dd2c4": "Workers del motor",
+  "7c44814a8f41002b": "Hilos de T3",
+  "4328480d68feb3e4": "Ejecución del tablero",
+  "0c72f701d6e8ce36": "Quién ejecuta los pasos de modelo de este tablero",
+  "a93e3df76b4a8121": "Las nuevas ejecuciones de este tablero hacen sus pasos de modelo en hilos de T3.",
+  "fe724ef00e0092c9": "Las nuevas ejecuciones de este tablero hacen sus pasos de modelo en los workers del motor.",
+  "81ceeceeb521bba6": "Cambiar a {mode}",
+  "871c145151143edc": "Ejecución del tablero",
+  "e8170748cf312941": "Quién ejecuta los pasos de modelo de este tablero. Las ejecuciones admitidas tras un cambio toman el nuevo modo; las que están en curso conservan el suyo.",
+  "e7ec9affddec4950": "Guarda la clave de aprobación del tablero en Ajustes para cambiar esto.",
+  "b7e78293048761b0": "Este motor no informa del modo actual. Las ejecuciones usan por defecto los workers del motor.",
+  "1bf083b9030a930e": "Cambiar la ejecución del tablero"
 }

@@ -13467,5 +13467,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} Engine-Hinweis} other {{count} Engine-Hinweise}}",
   "7da55961fff67c3c": "Engine-Hinweise",
   "960457d63e89057b": "Die Engine zeigt einen Hinweis erneut an, wenn es wieder vorkommt.",
-  "e4f757addabe005d": "{count, plural, one {Einmal gesehen.} other {{count}-mal gesehen.}}"
+  "e4f757addabe005d": "{count, plural, one {Einmal gesehen.} other {{count}-mal gesehen.}}",
+  "a7e8956d972dd2c4": "Engine-Worker",
+  "7c44814a8f41002b": "T3-Threads",
+  "4328480d68feb3e4": "Board-Ausführung",
+  "0c72f701d6e8ce36": "Wer die Modellschritte dieses Boards ausführt",
+  "a93e3df76b4a8121": "Neue Läufe auf diesem Board führen ihre Modellschritte in T3-Threads aus.",
+  "fe724ef00e0092c9": "Neue Läufe auf diesem Board führen ihre Modellschritte in den Workern der Engine aus.",
+  "81ceeceeb521bba6": "Zu {mode} wechseln",
+  "871c145151143edc": "Board-Ausführung",
+  "e8170748cf312941": "Wer die Modellschritte dieses Boards ausführt. Läufe, die nach einer Änderung zugelassen werden, übernehmen den neuen Modus; laufende behalten ihren.",
+  "e7ec9affddec4950": "Speichere den Board-Freigabeschlüssel in den Einstellungen, um dies zu ändern.",
+  "b7e78293048761b0": "Diese Engine meldet den aktuellen Modus nicht. Läufe nutzen standardmäßig die Engine-Worker.",
+  "1bf083b9030a930e": "Board-Ausführung wechseln"
 }

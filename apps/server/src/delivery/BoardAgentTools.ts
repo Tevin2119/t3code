@@ -22,6 +22,7 @@ import {
   type DeliveryEngineControlInput,
   type DeliveryEngineControlResult,
   type DeliveryEngineLifecycleInput,
+  type DeliveryBoardExecutionMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,7 +31,7 @@ import * as Schema from "effect/Schema";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as Delivery from "./DeliveryService.ts";
-import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
+import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const { readOrNull } = Delivery;
 
@@ -105,6 +106,13 @@ function engineControlSummary(
     commit: shaped(field(body, "commit"), COMMIT),
     channel: CHANNELS.find((known) => known === channel) ?? null,
   };
+}
+
+/** The mode a board-execution answer saved, `{ entry: { mode } }`, or null when it has none. */
+export function savedMode(body: unknown): DeliveryBoardExecutionMode | null {
+  const entry = field(body, "entry");
+  const mode = field(entry ?? body, "mode");
+  return mode === "engine" || mode === "t3" ? mode : null;
 }
 
 /** The engine's own cap on one task search. It has no cursor. */
@@ -278,9 +286,9 @@ export class BoardAgentTools extends Context.Service<
     readonly engineControl: (
       input: DeliveryEngineControlInput,
     ) => Effect.Effect<DeliveryEngineControlResult, DeliveryError>;
-    readonly engineLifecycle: (
-      input: DeliveryEngineLifecycleInput,
-    ) => Effect.Effect<typeof DeliveryEngineLifecycleReceipt.Type, DeliveryError>;
+    readonly engineLifecycle: (input: {
+      readonly action: Extract<DeliveryEngineLifecycleInput["action"], "stop" | "restart">;
+    }) => Effect.Effect<typeof DeliveryEngineLifecycleReceipt.Type, DeliveryError>;
   }
 >()("t3/delivery/BoardAgentTools") {}
 
@@ -694,7 +702,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const ENGINE_PATH: Record<DeliveryEngineControlInput["action"], string> = {
+  const ENGINE_PATH: Record<Exclude<DeliveryEngineControlInput["action"], "execution">, string> = {
     stop: "/api/engine/lifecycle",
     restart: "/api/engine/lifecycle",
     update: "/api/engine/update",
@@ -703,13 +711,27 @@ const make = Effect.gen(function* () {
   };
   const engineControl: BoardAgentTools["Service"]["engineControl"] = Effect.fn(
     "BoardAgentTools.engineControl",
-  )(function* ({ action, commit, channel }) {
+  )(function* ({ action, commit, channel, board, mode, by }) {
     const key = yield* delivery.boardApprovalKey;
     if (!key)
       return yield* new DeliveryError({
         reason: "refused",
         detail: Delivery.NO_BOARD_APPROVAL_KEY,
       });
+    if (action === "execution") {
+      const person = approverName(by);
+      if (board === undefined || mode === undefined || person === null || person.includes(key))
+        return yield* new DeliveryError({
+          reason: "invalid",
+          detail: "Setting a board's execution needs its board, a mode of engine or t3, and by.",
+        });
+      const response = yield* delivery.setBoardExecution(board, { mode, by: person, key });
+      return {
+        ...engineControlSummary(action, response.body),
+        state: "done",
+        mode: savedMode(response.body),
+      };
+    }
     const body =
       action === "stop" || action === "restart" ? { key, action } : { key, commit, channel };
     // The relay gives a keyed refusal in fixed words; an answer is reduced here.

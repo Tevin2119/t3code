@@ -13467,5 +13467,17 @@
   "70fe34f2a15ef652": "{count, plural, one {{count} avis du moteur} other {{count} avis du moteur}}",
   "7da55961fff67c3c": "Avis du moteur",
   "960457d63e89057b": "Le moteur affiche de nouveau un avis si cela se reproduit.",
-  "e4f757addabe005d": "{count, plural, one {Vu une fois.} other {Vu {count} fois.}}"
+  "e4f757addabe005d": "{count, plural, one {Vu une fois.} other {Vu {count} fois.}}",
+  "a7e8956d972dd2c4": "Workers du moteur",
+  "7c44814a8f41002b": "Fils T3",
+  "4328480d68feb3e4": "Exécution du tableau",
+  "0c72f701d6e8ce36": "Qui exécute les étapes de modèle de ce tableau",
+  "a93e3df76b4a8121": "Les nouvelles exécutions de ce tableau font leurs étapes de modèle dans des fils T3.",
+  "fe724ef00e0092c9": "Les nouvelles exécutions de ce tableau font leurs étapes de modèle dans les workers du moteur.",
+  "81ceeceeb521bba6": "Passer à {mode}",
+  "871c145151143edc": "Exécution du tableau",
+  "e8170748cf312941": "Qui exécute les étapes de modèle de ce tableau. Les exécutions admises après un changement prennent le nouveau mode ; celles en cours gardent le leur.",
+  "e7ec9affddec4950": "Enregistrez la clé d'approbation du tableau dans les Réglages pour modifier ceci.",
+  "b7e78293048761b0": "Ce moteur n'indique pas le mode actuel. Les exécutions utilisent par défaut les workers du moteur.",
+  "1bf083b9030a930e": "Changer l'exécution du tableau"
 }

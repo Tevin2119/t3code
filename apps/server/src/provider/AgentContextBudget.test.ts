@@ -1,5 +1,6 @@
 import { BoardAgentTools } from "../delivery/BoardAgentTools.ts";
 import { BoardThreadTasks } from "../delivery/BoardThreadTasks.ts";
+import { ServeUpdates } from "../delivery/ServeUpdates.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -66,6 +67,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
   Layer.mock(BoardThreadTasks)({}),
   Layer.mock(BoardAgentTools)({}),
+  Layer.mock(ServeUpdates)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
   Layer.mock(EnvironmentThemeService)({}),

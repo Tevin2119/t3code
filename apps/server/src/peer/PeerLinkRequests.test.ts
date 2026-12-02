@@ -1,4 +1,5 @@
 import * as BoardAgentTools from "../delivery/BoardAgentTools.ts";
+import * as ServeUpdates from "../delivery/ServeUpdates.ts";
 import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -168,7 +169,12 @@ const makeLaptopWith = (
     );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(Layer.mock(BoardThreadTasks.BoardThreadTasks)({})),
-      Layer.provide(Layer.mock(BoardAgentTools.BoardAgentTools)({})),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(BoardAgentTools.BoardAgentTools)({}),
+          Layer.mock(ServeUpdates.ServeUpdates)({}),
+        ),
+      ),
       Layer.provide(DeliveryService.layerTest),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PeerLinkRequests.layer),

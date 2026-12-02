@@ -428,6 +428,11 @@ export class DeliveryService extends Context.Service<
       caller: string,
     ) => Effect.Effect<DeploymentAgentWriteResult, DeliveryError>;
     readonly act: (input: DeliveryActInput) => Effect.Effect<DeliveryResponse, DeliveryError>;
+    /** The engine's keyed PUT of a board's execution mode. Owner only; `act` only posts. */
+    readonly setBoardExecution: (
+      board: string,
+      body: { readonly mode: string; readonly by: string; readonly key: string },
+    ) => Effect.Effect<DeliveryResponse, DeliveryError>;
     /** Internal coordinator writes. Never expose this method as a generic client relay. */
     readonly nativeBuildAct: (
       input: DeliveryActInput,
@@ -549,6 +554,7 @@ export const layerTestWithThreadIndex = (overrides: Partial<TestThreadIndex>) =>
         };
       }),
       act: disabled,
+      setBoardExecution: disabled,
       readDeployments: disabled,
       writeDeployments: disabled,
       nativeBuildAct: disabled,
@@ -2697,6 +2703,17 @@ const make = Effect.fn("DeliveryService.make")(function* (
                 ),
         ),
         withoutEngineWords(input.body),
+      ),
+    ),
+    setBoardExecution: Effect.fn("DeliveryService.setBoardExecution")((board, body) =>
+      requireOwner.pipe(
+        Effect.andThen(
+          keyChecked(
+            body,
+            request("PUT", `/api/boards/${encodeURIComponent(board)}/execution`, body),
+          ),
+        ),
+        withoutEngineWords(body),
       ),
     ),
     nativeBuildAct: Effect.fn("DeliveryService.nativeBuildAct")((input) =>

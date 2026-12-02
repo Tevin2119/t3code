@@ -1,6 +1,7 @@
 import {
   BoardDeploymentInput,
   BoardDeploymentLink,
+  type DeliveryBoardExecutionMode,
   MergePermissionInput,
   MergePermissionView,
   TaskDeployment,
@@ -13,6 +14,15 @@ const link = Schema.decodeUnknownOption(BoardDeploymentLink);
 const permission = Schema.decodeUnknownOption(MergePermissionView);
 const deployment = Schema.decodeUnknownOption(TaskDeployment);
 export const parseBoardDeployment = (value: unknown) => Option.getOrNull(link(value));
+
+/** A board's execution read, `{ entry: { mode } }`: its mode, or null when none is set or read. */
+export function parseBoardExecutionMode(value: unknown): DeliveryBoardExecutionMode | null {
+  const entry =
+    typeof value === "object" && value !== null ? (value as { entry?: unknown }).entry : null;
+  const mode =
+    typeof entry === "object" && entry !== null ? (entry as { mode?: unknown }).mode : null;
+  return mode === "engine" || mode === "t3" ? mode : null;
+}
 export const parseMergePermission = (value: unknown) => Option.getOrNull(permission(value));
 export const parseTaskDeployment = (value: unknown) => Option.getOrNull(deployment(value));
 
