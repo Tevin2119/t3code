@@ -261,7 +261,14 @@ const layer = (
                           : "unconfigured",
                       routeId: selected?.id ?? null,
                       projectId: selected?.project ?? null,
-                      problem: null,
+                      // The engine's own text (delivery/lib/board-delivery.mjs).
+                      problem: selected
+                        ? null
+                        : !board
+                          ? "Select an explicit board to resolve a delivery destination."
+                          : routes.length > 1
+                            ? "Choose an explicit saved route; this board has more than one."
+                            : "This board has no saved delivery route.",
                     },
                     routes,
                   },

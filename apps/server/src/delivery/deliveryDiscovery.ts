@@ -291,11 +291,13 @@ export function projectDiscovery(
   if (selected && !scoped) diagnostics.push("unsupported-server");
   if (scoped && data.delivery.selection?.state === "ambiguous")
     diagnostics.push("ambiguous-deployment");
+  // The engine explains an unconfigured board in `problem`; that is not a broken deployment.
+  const unconfigured = data.delivery.selection?.state === "unconfigured";
   if (
     scoped &&
-    (data.delivery.selection?.state === "invalid" ||
-      (data.delivery.selection?.state === "unconfigured" && input.route !== undefined) ||
-      data.delivery.selection?.problem)
+    (unconfigured
+      ? input.route !== undefined
+      : data.delivery.selection?.state === "invalid" || data.delivery.selection?.problem)
   )
     diagnostics.push("missing-deployment");
   const projects = data.delivery.projects.filter((project) => {
