@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { PeerLink } from "./peerLink.ts";
+import { DeliveryDiscoveryInput, DeliveryDiscoverySnapshot } from "./deliveryDiscovery.ts";
 
 const Id = Schema.String.check(Schema.isPattern(/^[\w-]{1,256}$/));
 const Text = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_000));
@@ -206,6 +207,16 @@ const Lease = Schema.Struct({
 });
 
 export const LinkedDeliveryReads = {
+  discover: Schema.Struct({
+    operation: Schema.Literal("discover"),
+    fresh: DeliveryDiscoveryInput.fields.fresh,
+    preflight: DeliveryDiscoveryInput.fields.preflight,
+    board: DeliveryDiscoveryInput.fields.board,
+    team: DeliveryDiscoveryInput.fields.team,
+    task: DeliveryDiscoveryInput.fields.task,
+    route: DeliveryDiscoveryInput.fields.route,
+    cards: DeliveryDiscoveryInput.fields.cards,
+  }),
   boards: Schema.Struct({ operation: Schema.Literal("boards") }),
   board: Schema.Struct({ operation: Schema.Literal("board"), boardId: Id }),
   search: Schema.Struct({
@@ -275,6 +286,7 @@ export const LinkedDeliveryAction = Schema.Union(Object.values(LinkedDeliveryAct
 export type LinkedDeliveryAction = typeof LinkedDeliveryAction.Type;
 
 export const LinkedDeliveryResults = {
+  discover: DeliveryDiscoverySnapshot,
   boards: Schema.Struct({
     boards: Schema.Array(Schema.Struct({ ...Board.fields, counts: Counts })),
   }),
@@ -328,6 +340,7 @@ export const linkedDeliveryResult = <S extends Schema.Top>(schema: S) =>
 
 export const LinkedDeliveryReadResult = linkedDeliveryResult(
   Schema.Union([
+    LinkedDeliveryResults.discover,
     LinkedDeliveryResults.boards,
     LinkedDeliveryResults.board,
     LinkedDeliveryResults.search,

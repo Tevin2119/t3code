@@ -63,6 +63,23 @@ import { ServerConfig } from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+
+export function isOwnerDiscoveryRead(method: string, enginePath: string): boolean {
+  if (method !== "GET") return false;
+  if (
+    ["/api/health", "/api/teams", "/api/repositories?discovery=1"].includes(enginePath) ||
+    /^\/api\/repositories\/[\w-]+\/discovery-check$/.test(enginePath)
+  )
+    return true;
+  if (!/^\/api\/delivery(?:\?[^#]+)?$/.test(enginePath)) return false;
+  const query = new URLSearchParams(enginePath.split("?")[1]);
+  return [...query].every(
+    ([key, value]) =>
+      ["board", "route", "task"].includes(key) &&
+      query.getAll(key).length === 1 &&
+      /^[\w-]{1,256}$/.test(value),
+  );
+}
 import type * as DeliveryEffective from "./DeliveryEffective.ts";
 import { boardTaskOfMarker } from "./boardThreadMarker.ts";
 import * as DeliveryThreadSession from "./DeliveryThreadSession.ts";
@@ -910,9 +927,18 @@ const make = Effect.fn("DeliveryService.make")(function* (
       observedHealth?: { engineUrl: string; response: DeliveryResponse },
       expectedConfiguration?: string,
       dispatchDeadline?: number,
-      format?: "json" | "binary" | "linked-handoff" | "owner-handoff" | "owner-thread-index",
+      format?:
+        | "json"
+        | "binary"
+        | "linked-handoff"
+        | "owner-handoff"
+        | "owner-thread-index"
+        | "owner-discovery",
     ) {
       const ownerThreadIndex = format === "owner-thread-index";
+      const ownerDiscovery = format === "owner-discovery";
+      if (ownerDiscovery && !isOwnerDiscoveryRead(method, enginePath))
+        return yield* linkedRefusal(403);
       const linked = format === "json" || format === "binary" || format === "linked-handoff";
       const handoff = format === "linked-handoff" || format === "owner-handoff";
       const preparesBundle =
@@ -928,7 +954,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
       if (linked) {
         const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
         if (Option.getOrUndefined(scope)?.client?.linked !== true) return yield* linkedRefusal(403);
-      } else if (!ownerThreadIndex && (yield* isPeerInvocation)) {
+      } else if (!ownerThreadIndex && !ownerDiscovery && (yield* isPeerInvocation)) {
         return yield* linkedRefusal(403);
       }
       if (expectedConfiguration !== undefined) yield* assertConfiguration(expectedConfiguration);
@@ -1267,6 +1293,8 @@ const make = Effect.fn("DeliveryService.make")(function* (
     const input = yield* decodeEngine(LinkedDeliveryRead)(raw);
     const taskPath = "taskId" in input ? `tasks/${encodeURIComponent(input.taskId)}` : "";
     switch (input.operation) {
+      case "discover":
+        return yield* discoverLinked(input);
       case "boards":
         return yield* linkedRequest("GET", "boards").pipe(
           Effect.flatMap(decodeEngine(LinkedDeliveryResults.boards)),
@@ -1819,6 +1847,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
       registration: (typeof Discovery.DiscoveryRegistrations.Type)[number],
       observedHealth?: { engineUrl: string; response: DeliveryResponse },
       expectedConfiguration?: string,
+      format?: "owner-discovery",
     ) {
       const response = yield* request(
         "GET",
@@ -1827,6 +1856,8 @@ const make = Effect.fn("DeliveryService.make")(function* (
         true,
         observedHealth,
         expectedConfiguration,
+        undefined,
+        format,
       ).pipe(
         Effect.mapError((error) =>
           error.reason === "refused" && error.status === 504
@@ -1869,6 +1900,191 @@ const make = Effect.fn("DeliveryService.make")(function* (
         }),
       ),
   );
+
+  const discoverLinked = Effect.fn("DeliveryService.discoverLinked")(function* (
+    linkedInput: Extract<LinkedDeliveryRead, { operation: "discover" }>,
+  ) {
+    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    const caller = Option.getOrUndefined(scope);
+    if (caller?.client?.linked !== true) return yield* linkedRefusal(403);
+    const input = { ...linkedInput, folder: "." };
+    const snapshot = Discovery.emptyDiscovery(
+      input,
+      { environmentId: caller.environmentId },
+      "linked",
+      DateTime.formatIso(yield* DateTime.now),
+      null,
+    );
+    if (Discovery.invalidDiscoveryCards(input))
+      return { ...snapshot, diagnostics: ["invalid-request" as const] };
+    const settings = yield* delivery;
+    const environment = yield* HostProcess.Environment;
+    const key = configurationKey(settings.enabled, settings.engineUrl, environment);
+    const generation = discoveryGeneration;
+    let observedHealth: { engineUrl: string; response: DeliveryResponse } | undefined;
+    const readTimes: string[] = [];
+    const read = Effect.fn("DeliveryService.linkedDiscoveryEndpoint")(function* <A>(
+      path: string,
+      schema: Schema.Decoder<A>,
+    ) {
+      const response = yield* request(
+        "GET",
+        path,
+        undefined,
+        true,
+        observedHealth,
+        key,
+        undefined,
+        "owner-discovery",
+      ).pipe(
+        Effect.mapError((error) => ({
+          _tag: "LinkedDiscoveryEndpointError" as const,
+          path,
+          error,
+        })),
+      );
+      if (path === "/api/health") observedHealth = { engineUrl: settings.engineUrl, response };
+      readTimes.push(response.readAt);
+      return yield* decodeEngine(schema)(response.body);
+    });
+    const result = yield* Effect.gen(function* () {
+      const health = yield* read("/api/health", Discovery.DiscoveryHealth);
+      if (!health.ok) return { ...snapshot, diagnostics: ["unreachable" as const] };
+      const shared = yield* linkedRequest("GET", "boards").pipe(
+        Effect.flatMap(decodeEngine(LinkedDeliveryResults.boards)),
+      );
+      const visibleTask =
+        input.task === undefined
+          ? true
+          : yield* linkedRequest("GET", `tasks/${encodeURIComponent(input.task)}`).pipe(
+              Effect.flatMap(decodeEngine(LinkedDeliveryResults.comment)),
+              Effect.as(true),
+              Effect.catchTags({
+                DeliveryError: (error) =>
+                  error.reason === "refused" && error.status === 404
+                    ? Effect.succeed(false)
+                    : Effect.fail(error),
+              }),
+            );
+      const safeInput = visibleTask ? input : { ...input, task: undefined };
+      const repositories = yield* read(
+        "/api/repositories?discovery=1",
+        Discovery.DiscoveryRegistrations,
+      );
+      const teams = yield* read("/api/teams", Discovery.DiscoveryTeams);
+      const inventory = yield* read(
+        safeInput.task
+          ? `/api/delivery?${new URLSearchParams({ task: safeInput.task })}`
+          : "/api/delivery",
+        Discovery.DiscoveryDelivery,
+      );
+      const boards = inventory.boards.filter((board) =>
+        shared.boards.some((row) => row.id === board.id),
+      );
+      const candidates = input.board ? boards.filter((board) => board.id === input.board) : boards;
+      const selected = candidates.length === 1 ? candidates[0] : undefined;
+      let data = inventory;
+      if (selected && visibleTask) {
+        const query = new URLSearchParams({ board: selected.id });
+        if (input.route) query.set("route", input.route);
+        const taskRequests = inventory.tracking.filter(
+          (row) =>
+            safeInput.task &&
+            row.task?.id === safeInput.task &&
+            row.request?.task === safeInput.task &&
+            row.task?.repository === selected.repository &&
+            row.task?.base === selected.base &&
+            inventory.routes.some(
+              (route) => route.id === row.request?.route && route.board === selected.id,
+            ),
+        );
+        const scopedTask = safeInput.task !== undefined && taskRequests.length === 1;
+        if (scopedTask) query.set("task", safeInput.task!);
+        data = yield* read(`/api/delivery?${query}`, Discovery.DiscoveryDelivery);
+        if (safeInput.task && !scopedTask)
+          data = {
+            ...data,
+            tracking: [
+              ...data.tracking.filter((row) => row.task?.id !== safeInput.task),
+              ...inventory.tracking.filter((row) => row.task?.id === safeInput.task),
+            ],
+          };
+      }
+      const registration = Discovery.registeredRepository(repositories, selected?.repository);
+      const checked =
+        input.preflight && registration
+          ? yield* checkRepository(registration, observedHealth, key, "owner-discovery")
+          : true;
+      let lanes: typeof Discovery.DiscoveryLanes.Type | undefined;
+      if (input.cards && input.board && shared.boards.some((board) => board.id === input.board)) {
+        const board = yield* linkedRequest("GET", `boards/${encodeURIComponent(input.board)}`).pipe(
+          Effect.flatMap(decodeEngine(LinkedDeliveryResults.board)),
+          Effect.catchTags({
+            DeliveryError: (error) =>
+              error.reason === "refused" && error.status === 404
+                ? Effect.undefined
+                : Effect.fail(error),
+          }),
+        );
+        if (board)
+          lanes = {
+            set: input.board,
+            lanes: board.lanes.map((lane) => ({
+              cards: lane.cards.map((card) => ({
+                id: card.id,
+                number: card.number,
+                title: card.title,
+                lane: card.lane ?? lane.lane,
+                state: card.state,
+                origin: null,
+              })),
+            })),
+          };
+      }
+      const readAt = readTimes.toSorted()[0]!;
+      return Discovery.linkedProjectDiscovery(
+        safeInput,
+        {
+          ...snapshot,
+          profile: health.profile === null ? null : Discovery.observationText(health.profile),
+          diagnostics: visibleTask ? [] : ["task-not-found"],
+          readAt,
+          expiresAt: DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(readAt), { seconds: 10 })),
+        },
+        {
+          repositories: checked ? repositories : [],
+          teams,
+          delivery: data,
+          sharedBoards: shared.boards,
+          lanes,
+          hiddenTask: !visibleTask,
+        },
+      );
+    }).pipe(Effect.timeout("10 seconds"), Effect.result);
+    const current = yield* delivery;
+    if (
+      generation !== discoveryGeneration ||
+      key !== configurationKey(current.enabled, current.engineUrl, environment)
+    )
+      return { ...snapshot, diagnostics: ["configuration-changed" as const] };
+    if (result._tag === "Success") return result.success;
+    const failure = result.failure;
+    return {
+      ...snapshot,
+      diagnostics: [
+        deliveryFailureDiagnostic(
+          failure._tag === "LinkedDiscoveryEndpointError" ? failure.error : failure,
+          {
+            endpoint:
+              failure._tag === "LinkedDiscoveryEndpointError"
+                ? new URL(failure.path, "http://discovery.invalid")
+                : undefined,
+            task: input.task,
+          },
+        ),
+      ],
+    };
+  });
 
   const discoveryRead = Effect.fn("DeliveryService.discoveryRead")(function* (
     configuration: string,

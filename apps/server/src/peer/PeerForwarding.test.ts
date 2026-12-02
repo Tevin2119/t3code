@@ -1,6 +1,7 @@
 import * as BoardAgentTools from "../delivery/BoardAgentTools.ts";
 import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
+import { emptyDiscovery } from "../delivery/deliveryDiscovery.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -28,6 +29,7 @@ import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -73,6 +75,9 @@ it.effect.each([
   "environment-mismatch",
   "old",
   "read-only",
+  "pre-discover",
+  "response-too-large",
+  "timeout",
 ] as const)("linked delivery separates caller scope and reports %s", (mode) => {
   const local = EnvironmentId.make("local");
   const remote = EnvironmentId.make("remote");
@@ -97,6 +102,17 @@ it.effect.each([
           },
   };
   const calls: string[] = [];
+  let timeoutStarted: Deferred.Deferred<void> | undefined;
+  const timed = Effect.fn("test.linkedReadTimeout")(function* <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) {
+    if (mode !== "timeout") return yield* effect;
+    timeoutStarted = yield* Deferred.make<void>();
+    const pending = yield* effect.pipe(Effect.forkChild);
+    yield* Deferred.await(timeoutStarted);
+    yield* TestClock.adjust("60 seconds");
+    return yield* Fiber.join(pending);
+  });
   const boards = [
     {
       id: "work",
@@ -106,6 +122,17 @@ it.effect.each([
       counts: { tasks: 0, waitingOnYou: 0, questions: 0 },
     },
   ];
+  const ownerSnapshot = {
+    ...emptyDiscovery(
+      { folder: ".", preflight: true },
+      { environmentId: remote },
+      "linked",
+      "now",
+      null,
+    ),
+    boards: [{ id: "work", branch: "master" }],
+    diagnostics: ["missing-team" as const],
+  };
   return Effect.gen(function* () {
     const forwarding = yield* PeerForwarding.PeerForwarding;
     const input = { folder: "/workspace/repo", board: "work" };
@@ -116,7 +143,9 @@ it.effect.each([
       return;
     }
     const target = { peerEnvironmentId: remote };
-    const result = yield* forwarding.readLinkedAsAgent(scope, target, { operation: "boards" });
+    const result = yield* timed(
+      forwarding.readLinkedAsAgent(scope, target, { operation: "boards" }),
+    );
     expect(result.diagnostic).toBe(
       mode === "links-off" || mode === "unpaired"
         ? "not-linked"
@@ -124,9 +153,11 @@ it.effect.each([
           ? "unauthorized"
           : mode === "old"
             ? "unsupported"
-            : mode === "linked" || mode === "read-only"
+            : mode === "linked" || mode === "read-only" || mode === "pre-discover"
               ? null
-              : mode,
+              : mode === "timeout"
+                ? "offline"
+                : mode,
     );
     expect(JSON.stringify(result)).not.toContain("private-fixture");
     if (mode === "read-only") {
@@ -145,18 +176,74 @@ it.effect.each([
       expect(calls).toEqual(["delivery_linked_read"]);
     }
     if (mode === "linked") {
+      expect(
+        yield* forwarding.readDelivery(
+          scope,
+          {
+            ...input,
+            fresh: true,
+            preflight: true,
+            team: "development",
+            task: "task",
+            route: "release",
+            cards: true,
+          },
+          remote,
+        ),
+      ).toEqual(ownerSnapshot);
       const legacy = yield* forwarding.readDelivery(scope, input, remote);
-      expect(legacy.boards).toEqual([{ id: "work", branch: null }]);
-      expect(calls).toEqual(["delivery_linked_read"]);
+      expect(legacy).toEqual(ownerSnapshot);
+      expect(calls).toHaveLength(3);
+      yield* forwarding.readDelivery(scope, input, remote);
+      expect(calls).toHaveLength(3);
       expect((yield* forwarding.listLinkedBoards({})).links).toMatchObject([
         { environmentId: remote, label: "Remote", data: { boards } },
       ]);
-      expect(calls).toEqual(["delivery_linked_read"]);
+      expect(calls).toHaveLength(3);
       yield* forwarding.linkedDelivery({ ...target, fresh: true }, { operation: "boards" });
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(4);
       yield* TestClock.adjust("5 seconds");
       yield* forwarding.linkedDelivery(target, { operation: "boards" });
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(5);
+      const enhanced = {
+        ...input,
+        fresh: true,
+        preflight: true,
+        team: "development",
+        task: "task",
+        route: "release",
+        cards: true,
+      };
+      expect(yield* forwarding.readDelivery(scope, enhanced, remote)).toEqual(ownerSnapshot);
+      const before = calls.length;
+      yield* forwarding.readDelivery(scope, enhanced, remote);
+      expect(calls).toHaveLength(before + 1);
+      const beforePreflight = calls.length;
+      yield* forwarding.readDelivery(scope, { ...enhanced, fresh: false }, remote);
+      yield* forwarding.readDelivery(scope, { ...enhanced, fresh: false }, remote);
+      expect(calls).toHaveLength(beforePreflight + 2);
+    }
+    const observed = yield* timed(forwarding.readDelivery(scope, input, remote));
+    const expected =
+      mode === "linked" || mode === "read-only"
+        ? ["missing-team"]
+        : mode === "pre-discover"
+          ? []
+          : mode === "old"
+            ? ["unsupported-server"]
+            : mode === "unpaired" || mode === "links-off"
+              ? ["remote-unpaired"]
+              : mode === "linked-work"
+                ? ["unauthorized"]
+                : mode === "offline" || mode === "timeout"
+                  ? ["unreachable"]
+                  : [mode];
+    expect(observed.diagnostics).toEqual(expected);
+    if (mode === "old" || mode === "pre-discover") {
+      expect(
+        (yield* forwarding.readDelivery(scope, { ...input, preflight: true }, remote)).diagnostics,
+      ).toEqual(["unsupported-server"]);
+      if (mode === "pre-discover") expect(observed.boards).toEqual([{ id: "work", branch: null }]);
     }
   }).pipe(
     Effect.provide([
@@ -197,16 +284,44 @@ it.effect.each([
             Layer.mock(PeerMcpClient.PeerMcpClient)({
               call: (request) => {
                 calls.push(request.tool);
-                expect(request.arguments).toEqual({ request: { operation: "boards" } });
-                if (mode === "old" || mode === "unauthorized" || mode === "offline") {
+                if (mode === "timeout")
+                  return Deferred.succeed(timeoutStarted!, undefined).pipe(
+                    Effect.andThen(Effect.never),
+                  );
+                const args = request.arguments as {
+                  request: { operation: string; preflight?: boolean; fresh?: boolean };
+                };
+                if (args.request.operation === "discover") {
+                  expect(args.request).not.toHaveProperty("folder");
+                  if (args.request.preflight && mode === "linked")
+                    expect(args.request).toEqual({
+                      operation: "discover",
+                      fresh: args.request.fresh !== false,
+                      preflight: true,
+                      board: "work",
+                      team: "development",
+                      task: "task",
+                      route: "release",
+                      cards: true,
+                    });
+                } else expect(request.arguments).toEqual({ request: { operation: "boards" } });
+                if (
+                  mode === "old" ||
+                  (mode === "pre-discover" && args.request.operation === "discover") ||
+                  mode === "unauthorized" ||
+                  mode === "offline" ||
+                  mode === "response-too-large"
+                ) {
                   return Effect.fail(
                     new OrchestratorMcpFailure({
                       code:
-                        mode === "old"
+                        mode === "old" || mode === "pre-discover"
                           ? "invalid_request"
                           : mode === "unauthorized"
                             ? "capability_denied"
-                            : "orchestration_error",
+                            : mode === "response-too-large"
+                              ? "response_too_large"
+                              : "orchestration_error",
                       message: "Bearer private-fixture",
                     }),
                   );
@@ -214,7 +329,7 @@ it.effect.each([
                 return Effect.succeed({
                   environmentId: mode === "environment-mismatch" ? local : remote,
                   diagnostic: null,
-                  data: { boards },
+                  data: args.request.operation === "discover" ? ownerSnapshot : { boards },
                 } as never);
               },
             }),
@@ -823,18 +938,31 @@ it.effect("uses the owner engine's visibility for linked thread snapshots, lists
         DeliveryService.DeliveryService,
         Effect.map(DeliveryService.DeliveryService, (service) => ({
           ...service,
-          readLinked: () =>
-            Effect.succeed({
-              boards: [
-                {
-                  id: "work",
-                  title: "Shared board",
-                  icon: null,
-                  description: "",
-                  counts: { tasks: 1, questions: 0, waitingOnYou: 0 },
-                },
-              ],
-            } as never),
+          readLinked: (input) =>
+            Effect.succeed(
+              input.operation === "discover"
+                ? {
+                    ...emptyDiscovery(
+                      { folder: "." },
+                      { environmentId: box.environmentId },
+                      "linked",
+                      "now",
+                      null,
+                    ),
+                    boards: [{ id: "work", branch: null }],
+                  }
+                : ({
+                    boards: [
+                      {
+                        id: "work",
+                        title: "Shared board",
+                        icon: null,
+                        description: "",
+                        counts: { tasks: 1, questions: 0, waitingOnYou: 0 },
+                      },
+                    ],
+                  } as never),
+            ),
           ownerTiedThreads: () =>
             Ref.get(visibility).pipe(
               Effect.flatMap((value) =>

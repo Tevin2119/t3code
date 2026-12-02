@@ -95,6 +95,7 @@ const actionOperations = new Set<LinkedOperation>([
   "release",
 ]);
 const cachedOperations = new Set<LinkedOperation>([
+  "discover",
   "boards",
   "board",
   "search",
@@ -659,7 +660,10 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.map((result) => ({
             ...result,
-            data: result.data !== null && "boards" in result.data ? result.data : null,
+            data:
+              result.data !== null && "boards" in result.data && !("preflight" in result.data)
+                ? result.data
+                : null,
             label: link.label,
             access: link.access,
           })),
@@ -729,16 +733,37 @@ const make = Effect.gen(function* () {
       null,
     );
     if (invalidDiscoveryCards(input)) return { ...empty, diagnostics: ["invalid-request"] };
-    if (input.preflight || input.cards || input.task || input.route || input.team) {
-      return { ...empty, diagnostics: ["unsupported-server"] };
-    }
-    const read = yield* readLinkedAsAgent(
+    let read = yield* readLinkedAsAgent(
       scope,
-      { peerEnvironmentId: target, fresh: input.fresh },
+      { peerEnvironmentId: target, fresh: input.fresh || input.preflight },
       {
-        operation: "boards",
+        operation: "discover",
+        fresh: input.fresh,
+        preflight: input.preflight,
+        board: input.board,
+        team: input.team,
+        task: input.task,
+        route: input.route,
+        cards: input.cards,
       },
     );
+    if (read.data !== null && "preflight" in read.data) return read.data;
+    if (
+      read.diagnostic === "unsupported" &&
+      !input.preflight &&
+      !input.cards &&
+      !input.task &&
+      !input.route &&
+      !input.team
+    ) {
+      read = yield* readLinkedAsAgent(
+        scope,
+        { peerEnvironmentId: target, fresh: input.fresh },
+        {
+          operation: "boards",
+        },
+      );
+    }
     if (read.data !== null && "boards" in read.data) {
       const boards = read.data.boards.filter(
         ({ id }) => input.board === undefined || input.board === id,

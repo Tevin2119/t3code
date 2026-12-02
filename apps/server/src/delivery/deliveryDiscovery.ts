@@ -254,22 +254,40 @@ export function projectDiscovery(
     delivery: typeof DiscoveryDelivery.Type;
     lanes?: typeof DiscoveryLanes.Type | undefined;
   },
+  linkedMode = false,
 ): DeliveryDiscoverySnapshot {
   const diagnostics = [...snapshot.diagnostics];
   if (snapshot.boardDeployment.state === "invalid") diagnostics.push("missing-deployment");
   if (input.preflight && snapshot.boardDeployment.capability === "unavailable")
     diagnostics.push("unreachable");
-  const target = discoveryTarget(data.repositories, data.delivery, data.root, input.board);
+  const candidates = input.board
+    ? data.delivery.boards.filter((board) => board.id === input.board)
+    : data.delivery.boards;
+  const linkedSelected = candidates.length === 1 ? candidates[0] : undefined;
+  const target = linkedMode
+    ? {
+        boards: data.delivery.boards,
+        selected: linkedSelected,
+        repository: registeredRepository(data.repositories, linkedSelected?.repository),
+        registered: linkedSelected
+          ? !!registeredRepository(data.repositories, linkedSelected.repository)
+          : data.delivery.boards.some((board) =>
+              registeredRepository(data.repositories, board.repository),
+            ),
+      }
+    : discoveryTarget(data.repositories, data.delivery, data.root, input.board);
   const { repository, boards, selected } = target;
   if (!target.registered) diagnostics.push("unregistered-repository");
   else if (!input.board && boards.length > 1) diagnostics.push("ambiguous-board");
   if (target.registered && (!selected || !selected.base || (input.preflight && !input.board)))
     diagnostics.push("missing-target");
-  if (caller.toolsSupported === false) diagnostics.push("unsupported-provider-tools");
+  if (!linkedMode && caller.toolsSupported === false)
+    diagnostics.push("unsupported-provider-tools");
   const team = data.teams.find((team) => team.team === input.team);
   if ((input.preflight || input.team) && (!team || !team.available || !team.takesTasks))
     diagnostics.push("missing-team");
   if (
+    !linkedMode &&
     input.preflight &&
     (!caller.driver ||
       !snapshot.provider.teamHarness ||
@@ -288,7 +306,8 @@ export function projectDiscovery(
     data.delivery.scope?.board === selected?.id &&
     data.delivery.scope?.route === (input.route ?? null) &&
     data.delivery.selection !== undefined;
-  if (selected && !scoped) diagnostics.push("unsupported-server");
+  if (selected && !scoped && !(linkedMode && snapshot.diagnostics.includes("task-not-found")))
+    diagnostics.push("unsupported-server");
   if (scoped && data.delivery.selection?.state === "ambiguous")
     diagnostics.push("ambiguous-deployment");
   // The engine explains an unconfigured board in `problem`; that is not a broken deployment.
@@ -302,7 +321,20 @@ export function projectDiscovery(
     diagnostics.push("missing-deployment");
   const projects = data.delivery.projects.filter((project) => {
     const registered = registeredRepository(data.repositories, project.repository);
-    return registered && data.root !== null && registered.canonicalPath === data.root;
+    return (
+      registered &&
+      (linkedMode
+        ? data.delivery.routes.some((route) => {
+            const board = boards.find((board) => board.id === route.board);
+            const repository = registeredRepository(data.repositories, board?.repository);
+            return (
+              route.project === project.id &&
+              repository &&
+              verifiedProjectRepository(data.repositories, project, repository.canonicalPath!)
+            );
+          })
+        : data.root !== null && registered.canonicalPath === data.root)
+    );
   });
   const routes = data.delivery.routes.filter((route) =>
     boards.some((board) => board.id === route.board && board.repository === route.repository),
@@ -421,7 +453,7 @@ export function projectDiscovery(
         : "ready"
       : "not-requested",
     repository:
-      repository && data.root
+      !linkedMode && repository && data.root
         ? { id: observationText(repository.id), root: observationText(data.root, 1024) }
         : null,
     boards: boards.slice(0, 12).map((board) => ({
@@ -485,6 +517,65 @@ export function projectDiscovery(
       data.teams.some(
         (team) => team.seats.length > 12 || team.seats.some((seat) => seat.tools.length > 12),
       ),
+  });
+}
+
+export function linkedProjectDiscovery(
+  input: DeliveryDiscoveryInput,
+  snapshot: DeliveryDiscoverySnapshot,
+  data: {
+    repositories: typeof DiscoveryRegistrations.Type;
+    teams: typeof DiscoveryTeams.Type;
+    delivery: typeof DiscoveryDelivery.Type;
+    sharedBoards: ReadonlyArray<{ readonly id: string }>;
+    lanes?: typeof DiscoveryLanes.Type | undefined;
+    hiddenTask: boolean;
+  },
+): DeliveryDiscoverySnapshot {
+  const boards = data.delivery.boards.filter((board) =>
+    data.sharedBoards.some((shared) => shared.id === board.id),
+  );
+  const routes = data.hiddenTask
+    ? []
+    : data.delivery.routes.filter((route) =>
+        boards.some((board) => board.id === route.board && board.repository === route.repository),
+      );
+  const projected = projectDiscovery(
+    input,
+    { environmentId: snapshot.environmentId },
+    snapshot,
+    {
+      root: null,
+      repositories: data.repositories,
+      teams: data.teams,
+      delivery: {
+        ...data.delivery,
+        boards,
+        routes,
+        projects: data.delivery.projects.filter((project) =>
+          routes.some((route) => route.project === project.id),
+        ),
+        tracking: input.task
+          ? data.delivery.tracking.filter((row) => row.task?.id === input.task)
+          : [],
+        ...(data.hiddenTask ? { scope: undefined, selection: undefined } : {}),
+      },
+      lanes: data.lanes,
+    },
+    true,
+  );
+  return boundDiscovery({
+    ...projected,
+    configuration: "linked",
+    repository: null,
+    provider: { driver: null, tools: null, teamHarness: null },
+    linkedTasks: [],
+    ...(data.hiddenTask ? { task: null, boardDeployment: snapshot.boardDeployment } : {}),
+    cards:
+      projected.cards?.map(({ boardThread: _boardThread, ...card }) => ({
+        ...card,
+        fromThisThread: false,
+      })) ?? null,
   });
 }
 
