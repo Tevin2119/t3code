@@ -127,6 +127,7 @@ describe("thread workflows", () => {
   it("sorts queued messages and gates promotion from capabilities", () => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+      turnItems: [],
       runs: [
         {
           id: "active",
@@ -196,11 +197,49 @@ describe("thread workflows", () => {
     expect(state.canSendNow).toBe(false);
   });
 
+  it.each([
+    ["a message before Stop", "Follow up", false, false],
+    ["a message once Stop reaches the run", "Follow up", true, true],
+    ["a command once Stop reaches the run", "/review", true, false],
+  ] as const)("gates promoting %s", (_, text, stopped, blocked) => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+      runs: [
+        {
+          id: "active",
+          ordinal: 1,
+          status: "running",
+          userMessageId: "first",
+          activeAttemptId: "attempt",
+        },
+        { id: "queued", ordinal: 2, status: "queued", userMessageId: "second" },
+      ],
+      messages: [
+        { id: "first", text: "First" },
+        { id: "second", text, attachments: [] },
+      ],
+      providerThreads: [
+        { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+      ],
+      providerSessions: [
+        { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+      ],
+      providerTurns: [{ runAttemptId: "attempt", status: "running" }],
+      turnItems: stopped ? [{ runId: "active", type: "run_interrupt_request" }] : [],
+    } as never);
+
+    expect(state.canPromoteToSteer).toBe(true);
+    expect(
+      state.queuedRuns.map(({ run, stopBlocksPromotion }) => [run.id, stopBlocksPromotion]),
+    ).toEqual([["queued", blocked]]);
+  });
+
   it.each(["completed", "interrupted", "cancelled", "failed"])(
     "allows sending a held message after a %s turn without a live session",
     (status) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: null },
+        turnItems: [],
         runs: [
           { id: "previous", status, ordinal: 1 },
           { id: "queued", status: "queued", userMessageId: "message", ordinal: 2, queueHeld: true },
@@ -222,6 +261,7 @@ describe("thread workflows", () => {
     (status) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: null },
+        turnItems: [],
         runs: [{ id: "active", status, ordinal: 1 }],
         messages: [],
         providerThreads: [],
@@ -236,6 +276,7 @@ describe("thread workflows", () => {
   it("offers to skip a running compaction even when the provider cannot steer", () => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
       runs: [
         { id: "compact", status: "running", userMessageId: "message-compact", ordinal: 1 },
         { id: "queued", status: "queued", userMessageId: "message-queued", ordinal: 2 },
@@ -257,6 +298,7 @@ describe("thread workflows", () => {
     for (const status of ["queued", "cancelled", "starting"] as const) {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: null },
+        turnItems: [],
         runs: [{ id: "held", status, userMessageId: "message", ordinal: 1, queueHeld: true }],
         messages: [{ id: "message", text: "Saved message" }],
         providerThreads: [],
@@ -273,6 +315,7 @@ describe("thread workflows", () => {
   it("hides automatic completion delivery from the visible queue", () => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
       runs: [
         {
           id: "provider-wake",
@@ -330,6 +373,7 @@ describe("thread workflows", () => {
   it("removes only the promoted head from the visible queue", () => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+      turnItems: [],
       runs: [
         {
           id: "promoted",
@@ -368,6 +412,7 @@ describe("thread workflows", () => {
     (status) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+        turnItems: [],
         runs: [
           {
             id: "active",
