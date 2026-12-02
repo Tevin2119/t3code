@@ -274,6 +274,12 @@ export class BoardTaskThreads extends Context.Service<
      * server's clock from when the ack was sent. Not a lease: it holds no slot.
      */
     readonly heartbeatLive: (taskId: string, threadId: ThreadId) => Effect.Effect<boolean>;
+    /**
+     * The tasks whose waiting steps this server cannot run. A live heartbeat or claim keeps every
+     * waiting step from the engine's fallback, so these tasks get neither until the next call
+     * leaves them out. Each call replaces the last.
+     */
+    readonly yieldTasks: (taskIds: ReadonlySet<string>) => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/delivery/BoardTaskThreads") {}
@@ -331,6 +337,7 @@ export const make = Effect.gen(function* () {
   // changes; the relink, moved and deleted handling of the pass settles the thread meanwhile.
   const beats = new Map<string, { readonly threadId: string; readonly at: number; ms: number }>();
   const unbeaten = new Map<string, string>();
+  let yielded: ReadonlySet<string> = new Set();
 
   const engine = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.mapError((cause) => new BoardTaskThreadsError({ reason: "engine", cause })));
@@ -467,6 +474,7 @@ export const make = Effect.gen(function* () {
     threadId: string,
   ) {
     const path = `/api/orchestration/tasks/${taskId}`;
+    if (yielded.has(taskId)) return yield* releaseClaim(taskId);
     if (yield* renewClaim(taskId)) return;
     const claimed = yield* delivery
       .boardThreadAct({
@@ -751,7 +759,8 @@ export const make = Effect.gen(function* () {
       if (
         link?.environmentId !== environmentId ||
         MOVED.has(card.state) ||
-        boardTaskFinishedBy(card) !== null
+        boardTaskFinishedBy(card) !== null ||
+        yielded.has(taskId)
       )
         continue;
       linked.set(taskId, { threadId: link.threadId, mark: `${link.threadId}\u0000${card.state}` });
@@ -957,10 +966,19 @@ export const make = Effect.gen(function* () {
     Clock.currentTimeMillis.pipe(
       Effect.map((now) => {
         const beat = beats.get(taskId);
-        return beat?.threadId === threadId && now - beat.at < beat.ms;
+        return !yielded.has(taskId) && beat?.threadId === threadId && now - beat.at < beat.ms;
       }),
     );
-  return BoardTaskThreads.of({ reconcile, holdTask, heartbeatLive, start });
+  const yieldTasks = Effect.fn("BoardTaskThreads.yieldTasks")(function* (
+    taskIds: ReadonlySet<string>,
+  ) {
+    yielded = new Set(taskIds);
+    for (const taskId of yielded) {
+      beats.delete(taskId);
+      yield* releaseClaim(taskId);
+    }
+  });
+  return BoardTaskThreads.of({ reconcile, holdTask, heartbeatLive, yieldTasks, start });
 });
 
 export const layer = Layer.effect(BoardTaskThreads, make);
