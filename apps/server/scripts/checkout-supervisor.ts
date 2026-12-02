@@ -331,7 +331,8 @@ export class CheckoutSupervisor {
     } else if (message.type === "t3-checkout.check") {
       await this.check();
     } else if (message.type === "t3-checkout.update") {
-      if (message.expected === undefined || message.requestId === undefined) return this.update();
+      await this.update();
+    } else if (message.type === "t3-checkout.update-pinned") {
       const answer = this.requestUpdate(message.expected);
       this.#send({
         type: "t3-checkout.update-answer",
@@ -452,6 +453,10 @@ export class CheckoutSupervisor {
     const refuse = (reason: string) => ({ accepted: false, reason, finished: Promise.resolve() });
     if (this.#busy || this.#swapping)
       return refuse("A check or an update is already under way. Nothing was started.");
+    if (this.#checkProblem)
+      return refuse(
+        `The last check failed, so the offer may be stale: ${this.#checkProblem} Check again; nothing was started.`,
+      );
     const target = this.#available;
     if (!target) return refuse("No newer commit is on offer. Nothing was started.");
     if (target.commit !== expected)

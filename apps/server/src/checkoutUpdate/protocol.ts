@@ -61,11 +61,17 @@ export type ServerMessage =
   /** Asks for the state; sent once the server can take requests. */
   | { readonly type: "t3-checkout.ready" }
   | { readonly type: "t3-checkout.check" }
+  /** Installs the current offer, as the sidebar asks. */
+  | { readonly type: "t3-checkout.update" }
   /**
-   * With `expected`, only that offered commit is installed, and an answer goes back under
-   * `requestId`. Without it, the current offer is installed, as the sidebar asks.
+   * Installs only `expected`, and answers under `requestId`. A type of its own, so a supervisor
+   * from before it drops the request instead of installing whatever it offers.
    */
-  | { readonly type: "t3-checkout.update"; readonly expected?: string; readonly requestId?: string }
+  | {
+      readonly type: "t3-checkout.update-pinned";
+      readonly expected: string;
+      readonly requestId: string;
+    }
   | { readonly type: "t3-checkout.preparation-failed" }
   | { readonly type: "t3-checkout.prepared"; readonly threads: number };
 
@@ -82,6 +88,7 @@ export function isServerMessage(value: unknown): value is ServerMessage {
     type === "t3-checkout.ready" ||
     type === "t3-checkout.check" ||
     type === "t3-checkout.update" ||
+    type === "t3-checkout.update-pinned" ||
     type === "t3-checkout.prepared" ||
     type === "t3-checkout.preparation-failed"
   );

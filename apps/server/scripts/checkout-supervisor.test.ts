@@ -284,8 +284,29 @@ describe("CheckoutSupervisor", () => {
         if (message.type === "t3-checkout.update-answer") resolve(message);
       }),
     );
-    server.emit("message", { type: "t3-checkout.update", expected: C, requestId: "req-1" });
+    server.emit("message", { type: "t3-checkout.update-pinned", expected: C, requestId: "req-1" });
     expect(await answered).toMatchObject({ requestId: "req-1", accepted: false });
+  });
+
+  it("refuses an approved update after a failed check, until a check succeeds again", async () => {
+    let failing = false;
+    const context = setup({ fetchFails: () => failing });
+    await started(context);
+    expect(context.supervisor.snapshot().available).toMatchObject({ commit: B });
+
+    failing = true;
+    await context.supervisor.check();
+    const refused = context.supervisor.requestUpdate(B);
+    expect(refused).toMatchObject({ accepted: false });
+    expect(refused.reason).toContain("check");
+    expect(context.servers).toHaveLength(1);
+
+    failing = false;
+    await context.supervisor.check();
+    const accepted = context.supervisor.requestUpdate(B);
+    expect(accepted).toMatchObject({ accepted: true });
+    await accepted.finished;
+    expect(context.pointer()).toBe(B);
   });
 
   it("publishes a failed check instead of reading it as nothing to install", async () => {

@@ -142,7 +142,7 @@ export const make = Effect.gen(function* () {
       const requestId = `update-${requests}`;
       const answer = yield* Deferred.make<{ accepted: boolean; reason: string | null }>();
       answers.set(requestId, answer);
-      return yield* ask({ type: "t3-checkout.update", expected: commit, requestId }).pipe(
+      return yield* ask({ type: "t3-checkout.update-pinned", expected: commit, requestId }).pipe(
         Effect.andThen(Deferred.await(answer)),
         Effect.timeoutOrElse({
           duration: ANSWER_WAIT,

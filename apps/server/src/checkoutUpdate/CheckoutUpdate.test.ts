@@ -130,9 +130,10 @@ describe("CheckoutUpdate", () => {
       const service = yield* CheckoutUpdate.make;
       const asked = yield* service.startExpected("b".repeat(40)).pipe(Effect.forkChild);
       yield* Effect.yieldNow;
-      const request = fake.sent.find((message) => message.type === "t3-checkout.update");
+      const request = fake.sent.find((message) => message.type === "t3-checkout.update-pinned");
       assert.deepInclude(request, { expected: "b".repeat(40) });
-      const requestId = request?.type === "t3-checkout.update" ? request.requestId : undefined;
+      const requestId =
+        request?.type === "t3-checkout.update-pinned" ? request.requestId : undefined;
       assert.isString(requestId);
       fake.deliver({
         type: "t3-checkout.update-answer",
@@ -161,6 +162,31 @@ describe("CheckoutUpdate", () => {
       yield* TestClock.adjust("1 minute");
       const result = yield* Fiber.join(asked);
       assert.isTrue(Exit.isFailure(result));
+    }).pipe(provide(fake.channel), Effect.scoped);
+  });
+
+  it.effect("an older supervisor drops a pinned request, so nothing installs unconfirmed", () => {
+    const fake = fakeChannel();
+    // The message types a supervisor from before pinned requests acts on.
+    const OLD_SUPERVISOR_ACTS_ON = new Set([
+      "t3-checkout.ready",
+      "t3-checkout.check",
+      "t3-checkout.update",
+    ]);
+    return Effect.gen(function* () {
+      const service = yield* CheckoutUpdate.make;
+      const asked = yield* service
+        .startExpected("b".repeat(40))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("1 minute");
+      const result = yield* Fiber.join(asked);
+      assert.isTrue(Exit.isFailure(result));
+      const installs = fake.sent.filter(
+        (message) =>
+          OLD_SUPERVISOR_ACTS_ON.has(message.type) && message.type !== "t3-checkout.ready",
+      );
+      assert.deepStrictEqual(installs, []);
     }).pipe(provide(fake.channel), Effect.scoped);
   });
 
