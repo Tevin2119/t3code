@@ -204,17 +204,15 @@ interface AntigravityProviderOptions {
     EffectAcpErrors.AcpError | ProviderSetupError | AntigravityProbeIncompatibility
   >;
   readonly supportsTextGeneration: Effect.Effect<boolean>;
-  readonly maintenance?: {
-    readonly resolve: Effect.Effect<ProviderMaintenanceCapabilities>;
-    readonly withVersionAdvisory: (
-      snapshot: ServerProvider,
-      capabilities: ProviderMaintenanceCapabilities,
-    ) => Effect.Effect<ServerProvider>;
-  };
+  readonly resolveMaintenance?: Effect.Effect<ProviderMaintenanceCapabilities>;
+  /** Republishes the snapshot when something `stampIdentity` reads besides the draft changes. */
+  readonly snapshotInputChanges?: Stream.Stream<unknown>;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
+  /** Last saved values, because the health check does not run a PATH agy and observes neither. */
+  readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands">;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -257,9 +255,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       enabled: settings.enabled,
       checkedAt,
       models: [],
+      slashCommands: options.rememberedMetadata?.slashCommands ?? [],
       probe: {
         installed: false,
-        version: null,
+        version: options.rememberedMetadata?.version ?? null,
         status: "warning",
         auth: { status: "unknown", ...(options.auth ? { type: options.auth.type } : {}) },
         message: settings.enabled
@@ -392,21 +391,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     return yield* options.stampIdentity(next.draft);
   });
 
-  const maintenance = options.maintenance;
   const resolveMaintenance =
-    maintenance?.resolve ??
+    options.resolveMaintenance ??
     Effect.succeed(
       makeManualOnlyProviderMaintenanceCapabilities({
         provider: ProviderDriverKind.make("antigravity"),
         packageName: null,
       }),
     );
-  const withVersionAdvisory = (snapshot: ServerProvider) =>
-    maintenance === undefined
-      ? Effect.succeed(snapshot)
-      : maintenance.resolve.pipe(
-          Effect.flatMap((capabilities) => maintenance.withVersionAdvisory(snapshot, capabilities)),
-        );
   const managed = yield* makeManagedServerProvider({
     resolveMaintenance: () => resolveMaintenance,
     getSettings: Effect.succeed(settings),
@@ -415,11 +407,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
     enrichSnapshot: ({ publishSnapshot }) =>
-      SubscriptionRef.changes(metadata).pipe(
+      Stream.merge(
+        SubscriptionRef.changes(metadata),
+        Stream.mapEffect(options.snapshotInputChanges ?? Stream.empty, () =>
+          SubscriptionRef.get(metadata),
+        ),
+      ).pipe(
         Stream.runForEach((state) =>
-          options
-            .stampIdentity(state.draft)
-            .pipe(Effect.flatMap(withVersionAdvisory), Effect.flatMap(publishSnapshot)),
+          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
         ),
       ),
   });

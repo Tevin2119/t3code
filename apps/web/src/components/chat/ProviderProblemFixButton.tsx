@@ -81,14 +81,14 @@ export function ProviderProblemFixButton(props: {
 
   return (
     <Button
-      aria-label={gt("Open a thread to fix {provider}", { provider: problem.provider })}
+      aria-label={gt`Open a thread to fix ${{ provider: problem.provider }}`}
       disabled={opening}
       onClick={() => void open()}
       size="xs"
       variant="outline"
     >
       <WrenchIcon />
-      {gt("Fix", { $context: "verb, opens a thread to fix a provider problem" })}
+      {gt({ context: "verb, opens a thread to fix a provider problem" })`Fix`}
     </Button>
   );
 }

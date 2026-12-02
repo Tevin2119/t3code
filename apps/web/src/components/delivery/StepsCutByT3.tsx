@@ -24,10 +24,7 @@ export function StepsCutByT3(props: {
     >
       {props.steps.map((step) => (
         <li key={`${step.seat}:${step.stage}`} data-step-cut-by-t3={step.seat}>
-          {gt(
-            "T3 restarted and cut {seat}''s {stage} step short. It needs a person to check it before the work goes on.",
-            { seat: step.seat, stage: step.stage },
-          )}
+          {gt`T3 restarted and cut ${{ seat: step.seat }}'s ${{ stage: step.stage }} step short. It needs a person to check it before the work goes on.`}
         </li>
       ))}
     </ul>

@@ -123,8 +123,9 @@ export function useRightPanelSurfaceClose(input: {
   const finishClose = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     const store = useRightPanelStore.getState();
-    const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
-    const openIds = new Set(surfaces.map((surface) => surface.id));
+    const panel = selectThreadRightPanelState(store.byThreadKey, threadRef);
+    const { activeSurfaceId } = panel;
+    const openIds = new Set(panel.surfaces.map((surface) => surface.id));
     const closingSurfaces = toClose.filter((surface) => openIds.has(surface.id));
     if (closingSurfaces.length === 0) return;
     // Close the tabs before releasing sessions, which can prune the tabs during reconciliation.

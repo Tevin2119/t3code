@@ -259,7 +259,7 @@ export function mapCodexModelCapabilities(
 ): ModelCapabilities {
   // DIVERGES FROM UPSTREAM. Upstream marks "medium" as the default of gpt-6-astra whatever
   // Codex says, and sends it when nothing is selected. The default shown is the one Codex
-  // reports for the model, and an unselected effort is left to Codex.
+  // reports for the model, and that default is what an unselected effort sends.
   const reasoningOptions = model.supportedReasoningEfforts.map(({ reasoningEffort }) =>
     reasoningEffort === model.defaultReasoningEffort
       ? {

@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part, ordinal } from "gt-react";
 import {
   CircleHelpIcon,
   FileTextIcon,
@@ -51,31 +51,27 @@ export function WaitKinds(props: { readonly card: DeliveryCard }) {
   const label = (kind: WaitKind): string => {
     switch (kind) {
       case "question":
-        return gt("{count, plural, one {A question for you} other {{count} questions for you}}", {
-          count: card.questions,
-        });
+        return gt`${plural({ count: card.questions }, { one: "A question for you", other: part`${{ count: card.questions }} questions for you` })}`;
       case "proposal":
-        return gt("{count, plural, one {A change to confirm} other {{count} changes to confirm}}", {
-          count: card.proposals,
-        });
+        return gt`${plural({ count: card.proposals }, { one: "A change to confirm", other: part`${{ count: card.proposals }} changes to confirm` })}`;
       case "sign-off": {
         const names = standingApprovers(card);
         return names.length > 0
-          ? gt("Waiting for your sign-off. {names} approved.", { names: names.join(", ") })
-          : gt("Waiting for your sign-off");
+          ? gt`Waiting for your sign-off. ${{ names: names.join(", ") }} approved.`
+          : gt`Waiting for your sign-off`;
       }
       case "plan":
-        return gt("A plan to read");
+        return gt`A plan to read`;
       case "deliverables":
-        return gt("Deliverables to accept");
+        return gt`Deliverables to accept`;
       case "decision":
-        return gt("Stopped for your decision");
+        return gt`Stopped for your decision`;
       case "submit":
-        return gt("Waiting for you to submit it");
+        return gt`Waiting for you to submit it`;
       case "resume":
-        return gt("Paused until you resume it");
+        return gt`Paused until you resume it`;
       case "other":
-        return gt("Needs you");
+        return gt`Needs you`;
     }
   };
   return (
@@ -108,27 +104,32 @@ export function QueueLine(props: { readonly card: DeliveryCard; readonly place: 
   if (place === null) {
     return (
       <p className="text-2xs text-muted-foreground" data-card-queue="not-in-line">
-        {gt("Not submitted yet, so not in line")}
+        {gt`Not submitted yet, so not in line`}
       </p>
     );
   }
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-2xs" data-card-queue="in-line">
       <p className="font-medium">
-        {gt(
-          "{place, selectordinal, one {{place}st in line} two {{place}nd in line} few {{place}rd in line} other {{place}th in line}}",
+        {gt`${ordinal(
           { place },
-        )}
+          {
+            one: part`${{ place }}st in line`,
+            two: part`${{ place }}nd in line`,
+            few: part`${{ place }}rd in line`,
+            other: part`${{ place }}th in line`,
+          },
+        )}`}
         {queue ? (
           <span className="font-normal text-muted-foreground">
             <span aria-hidden> · </span>
-            {gt("{busy} of {cap} slots busy", { busy: queue.busy, cap: queue.cap })}
+            {gt`${{ busy: queue.busy }} of ${{ cap: queue.cap }} slots busy`}
           </span>
         ) : null}
       </p>
       {queue && queue.holders.length > 0 ? (
         <div className="text-muted-foreground" data-card-queue-holders>
-          <span>{gt("Holding the slots")}</span>
+          <span>{gt`Holding the slots`}</span>
           <ul className="flex flex-col">
             {queue.holders.map((holder) => (
               <li key={holder.id} className="break-words">
@@ -148,9 +149,7 @@ export function ReworkCount(props: { readonly rounds: number | null }) {
   return (
     <Badge variant="warning" size="sm" data-card-rework={props.rounds ?? "yes"}>
       <RotateCcwIcon />
-      {props.rounds === null
-        ? gt("In rework")
-        : gt("Rework round {rounds}", { rounds: props.rounds })}
+      {props.rounds === null ? gt`In rework` : gt`Rework round ${{ rounds: props.rounds }}`}
     </Badge>
   );
 }

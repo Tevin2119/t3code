@@ -62,7 +62,7 @@ function SeatRow(props: {
 }) {
   const gt = useGT();
   const trigger = useSideThreadTrigger();
-  const title = gt("Seat {seat}", { seat: props.row.seat });
+  const title = gt`Seat ${{ seat: props.row.seat }}`;
   const open = (intent: SideThreadOpenIntent) => props.onOpen(props.row.thread, title, intent);
   const handlers = trigger(open);
   return (

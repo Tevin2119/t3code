@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import type { DeliveryCard, DeliveryLane } from "./delivery";
 
@@ -24,16 +24,19 @@ export const BOARD_LANE = {
 export type BoardLaneId = (typeof BOARD_LANE)[keyof typeof BOARD_LANE];
 
 /** The lanes in the order the board shows them. Resolve a title with `useMessages()`. */
-export const BOARD_LANES: ReadonlyArray<{ readonly id: BoardLaneId; readonly title: string }> = [
+export const BOARD_LANES: ReadonlyArray<{
+  readonly id: BoardLaneId;
+  readonly title: string | Msg;
+}> = [
   { id: BOARD_LANE.draft, title: msg("Drafts") },
   { id: BOARD_LANE.chat, title: msg("Team chats") },
   {
     id: BOARD_LANE.queue,
-    title: msg("Queue", { $context: "noun, a board lane of tasks waiting for a free slot" }),
+    title: msg({ context: "noun, a board lane of tasks waiting for a free slot" })`Queue`,
   },
   {
     id: BOARD_LANE.inWork,
-    title: msg("In work", { $context: "a board lane of tasks being worked on now" }),
+    title: msg({ context: "a board lane of tasks being worked on now" })`In work`,
   },
   { id: BOARD_LANE.childWork, title: msg("Waiting on child work") },
   { id: BOARD_LANE.needsDecision, title: msg("Waiting on you") },
@@ -41,7 +44,7 @@ export const BOARD_LANES: ReadonlyArray<{ readonly id: BoardLaneId; readonly tit
   { id: BOARD_LANE.approved, title: msg("Approved, not published") },
   { id: BOARD_LANE.pullRequest, title: msg("Pull request open") },
   { id: BOARD_LANE.closedNotDone, title: msg("Closed, not done") },
-  { id: BOARD_LANE.completed, title: msg("Done", { $context: "a board lane of finished tasks" }) },
+  { id: BOARD_LANE.completed, title: msg({ context: "a board lane of finished tasks" })`Done` },
 ];
 
 const KNOWN: ReadonlySet<string> = new Set(BOARD_LANES.map((lane) => lane.id));
@@ -131,7 +134,7 @@ export function regroupLanes(lanes: ReadonlyArray<DeliveryLane>): ReadonlyArray<
 /** What a board lane is called, in the language in use; the engine's word for one this table lacks. */
 export function boardLaneTitle(
   lane: string,
-  resolve: (message: string) => string,
+  resolve: (message: string | Msg) => string,
   fallback: string = lane,
 ): string {
   const entry = BOARD_LANES.find((item) => item.id === lane);

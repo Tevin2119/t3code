@@ -102,7 +102,7 @@ function MoveDialog(props: {
       return;
     }
     if (result.outcome.outcome === "done") {
-      toastManager.add({ type: "success", title: gt("Task moved") });
+      toastManager.add({ type: "success", title: gt`Task moved` });
       props.onDone();
       return;
     }
@@ -125,8 +125,8 @@ function MoveDialog(props: {
                 </p>
                 {linkedMoveSavedName(person) === null && (
                   <Input
-                    aria-label={gt("Your name")}
-                    placeholder={gt("Your name")}
+                    aria-label={gt`Your name`}
+                    placeholder={gt`Your name`}
                     autoComplete="name"
                     value={enteredName}
                     maxLength={LINKED_MOVE_NAME_LIMIT}
@@ -152,7 +152,7 @@ function MoveDialog(props: {
             disabled={!props.ready || busy || by === null || !key}
             onClick={() => void submit()}
           >
-            {busy ? gt("Working…") : props.title}
+            {busy ? gt`Working…` : props.title}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -188,7 +188,7 @@ function BringDialog(props: Parameters<typeof BringLinkedTask>[0] & { onClose: (
   const bring = useAtomCommand(deliveryEnvironment.linkedBring, { reportFailure: false });
   return (
     <MoveDialog
-      title={gt("Bring to this machine")}
+      title={gt`Bring to this machine`}
       machine={props.machine}
       ready={board !== undefined}
       onClose={props.onClose}
@@ -208,11 +208,11 @@ function BringDialog(props: Parameters<typeof BringLinkedTask>[0] & { onClose: (
       }}
     >
       <BoardPicker
-        label={gt("Destination board")}
+        label={gt`Destination board`}
         marker="bring-destination"
         look="field"
         items={boards ?? []}
-        placeholder={gt("Choose a board")}
+        placeholder={gt`Choose a board`}
         value={boardId}
         onChoose={setBoardId}
       />
@@ -225,9 +225,7 @@ function BringDialog(props: Parameters<typeof BringLinkedTask>[0] & { onClose: (
             </strong>{" "}
             and take its visibility (
             <Var>
-              {board.linkedVisibility === "shared"
-                ? gt("Shared with linked machines")
-                : gt("Private")}
+              {board.linkedVisibility === "shared" ? gt`Shared with linked machines` : gt`Private`}
             </Var>
             ).
           </T>
@@ -339,8 +337,8 @@ function SendDialog(props: SendProps & { mode: "send" | "back"; onClose: () => v
             setBoardChoice("");
           }}
         >
-          <SelectTrigger aria-label={gt("Destination machine")}>
-            <SelectValue placeholder={gt("Choose a machine")} />
+          <SelectTrigger aria-label={gt`Destination machine`}>
+            <SelectValue placeholder={gt`Choose a machine`} />
           </SelectTrigger>
           <SelectPopup>
             {links.links.map((entry) => (
@@ -353,11 +351,11 @@ function SendDialog(props: SendProps & { mode: "send" | "back"; onClose: () => v
       )}
       {!back && link && link.boards.length > 0 && linkedLinkCanAct(link.access) && (
         <BoardPicker
-          label={gt("Destination board")}
+          label={gt`Destination board`}
           marker="send-destination"
           look="field"
           items={link.boards.map((entry) => ({ ...entry, kind: "linked" }))}
-          placeholder={gt("Choose a shared board")}
+          placeholder={gt`Choose a shared board`}
           value={boardChoice}
           onChoose={setBoardChoice}
         />
@@ -432,9 +430,7 @@ function SendDialog(props: SendProps & { mode: "send" | "back"; onClose: () => v
         <p>
           <T>This task is Hidden from linked machines here.</T>
           {ready && link
-            ? gt(" It will become visible to machines linked to {machine}.", {
-                machine: link.label,
-              })
+            ? gt` It will become visible to machines linked to ${{ machine: link.label }}.`
             : ""}
         </p>
       )}
@@ -470,8 +466,8 @@ export function LinkedMovesButton({ environmentId }: { readonly environmentId: E
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label={gt("Task moves")}
-        title={gt("Task moves")}
+        aria-label={gt`Task moves`}
+        title={gt`Task moves`}
         onClick={() => setOpen(true)}
       >
         <ArrowRightLeftIcon />
@@ -517,14 +513,8 @@ export function LinkedMovesButton({ environmentId }: { readonly environmentId: E
                     >
                       <span>
                         {move.direction === "bring"
-                          ? gt("{task} · from {machine}", {
-                              task: move.root,
-                              machine: link?.label ?? move.peerEnvironmentId,
-                            })
-                          : gt("{task} · to {machine}", {
-                              task: move.root,
-                              machine: link?.label ?? move.peerEnvironmentId,
-                            })}
+                          ? gt`${{ task: move.root }} · from ${{ machine: link?.label ?? move.peerEnvironmentId }}`
+                          : gt`${{ task: move.root }} · to ${{ machine: link?.label ?? move.peerEnvironmentId }}`}
                       </span>
                       {link?.access === "read-only" ? (
                         <span>
@@ -565,7 +555,7 @@ export function LinkedMovesButton({ environmentId }: { readonly environmentId: E
       )}
       {selected && (
         <MoveDialog
-          title={selected.mode === "retry" ? gt("Retry move") : gt("Settle move")}
+          title={selected.mode === "retry" ? gt`Retry move` : gt`Settle move`}
           machine={peer(selected.move.peerEnvironmentId)?.label ?? selected.move.peerEnvironmentId}
           ready={allowed && peer(selected.move.peerEnvironmentId)?.access !== "read-only"}
           onClose={() => setSelected(null)}
@@ -596,10 +586,8 @@ export function LinkedMovesButton({ environmentId }: { readonly environmentId: E
         >
           <p>
             {selected.mode === "retry"
-              ? gt("Try sending the task again.")
-              : gt(
-                  "Check which machine holds the task. If it never arrived, restore it on the source machine.",
-                )}
+              ? gt`Try sending the task again.`
+              : gt`Check which machine holds the task. If it never arrived, restore it on the source machine.`}
           </p>
         </MoveDialog>
       )}

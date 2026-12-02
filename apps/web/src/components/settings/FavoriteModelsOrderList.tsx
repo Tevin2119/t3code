@@ -69,7 +69,7 @@ export function FavoriteModelsOrderList(props: {
     >
       <SortableContext items={keys} strategy={verticalListSortingStrategy}>
         <ol
-          aria-label={gt("Favorite models, first choice first")}
+          aria-label={gt`Favorite models, first choice first`}
           className="divide-y divide-border/60 rounded-lg border border-border/60"
         >
           {favorites.map((favorite, index) => {
@@ -142,7 +142,7 @@ function FavoriteRow(props: {
           size="icon-xs"
           variant="ghost-muted"
           disabled={props.disabled || props.position === 1}
-          aria-label={gt("Move {name} up", { name })}
+          aria-label={gt`Move ${{ name }} up`}
           onClick={() => props.onMove(-1)}
         >
           <ArrowUpIcon />
@@ -152,7 +152,7 @@ function FavoriteRow(props: {
           size="icon-xs"
           variant="ghost-muted"
           disabled={props.disabled || props.position === props.count}
-          aria-label={gt("Move {name} down", { name })}
+          aria-label={gt`Move ${{ name }} down`}
           onClick={() => props.onMove(1)}
         >
           <ArrowDownIcon />

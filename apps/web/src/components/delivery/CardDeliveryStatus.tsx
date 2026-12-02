@@ -114,19 +114,19 @@ function PublicationLine({ fact, full }: { fact: CardPublicationFact; full: bool
     case "pull-request":
       return (
         <Line kind="pull-request" icon={icon(PullRequestGlyph.pullRequest)}>
-          <span>{gt("Pull request open")}</span>
+          <span>{gt`Pull request open`}</span>
           <PullRequestLink number={fact.number} url={fact.url} />
         </Line>
       );
     case "merged":
       return (
         <Line kind="merged" icon={icon(PullRequestGlyph.merged)}>
-          <span className="font-medium text-foreground">{gt("Merged")}</span>
+          <span className="font-medium text-foreground">{gt`Merged`}</span>
           {fact.mergeCommit ? (
             // The card has room for a short commit; the panel shows it whole.
             <Code>{full ? fact.mergeCommit : fact.mergeCommit.slice(0, 12)}</Code>
           ) : (
-            <span>{gt("The host has not reported a merge commit.")}</span>
+            <span>{gt`The host has not reported a merge commit.`}</span>
           )}
           {fact.pullRequest ? <PullRequestLink {...fact.pullRequest} /> : null}
         </Line>
@@ -134,20 +134,20 @@ function PublicationLine({ fact, full }: { fact: CardPublicationFact; full: bool
     case "deployed":
       return (
         <Line kind="deployed" icon={icon(RocketIcon)}>
-          <span className="font-medium text-foreground">{gt("Deployed")}</span>
+          <span className="font-medium text-foreground">{gt`Deployed`}</span>
           <span className="min-w-0 break-words">
             {fact.environment ? `${fact.project} · ${fact.environment}` : fact.project}
           </span>
           {/* Preview, logs and deployment id come from the deployment; shown only once reported. */}
           {fact.previewUrl ? (
             <a href={fact.previewUrl} onClick={external(fact.previewUrl)} className={LINK_CLASS}>
-              {gt("Preview")}
+              {gt`Preview`}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
           ) : null}
           {fact.logsUrl ? (
             <a href={fact.logsUrl} onClick={external(fact.logsUrl)} className={LINK_CLASS}>
-              {gt("Logs")}
+              {gt`Logs`}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
           ) : null}
@@ -157,7 +157,7 @@ function PublicationLine({ fact, full }: { fact: CardPublicationFact; full: bool
     case "publication":
       return (
         <Line kind="publication" icon={icon(PullRequestGlyph.pullRequest)}>
-          <span>{gt("Publication")}</span>
+          <span>{gt`Publication`}</span>
           <Code>{fact.state}</Code>
         </Line>
       );
@@ -170,17 +170,17 @@ function PermissionLine({ fact }: { fact: CardMergePermissionFact }) {
     case "off": {
       const layer =
         fact.source === "task"
-          ? gt("set on this task")
+          ? gt`set on this task`
           : fact.source === "ancestor"
-            ? gt("set on parent task {id}", { id: fact.sourceId ?? "" })
+            ? gt`set on parent task ${{ id: fact.sourceId ?? "" }}`
             : fact.source === "board"
-              ? gt("set on board {id}", { id: fact.sourceId ?? "" })
+              ? gt`set on board ${{ id: fact.sourceId ?? "" }}`
               : fact.source === "global"
-                ? gt("set for the whole engine")
-                : gt("nothing set, so off by default");
+                ? gt`set for the whole engine`
+                : gt`nothing set, so off by default`;
       return (
         <Line kind="merge-off">
-          <span>{gt("Automatic merge off")}</span>
+          <span>{gt`Automatic merge off`}</span>
           <span data-merge-source={fact.source}>{layer}</span>
         </Line>
       );
@@ -188,14 +188,14 @@ function PermissionLine({ fact }: { fact: CardMergePermissionFact }) {
     case "not-eligible":
       return (
         <Line kind="merge-not-eligible" tone="warning">
-          <span>{gt("Automatic merge on, not eligible")}</span>
-          <Code>{fact.blockingReason ?? gt("no reason given")}</Code>
+          <span>{gt`Automatic merge on, not eligible`}</span>
+          <Code>{fact.blockingReason ?? gt`no reason given`}</Code>
         </Line>
       );
     case "eligible":
       return (
         <Line kind="merge-eligible">
-          <span>{gt("Automatic merge on")}</span>
+          <span>{gt`Automatic merge on`}</span>
         </Line>
       );
     case "problem":
@@ -210,11 +210,11 @@ function PermissionLine({ fact }: { fact: CardMergePermissionFact }) {
 function ExecutionLine({ fact }: { fact: CardMergeExecutionFact }) {
   const gt = useGT();
   const label = {
-    "in-progress": gt("Merge in progress"),
-    failed: gt("Merge blocked"),
-    uncertain: gt("Merge outcome uncertain"),
-    waiting: gt("Merge not evaluated yet"),
-    unknown: gt("Merge state"),
+    "in-progress": gt`Merge in progress`,
+    failed: gt`Merge blocked`,
+    uncertain: gt`Merge outcome uncertain`,
+    waiting: gt`Merge not evaluated yet`,
+    unknown: gt`Merge state`,
   }[fact.group];
   return (
     <Line

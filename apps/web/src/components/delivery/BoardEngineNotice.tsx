@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { BellIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
@@ -36,19 +36,19 @@ export function BoardApprovalKeyNotice(props: { readonly environmentId: Environm
   );
   if (status.data?.source !== "none") return null;
   return (
-    <BoardNotice summary={gt("Board approval key not set: tasks can't run in T3.")}>
+    <BoardNotice summary={gt`Board approval key not set: tasks can't run in T3.`}>
       <p
         role="status"
         className="flex flex-wrap items-baseline gap-x-2 px-4 pt-2 text-sm text-warning"
         data-board-approval-key-missing
       >
-        <span>{gt("Board approval key not set: tasks can't run in T3.")}</span>
+        <span>{gt`Board approval key not set: tasks can't run in T3.`}</span>
         <Button
           size="xs"
           variant="link"
           render={<Link to="/settings/threads" search={{ machine: props.environmentId }} />}
         >
-          {gt("Set it in Settings")}
+          {gt`Set it in Settings`}
         </Button>
       </p>
     </BoardNotice>
@@ -131,9 +131,7 @@ export function BoardNotices({
     onClosed();
   };
 
-  const label = gt("{count, plural, one {{count} engine notice} other {{count} engine notices}}", {
-    count: notices.length,
-  });
+  const label = gt`${plural({ count: notices.length }, { one: part`${{ count: notices.length }} engine notice`, other: part`${{ count: notices.length }} engine notices` })}`;
   return (
     <>
       <div className="shrink-0 px-4 pt-2">
@@ -145,11 +143,11 @@ export function BoardNotices({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Engine notices")}</DialogTitle>
+            <DialogTitle>{gt`Engine notices`}</DialogTitle>
           </DialogHeader>
           <DialogPanel className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              {gt("The engine shows a notice again if it happens again.")}
+              {gt`The engine shows a notice again if it happens again.`}
             </p>
             <ul className="space-y-2">
               {notices.map((notice) => (
@@ -157,9 +155,7 @@ export function BoardNotices({
                   <p className="min-w-0 flex-1 text-sm">
                     {notice.text}{" "}
                     <span className="text-xs text-muted-foreground">
-                      {gt("{count, plural, one {Seen once.} other {Seen {count} times.}}", {
-                        count: notice.count,
-                      })}
+                      {gt`${plural({ count: notice.count }, { one: "Seen once.", other: part`Seen ${{ count: notice.count }} times.` })}`}
                     </span>
                   </p>
                   <Button
@@ -168,7 +164,7 @@ export function BoardNotices({
                     disabled={busy}
                     onClick={() => void close([notice.key])}
                   >
-                    {gt("Close")}
+                    {gt`Close`}
                   </Button>
                 </li>
               ))}
@@ -181,7 +177,7 @@ export function BoardNotices({
               disabled={busy}
               onClick={() => void close(notices.map((notice) => notice.key))}
             >
-              {gt("Close all")}
+              {gt`Close all`}
             </Button>
           </DialogFooter>
         </DialogPopup>

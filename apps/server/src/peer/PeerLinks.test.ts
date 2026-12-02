@@ -504,7 +504,7 @@ it.effect("a peer that answers the listing again no longer lists the call that m
       // One linked call while the peer is away, as a laptop asleep with its lid closed.
       yield* Ref.set(b.descriptor, descriptorOf("environment-impostor", "Impostor"));
       const missed = yield* probe(a).pipe(Effect.flip);
-      expect(missed.message).toContain("Box did not answer");
+      expect(missed.message).toContain("answered as a different environment");
 
       yield* Ref.set(b.descriptor, box);
       const [listed] = yield* a.links.list;

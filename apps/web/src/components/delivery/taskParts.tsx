@@ -306,11 +306,7 @@ export function QaReceiptCounts({ receipts }: { readonly receipts: DeliveryCard[
   const gt = useGT();
   if (!receipts || receipts.count === 0) return null;
   const { count, pass, fail, blocked } = receipts;
-  const summary = gt("QA receipts: {pass} pass, {fail} fail, {blocked} blocked", {
-    pass,
-    fail,
-    blocked,
-  });
+  const summary = gt`QA receipts: ${{ pass }} pass, ${{ fail }} fail, ${{ blocked }} blocked`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -322,7 +318,7 @@ export function QaReceiptCounts({ receipts }: { readonly receipts: DeliveryCard[
           />
         }
       >
-        <span>{gt("QA receipts ({count})", { count })}</span>
+        <span>{gt`QA receipts (${{ count }})`}</span>
         <span className="inline-flex items-center gap-0.5" aria-hidden>
           <span className="size-2 rounded-full bg-success" />
           {pass}

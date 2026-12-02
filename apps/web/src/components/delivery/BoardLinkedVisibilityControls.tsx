@@ -16,7 +16,7 @@ export function BoardLinkedVisibilityControls(props: {
   readonly onDone: () => void;
 }) {
   const gt = useGT();
-  const labels = { private: gt("Private"), shared: gt("Shared with linked machines") };
+  const labels = { private: gt`Private`, shared: gt`Shared with linked machines` };
   const { allowed, set } = useSetBoardLinkedVisibility(props.environmentId);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ export function BoardLinkedVisibilityControls(props: {
   return (
     <section
       className="min-w-0 space-y-2"
-      aria-label={gt("Linked machines")}
+      aria-label={gt`Linked machines`}
       data-board-linked-visibility
     >
       <h3 className="text-sm font-medium">
@@ -52,7 +52,7 @@ export function BoardLinkedVisibilityControls(props: {
             if (value === "shared" || value === "private") change(value);
           }}
         >
-          <SelectTrigger aria-label={gt("Board visibility for linked machines")} size="sm">
+          <SelectTrigger aria-label={gt`Board visibility for linked machines`} size="sm">
             <SelectValue>{labels[props.visibility]}</SelectValue>
           </SelectTrigger>
           <SelectPopup>

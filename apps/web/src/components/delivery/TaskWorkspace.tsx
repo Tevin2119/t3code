@@ -93,7 +93,7 @@ function OpenTaskWorkspace(props: TaskWorkspaceProps & { readonly value: OpenBoa
     else
       toastManager.add({
         type: "error",
-        title: gt("The task did not take your message"),
+        title: gt`The task did not take your message`,
         description: result.why,
       });
     return result.ok;

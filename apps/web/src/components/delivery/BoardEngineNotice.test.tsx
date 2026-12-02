@@ -4,13 +4,11 @@ import { act } from "../../../test/act";
 import { BoardNotices } from "./BoardEngineNotice";
 
 const state = vi.hoisted(() => ({ action: vi.fn(), person: "QA person" }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useGT:
-    () =>
-    (text: string, vars: Record<string, string | number> = {}) =>
-      String(vars.count ?? "") + "|" + text,
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const sourceGT = await (await import("gt-react/testing")).getGT();
+  return { ...gt, useGT: () => sourceGT };
+});
 vi.mock("../../state/delivery", () => ({
   deliveryEnvironment: {},
   useDeliveryAct: () => state.action,
@@ -51,7 +49,7 @@ it("shows every notice behind one button with their count", async () => {
   const view = await render();
   try {
     const [opener] = view.root.findAll((node) => node.props["data-board-notices"] === true);
-    expect(text(opener!)).toContain("2|");
+    expect(text(opener!)).toContain("2 engine notices");
     expect(view.root.findAllByType("li").map(text)).toEqual([
       expect.stringContaining(NOTICES[0]!.text),
       expect.stringContaining(NOTICES[1]!.text),
@@ -75,13 +73,13 @@ it("closes one notice, or all of them, without asking for a passphrase", async (
   const onClosed = vi.fn();
   const view = await render(NOTICES, onClosed);
   try {
-    await act(() => buttons(view, "|Close")[1]!.props.onClick());
+    await act(() => buttons(view, "Close")[1]!.props.onClick());
     expect(state.action).toHaveBeenCalledTimes(1);
     expect(state.action).toHaveBeenCalledWith("/api/notices/close", {
       notice: "local-ahead:app:main",
       why: "closed by QA person",
     });
-    await act(() => buttons(view, "|Close all")[0]!.props.onClick());
+    await act(() => buttons(view, "Close all")[0]!.props.onClick());
     expect(state.action.mock.calls.slice(1).map(([, body]) => body.notice)).toEqual([
       "publication:1",
       "local-ahead:app:main",
@@ -97,7 +95,7 @@ it("stops at the first refusal and says why", async () => {
   state.action.mockReset().mockResolvedValue({ ok: false, why: "engine refused", problems: [] });
   const view = await render();
   try {
-    await act(() => buttons(view, "|Close all")[0]!.props.onClick());
+    await act(() => buttons(view, "Close all")[0]!.props.onClick());
     expect(state.action).toHaveBeenCalledTimes(1);
     expect(view.root.findAllByType("p").map(text)).toContain("engine refused");
   } finally {

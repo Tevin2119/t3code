@@ -43,13 +43,13 @@ export function linkedMoveNotice(result: LinkedHandoffOutcome, machine: string):
       const destination = result.source === "linked" ? m(msg("This machine")) : machine;
       const sourceStatus =
         result.sourceState === "frozen"
-          ? m(msg("{source} holds the frozen source task."), { source })
-          : m(msg("{source} has not confirmed the source task's state."), { source });
+          ? m(msg`${{ source }} holds the frozen source task.`)
+          : m(msg`${{ source }} has not confirmed the source task's state.`);
       const destinationStatus = {
-        accepted: m(msg("{destination} holds the paused copy."), { destination }),
-        cancelled: m(msg("{destination} confirmed the task did not arrive."), { destination }),
-        occupied: m(msg("{destination} already holds work with these task IDs."), { destination }),
-        unknown: m(msg("{destination} has not confirmed receipt."), { destination }),
+        accepted: m(msg`${{ destination }} holds the paused copy.`),
+        cancelled: m(msg`${{ destination }} confirmed the task did not arrive.`),
+        occupied: m(msg`${{ destination }} already holds work with these task IDs.`),
+        unknown: m(msg`${{ destination }} has not confirmed receipt.`),
       }[result.destination];
       return [
         result.message,
