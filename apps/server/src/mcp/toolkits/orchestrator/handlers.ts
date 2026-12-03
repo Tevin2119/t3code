@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { type BoardAgentTaskToolInput, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -38,7 +38,9 @@ const boardRead = <P, A>(
  * actions over WebSocket; the change is recorded as the calling thread's.
  */
 const boardWrite = <P, A, R = never>(
-  action: DeliveryAgentAccess.DeliveryAgentAction,
+  action:
+    | DeliveryAgentAccess.DeliveryAgentAction
+    | ((params: P) => DeliveryAgentAccess.DeliveryAgentAction),
   run: (
     service: BoardAgentTools.BoardAgentTools["Service"],
     scope: McpInvocationContext.McpInvocationScope,
@@ -49,14 +51,15 @@ const boardWrite = <P, A, R = never>(
     (params: P) =>
       Effect.gen(function* () {
         const caller = yield* readCaller();
+        const required = typeof action === "function" ? action(params) : action;
         const missing = DeliveryAgentAccess.missingDeliveryScope(
           DeliveryAgentAccess.mcpCallerScopes(caller),
-          action,
+          required,
         );
         if (missing !== null)
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
-            message: `This caller cannot ${action === "maintain" ? "use the saved delivery approval key" : "change boards or tasks"} here: it needs ${missing}.`,
+            message: `This caller cannot ${required === "maintain" ? "use the saved delivery approval key" : "change boards or tasks"} here: it needs ${missing}.`,
           });
         const service = yield* BoardAgentTools.BoardAgentTools;
         return yield* run(service, caller.scope, params);
@@ -98,7 +101,10 @@ const handlers = {
   delivery_task: McpToolAccess.either(
     (input) => input.action === "get",
     boardRead((service, scope, input) => service.task(scope, input)),
-    boardWrite("change", (service, scope, input) => service.task(scope, input)),
+    boardWrite(
+      (input: BoardAgentTaskToolInput) => (input.action === "repair-qa" ? "maintain" : "change"),
+      (service, scope, input) => service.task(scope, input),
+    ),
   ),
   delivery_tasks: McpToolAccess.either(
     (input) => input.action === "list",

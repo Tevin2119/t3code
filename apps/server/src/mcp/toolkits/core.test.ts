@@ -2221,9 +2221,17 @@ it.effect(
         ["delivery_board", { action: "create", title: "Work", repository: "app" }],
         ["delivery_board", { action: "edit", board: "work", title: "New" }],
         ["delivery_board", { action: "remove", board: "work" }],
-        ...["edit", "move", "submit", "close", "discard"].map(
-          (action) => ["delivery_task", { action, task: "task-1" }] as const,
-        ),
+        ...[
+          "edit",
+          "move",
+          "submit",
+          "close",
+          "discard",
+          "pause",
+          "resume",
+          "retry",
+          "deliver",
+        ].map((action) => ["delivery_task", { action, task: "task-1" }] as const),
         ["delivery_tasks", { action: "close", tasks: ["task-1"], reason: "Stale" }],
         ["delivery_tasks", { action: "move", tasks: ["task-1"], lane: "paused" }],
         ["delivery_engine_lifecycle", { action: "restart" }],
@@ -2267,6 +2275,12 @@ it.effect(
         expect(declaredFailure(lifecycle)).toMatchObject({ code: "capability_denied" });
         const deployment = yield* call("delivery_deployments", { action: "discover" }, invocation);
         expect(declaredFailure(deployment)).toMatchObject({ code: "capability_denied" });
+        const repair = yield* call(
+          "delivery_task",
+          { action: "repair-qa", task: "task-1", seat: "qa-validate", by: "Taylor Owner" },
+          invocation,
+        );
+        expect(declaredFailure(repair)).toMatchObject({ code: "capability_denied" });
       }
       expect(reached.at(-1)).toBe("task:close:T3 client Claude Code");
 

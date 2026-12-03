@@ -41,6 +41,7 @@ export const BoardAgentRun = Schema.Struct({
   id: Schema.String,
   state: Schema.String,
   stage: Schema.NullOr(Schema.String),
+  candidate: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export const BoardAgentTaskSummary = Schema.Struct({
@@ -64,6 +65,11 @@ export type BoardAgentTaskSummary = typeof BoardAgentTaskSummary.Type;
 export const BoardAgentTask = Schema.Struct({
   ...BoardAgentTaskSummary.fields,
   body: Schema.NullOr(Schema.String),
+  actions: Schema.optional(Schema.Array(Schema.String)),
+  waitingOn: Schema.optional(Schema.String),
+  blocker: Schema.optional(Schema.String),
+  happened: Schema.optional(Schema.Array(Schema.String)),
+  publishingBlockers: Schema.optional(Schema.Array(Schema.String)),
 });
 export type BoardAgentTask = typeof BoardAgentTask.Type;
 
@@ -106,8 +112,22 @@ export type BoardAgentBoardToolResult = typeof BoardAgentBoardToolResult.Type;
 
 /** `delivery_task`. */
 export const BoardAgentTaskToolInput = Schema.Struct({
-  action: Schema.Literals(["get", "edit", "move", "submit", "close", "discard"]),
+  action: Schema.Literals([
+    "get",
+    "edit",
+    "move",
+    "submit",
+    "close",
+    "discard",
+    "pause",
+    "resume",
+    "retry",
+    "deliver",
+    "repair-qa",
+  ]),
   task: Id,
+  seat: Schema.optional(Id),
+  by: Schema.optional(NonBlank),
   title: Schema.optional(NonBlank),
   body: Schema.optional(NonBlank),
   priority: Schema.optional(Schema.Literals(["low", "medium", "high", "urgent"])),
@@ -123,7 +143,7 @@ export type BoardAgentTaskToolInput = typeof BoardAgentTaskToolInput.Type;
 
 export const BoardAgentTaskToolResult = Schema.Struct({
   ...BoardAgentTask.fields,
-  /** Set on a discard's dry run; nothing was changed yet. */
+  /** Set on a task action's dry run; nothing was changed yet. */
   dryRunToken: Schema.optional(Schema.String),
   /** On a dry run: what to do with it. */
   next: Schema.optional(Schema.String),
