@@ -22,12 +22,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { hermesModelSlug } from "./acp/HermesAcpSupport.ts";
 import { hermesHome } from "./hermesUsageLimits.ts";
 import {
-  AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
   isCommandMissingCause,
   parseGenericCliVersion,
   providerModelsFromSettings,
+  resolveProviderProbeTimeoutMs,
   spawnAndCollect,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
@@ -46,6 +46,12 @@ const HERMES_PRESENTATION = {
 
 // Cold Python startup competes with the other harness probes on Windows.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
+// Each `hermes config get` starts Python cold, which takes seconds even on an idle machine; a
+// timed-out read is reported as "no provider configured". `T3CODE_HERMES_PROBE_TIMEOUT_MS` extends it.
+const CONFIG_READ_TIMEOUT_MS = 30_000;
+
+export const hermesConfigReadTimeoutMs = (environment: NodeJS.ProcessEnv) =>
+  resolveProviderProbeTimeoutMs("hermes", CONFIG_READ_TIMEOUT_MS, environment);
 const VERSION_PROBE_TIMED_OUT =
   "Hermes Agent CLI is installed but timed out while running `hermes --version`.";
 const VERSION_TIMEOUTS_HELD = 2;
@@ -243,7 +249,7 @@ const runHermesCliValue = Effect.fn("runHermesCliValue")(function* (
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<string | undefined, never, ChildProcessSpawner.ChildProcessSpawner> {
   const result = yield* runHermesCliCommand(hermesSettings, args, environment).pipe(
-    Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(hermesConfigReadTimeoutMs(environment)),
     Effect.result,
   );
   if (Result.isFailure(result) || Option.isNone(result.success)) return undefined;
