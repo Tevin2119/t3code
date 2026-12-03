@@ -536,6 +536,283 @@ const sharedTask = {
   ],
 } satisfies (typeof LinkedDeliveryResults.comment.Type)["task"];
 
+const linkedDiscoveryEngine = () => {
+  const fake = discoveryEngine();
+  fake.replies = {
+    ...fake.replies,
+    "/api/linked/boards": {
+      boards: [{ ...sharedBoard, id: "work", counts: { tasks: 1, questions: 0, waitingOnYou: 0 } }],
+    },
+    "/api/linked/boards/work": {
+      board: { ...sharedBoard, id: "work" },
+      counts: { tasks: 1, questions: 0, waitingOnYou: 0 },
+      lanes: [{ lane: "draft", title: "Draft", cards: [sharedCard] }],
+    },
+    "/api/linked/tasks/task-shared": { task: sharedTask },
+  };
+  return fake;
+};
+
+describe("linked owner discovery", () => {
+  it("allows only the fixed owner discovery GET paths and queries", () => {
+    for (const path of [
+      "/api/health",
+      "/api/teams",
+      "/api/repositories?discovery=1",
+      "/api/repositories/repo/discovery-check",
+      "/api/delivery",
+      "/api/delivery?board=work&route=release&task=task",
+    ]) {
+      expect(DeliveryService.isOwnerDiscoveryRead("GET", path)).toBe(true);
+      for (const method of ["POST", "PUT", "DELETE"])
+        expect(DeliveryService.isOwnerDiscoveryRead(method, path)).toBe(false);
+    }
+    for (const path of [
+      "/api/settings",
+      "/api/repositories",
+      "/api/delivery/requests",
+      "/api/delivery?folder=secret",
+      "/api/delivery?board=a&board=b",
+      "/api/delivery#secret",
+      "http://other/api/delivery",
+    ]) {
+      expect(DeliveryService.isOwnerDiscoveryRead("GET", path)).toBe(false);
+    }
+  });
+  it.effect.each([
+    { status: 200, verdict: "ready", diagnostic: null },
+    { status: 401, verdict: "blocked", diagnostic: "unauthorized" },
+    { status: 403, verdict: "blocked", diagnostic: "unauthorized" },
+    { status: 504, verdict: "blocked", diagnostic: "unreachable" },
+    { status: 409, verdict: "blocked", diagnostic: "unsupported-server" },
+  ] as const)(
+    "preflights on the owner with repository check status $status",
+    ({ status, verdict, diagnostic }) => {
+      const fake = linkedDiscoveryEngine();
+      fake.statuses = { "/api/repositories/repo/discovery-check": status };
+      return Effect.gen(function* () {
+        const service = yield* DeliveryService.DeliveryService;
+        const input = {
+          operation: "discover" as const,
+          board: "work",
+          team: "development",
+          route: "release",
+          preflight: true,
+          cards: true,
+        };
+        const result = yield* service.readLinked(input);
+        expect(result.preflight).toBe(verdict);
+        expect(result.diagnostics).toEqual(diagnostic ? [diagnostic] : []);
+        expect(result.environmentId).toBe(linkedEnvironmentId);
+        expect(result.configuration).toBe("linked");
+        expect(result.repository).toBeNull();
+        expect(result.provider).toEqual({ driver: null, tools: null, teamHarness: null });
+        expect(result.linkedTasks).toEqual([]);
+        if (!diagnostic) {
+          expect(result.routes).toMatchObject([{ id: "release", valid: true }]);
+          expect(result.boardDeployment).toMatchObject({ state: "linked", projectId: "staging" });
+          expect(result.teams).toMatchObject([{ id: "development" }]);
+          expect(result.cards).toMatchObject([
+            { id: "task-shared", title: "Shared task", fromThisThread: false },
+          ]);
+          expect(result.cards?.[0]).not.toHaveProperty("boardThread");
+          const blocked = yield* service.readLinked({ ...input, team: "missing" });
+          expect(blocked.preflight).toBe("blocked");
+          expect(blocked.diagnostics).toContain("missing-team");
+          fake.replies = {
+            ...fake.replies,
+            "/api/repositories/repo/discovery-check": {
+              id: "repo",
+              path: REPO,
+              kind: "own",
+              ok: false,
+            },
+          };
+          const rejected = yield* service.readLinked(input);
+          expect(rejected.preflight).toBe("blocked");
+          expect(rejected.diagnostics).toContain("unregistered-repository");
+        }
+        expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+      }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+        Effect.provide(layer(fake, { prefix: "linked-preflight-", environment: discoveryProfile })),
+      );
+    },
+  );
+
+  it.effect("filters private boards and hidden tasks from the entire observation", () => {
+    const fake = linkedDiscoveryEngine();
+    const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    fake.replies = {
+      ...fake.replies,
+      "/api/linked/tasks/hidden-canary": {},
+      "/api/delivery": {
+        ...inventory,
+        boards: [...inventory.boards, { id: "private-canary", repository: "repo", base: "master" }],
+        routes: [
+          ...inventory.routes,
+          {
+            ...inventory.routes[0],
+            id: "private-route-canary",
+            board: "private-canary",
+            project: "private-project-canary",
+          },
+        ],
+        projects: [
+          ...inventory.projects,
+          { ...inventory.projects[0], id: "private-project-canary" },
+        ],
+        tracking: [
+          {
+            task: { id: "hidden-canary", state: "draft", repository: "repo", base: "master" },
+            request: {
+              id: "hidden-request-canary",
+              task: "hidden-canary",
+              origin: "secret",
+              route: "release",
+            },
+          },
+          {
+            task: { id: "task-shared", state: "draft", repository: "repo", base: "master" },
+            request: {
+              id: "request-shared",
+              task: "task-shared",
+              origin: "source",
+              route: "release",
+            },
+          },
+        ],
+      },
+    };
+    fake.statuses = { "/api/linked/tasks/hidden-canary": 404 };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const input = {
+        operation: "discover" as const,
+        board: "work",
+        team: "development",
+        preflight: true,
+        cards: true,
+      };
+      const visible = yield* service.readLinked({ ...input, task: "task-shared" });
+      expect(visible.task).toEqual({ id: "task-shared", state: "draft", branch: "master" });
+      expect(visible.preflight).toBe("ready");
+      expect(JSON.stringify(visible)).not.toContain("private-");
+      fake.requests.length = 0;
+      const hidden = yield* service.readLinked({ ...input, task: "hidden-canary" });
+      expect(hidden.diagnostics).toEqual(["task-not-found"]);
+      expect(hidden.task).toBeNull();
+      expect(hidden.routes).toEqual([]);
+      expect(hidden.boardDeployment.board).toBeNull();
+      expect(JSON.stringify(hidden)).not.toMatch(/hidden-|private-/);
+      expect(
+        fake.requests
+          .filter((request) => request.path === "/api/delivery")
+          .every((request) => !request.search.includes("hidden-canary")),
+      ).toBe(true);
+      const privateBoard = yield* service.readLinked({ ...input, board: "private-canary" });
+      expect(JSON.stringify(privateBoard)).not.toContain("private-");
+      expect(privateBoard.cards).toEqual([]);
+      expect(privateBoard.preflight).toBe("blocked");
+      expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+      Effect.provide(layer(fake, { prefix: "linked-visibility-", environment: discoveryProfile })),
+    );
+  });
+
+  it.effect("bounds shared boards, cards and Unicode observations", () => {
+    const fake = linkedDiscoveryEngine();
+    const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    const boards = Array.from({ length: 13 }, (_, i) => ({
+      ...sharedBoard,
+      id: i === 0 ? "work" : `board-${i}`,
+      counts: { tasks: 0, questions: 0, waitingOnYou: 0 },
+    }));
+    fake.replies = {
+      ...fake.replies,
+      "/api/linked/boards": { boards },
+      "/api/delivery": {
+        ...inventory,
+        boards: boards.map(({ id }) => ({ id, repository: "repo", base: "master" })),
+      },
+      "/api/linked/boards/work": {
+        board: { ...sharedBoard, id: "work" },
+        counts: { tasks: 25, questions: 0, waitingOnYou: 0 },
+        lanes: [
+          {
+            lane: "draft",
+            title: "Draft",
+            cards: Array.from({ length: 25 }, (_, i) => ({
+              ...sharedCard,
+              id: `card-${i}`,
+              title: "界".repeat(256),
+            })),
+          },
+        ],
+      },
+    };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const boardsOnly = yield* service.readLinked({ operation: "discover" });
+      expect(boardsOnly.boards).toHaveLength(12);
+      expect(boardsOnly.truncated).toBe(true);
+      const cards = yield* service.readLinked({
+        operation: "discover",
+        board: "work",
+        cards: true,
+      });
+      expect(cards.cards!.length).toBeGreaterThan(0);
+      expect(cards.cards!.length).toBeLessThanOrEqual(24);
+      expect(cards.truncated).toBe(true);
+      expect(new TextEncoder().encode(JSON.stringify(cards)).byteLength).toBeLessThanOrEqual(16384);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+      Effect.provide(layer(fake, { prefix: "linked-bounds-", environment: discoveryProfile })),
+    );
+  });
+
+  it.effect.each([false, true])(
+    "discards observations when settings change during a read (failure=%s)",
+    (failure) => {
+      const fake = linkedDiscoveryEngine();
+      return Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        fake.beforeRequest = (url) =>
+          url.pathname === "/api/teams"
+            ? settings
+                .updateSettings({ delivery: { engineUrl: "http://localhost:4321" } })
+                .pipe(Effect.asVoid, Effect.orDie)
+            : Effect.void;
+        if (failure) fake.statuses = { "/api/teams": 403 };
+        const service = yield* DeliveryService.DeliveryService;
+        const result = yield* service.readLinked({
+          operation: "discover",
+          board: "work",
+          preflight: true,
+        });
+        expect(result.diagnostics).toEqual(["configuration-changed"]);
+        expect(result.boards).toEqual([]);
+      }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+        Effect.provide(
+          layer(fake, { prefix: "linked-settings-race-", environment: discoveryProfile }),
+        ),
+      );
+    },
+  );
+
+  it.effect("refuses discovery without a linked client before reading the engine", () => {
+    const fake = linkedDiscoveryEngine();
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const error = yield* service.readLinked({ operation: "discover" }).pipe(Effect.flip);
+      expect(error.status).toBe(403);
+      expect(fake.requests).toEqual([]);
+    }).pipe(Effect.provide(layer(fake, { prefix: "linked-entry-fence-" })));
+  });
+});
+
 it.effect.each(["link", "linked thread"] as const)(
   "isolates a %s from owner routes and cached discovery",
   (kind) => {
