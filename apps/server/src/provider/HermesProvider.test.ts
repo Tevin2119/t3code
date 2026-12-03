@@ -2,6 +2,7 @@ import { HERMES_DEFAULT_MODEL } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 
 import {
+  hermesConfigReadTimeoutMs,
   hermesModelsFromRuntimeConfig,
   hermesReasoningCapabilities,
   makeHermesVersionTimeoutHold,
@@ -111,4 +112,10 @@ it("keeps the last answer through a slow version probe, but not through three in
   expect(hold(timedOut)).toBe(timedOut);
   expect(hold(ready)).toBe(ready);
   expect(hold(timedOut)).toBe(ready);
+});
+
+it("gives each cold config read 30 seconds, which the probe override can only extend", () => {
+  expect(hermesConfigReadTimeoutMs({})).toBe(30_000);
+  expect(hermesConfigReadTimeoutMs({ T3CODE_HERMES_PROBE_TIMEOUT_MS: "60000" })).toBe(60_000);
+  expect(hermesConfigReadTimeoutMs({ T3CODE_HERMES_PROBE_TIMEOUT_MS: "10000" })).toBe(30_000);
 });
