@@ -215,6 +215,28 @@ describe("new thread model fallback", () => {
     ).toBeDefined();
   });
   it.each([
+    ["one model's full weekly allowance stops that model", "seven_day_fable", [], "fable", true],
+    ["and leaves the account's other models", "seven_day_fable", [], "opus", false],
+    ["a full account window stops every model", "seven_day", [], "opus", true],
+    ["extra usage with room left carries a full window", "seven_day", [40], "opus", false],
+    ["spent extra usage does not", "seven_day", [100], "opus", true],
+    ["extra usage capped at zero does not", "seven_day", [0, "capped"], "opus", true],
+    ["spent extra usage alone stops nothing", "monthly_spend", [], "opus", false],
+  ] as const)("Claude: %s", (_name, full, [spend, capped], model, limited) => {
+    const claude = provider({
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          { ...window, id: full, usedPercent: 100 },
+          ...(spend === undefined ? [] : [{ ...window, id: "monthly_spend", usedPercent: spend }]),
+        ],
+        ...(capped ? { zeroSpendCap: true } : {}),
+      },
+    });
+    expect(exhaustedUsageWindow(claude, now, `claude-${model}-5-5`) !== undefined).toBe(limited);
+  });
+  it.each([
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
