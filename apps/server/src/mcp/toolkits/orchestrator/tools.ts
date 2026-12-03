@@ -491,7 +491,7 @@ const BoardTool = Tool.make("delivery_board", {
 
 const TaskTool = Tool.make("delivery_task", {
   description:
-    "One task: `get`, `edit` (body on drafts only), `move` to `lane` (e.g. queue, paused) or `board` (null: none; other repo needs `base`), `submit` a draft, `close` with `reason`, `discard` a draft; close and discard only when asked. Live or protected tasks need `force`.",
+    "One task: `get` includes the engine blocker and offered actions. `pause`, `resume`, `retry`, `deliver` and `discard` use preview then confirmation. `edit` (body on drafts only), `move` to `lane` or `board` (null: none; other repo needs `base`), `submit` a draft, `close` with `reason`. Close and discard only when asked. Guarded changes need `force`. Owner-only `repair-qa` previews enabling an existing independent seat (name `seat` and the authorizing person in `by`).",
   parameters: onBoard(BoardAgentTaskToolInput),
   success: BoardAgentTaskToolResult,
   failure: OrchestratorMcpFailure,

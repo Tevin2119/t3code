@@ -31,10 +31,21 @@ import * as Schema from "effect/Schema";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as Delivery from "./DeliveryService.ts";
-import { makeDeliveryPreviews } from "./deliveryPreviews.ts";
+import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const { readOrNull } = Delivery;
 
+const Run = Schema.Struct({
+  id: Schema.String,
+  state: Schema.String,
+  stage: readOrNull(Schema.String),
+  candidate: readOrNull(Schema.String),
+});
+const TaskStatus = Schema.Struct({
+  actions: readOrNull(Schema.Array(Schema.String)),
+  waitingOn: readOrNull(Schema.String),
+  blocker: readOrNull(Schema.String),
+});
 const Card = Schema.Struct({
   id: Schema.String,
   number: Schema.Number,
@@ -46,17 +57,56 @@ const Card = Schema.Struct({
   origin: readOrNull(Schema.String),
   updated: readOrNull(Schema.String),
   held: readOrNull(Schema.Boolean),
-  run: readOrNull(
-    Schema.Struct({ id: Schema.String, state: Schema.String, stage: readOrNull(Schema.String) }),
-  ),
+  run: readOrNull(Run),
   workers: readOrNull(Schema.Array(Schema.Unknown)),
   deployment: Schema.optional(Schema.Unknown),
   target: readOrNull(Schema.Struct({ repository: readOrNull(Schema.String) })),
   body: readOrNull(Schema.String),
+  ...TaskStatus.fields,
+  card: readOrNull(
+    Schema.Struct({
+      ...TaskStatus.fields,
+      set: readOrNull(Schema.String),
+      run: readOrNull(Run),
+      workers: readOrNull(Schema.Array(Schema.Unknown)),
+      deployment: Schema.optional(Schema.Unknown),
+    }),
+  ),
+  brief: readOrNull(
+    Schema.Struct({
+      why: readOrNull(Schema.String),
+      happened: readOrNull(Schema.Array(Schema.String)),
+    }),
+  ),
+  publishing: readOrNull(
+    Schema.Struct({
+      blockers: readOrNull(Schema.Array(Schema.String)),
+    }),
+  ),
 });
 type Card = typeof Card.Type;
 const decodeCard = Schema.decodeUnknownEffect(Card);
 const decodeCards = Schema.decodeUnknownEffect(Schema.Array(Card));
+const taskDetail = (card: Card, summary: BoardAgentTaskSummary): BoardAgentTask => {
+  const actions = card.actions ?? card.card?.actions;
+  const waitingOn = card.card?.waitingOn ?? card.waitingOn;
+  const blocker = card.brief?.why ?? card.card?.blocker ?? card.blocker;
+  const happened = card.brief?.happened;
+  const publishingBlockers = card.publishing?.blockers;
+  return {
+    ...summary,
+    body: card.body ?? null,
+    ...(actions == null ? {} : { actions: actions.slice(0, 24) }),
+    ...(waitingOn == null ? {} : { waitingOn }),
+    ...(blocker == null ? {} : { blocker: blocker.slice(0, 600) }),
+    ...(happened == null
+      ? {}
+      : { happened: happened.slice(0, 8).map((line) => line.slice(0, 600)) }),
+    ...(publishingBlockers == null
+      ? {}
+      : { publishingBlockers: publishingBlockers.slice(0, 8).map((line) => line.slice(0, 600)) }),
+  };
+};
 const decodeBoards = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -175,7 +225,14 @@ const summaryOf = (card: Card, protectedBoards: ReadonlySet<string>): BoardAgent
   origin: card.origin ?? null,
   updated: card.updated ?? null,
   held: card.held === true,
-  run: card.run ? { id: card.run.id, state: card.run.state, stage: card.run.stage ?? null } : null,
+  run: card.run
+    ? {
+        id: card.run.id,
+        state: card.run.state,
+        stage: card.run.stage ?? null,
+        ...(card.run.candidate === undefined ? {} : { candidate: card.run.candidate }),
+      }
+    : null,
   live: (card.run != null && LIVE_RUN.includes(card.run.state)) || (card.workers ?? []).length > 0,
   protected:
     (card.deployment !== undefined && card.deployment !== null) ||
@@ -262,7 +319,7 @@ export class BoardAgentTools extends Context.Service<
       scope: McpInvocationScope,
       input: BoardAgentBoardToolInput,
     ) => Effect.Effect<BoardAgentBoardToolResult, OrchestratorMcpFailure>;
-    /** `delivery_task`: one action on one task; close and discard after a dry run. */
+    /** `delivery_task`: inspect or act on one board task. */
     readonly task: (
       scope: McpInvocationScope,
       input: BoardAgentTaskToolInput,
@@ -348,7 +405,14 @@ const make = Effect.gen(function* () {
       return yield* engineFailure(read.failure);
     }
     const card = yield* decodeCard(read.success.body).pipe(Effect.mapError(incompatible));
-    return { card, summary: summaryOf(card, yield* protectedBoards) };
+    const state = {
+      ...card,
+      set: card.set ?? card.card?.set ?? null,
+      run: card.run ?? card.card?.run ?? null,
+      workers: card.workers ?? card.card?.workers ?? null,
+      deployment: card.deployment ?? card.card?.deployment,
+    };
+    return { card, summary: summaryOf(state, yield* protectedBoards) };
   });
   const taskOf = Effect.fn("BoardAgentTools.taskOf")(function* (id: string) {
     const found = yield* lookup(id);
@@ -356,9 +420,7 @@ const make = Effect.gen(function* () {
     return found;
   });
   const detail = (id: string) =>
-    taskOf(id).pipe(
-      Effect.map(({ card, summary }): BoardAgentTask => ({ ...summary, body: card.body ?? null })),
-    );
+    taskOf(id).pipe(Effect.map(({ card, summary }) => taskDetail(card, summary)));
 
   const search = Effect.fn("BoardAgentTools.search")(function* (
     filter: BoardAgentTaskFilter,
@@ -435,24 +497,31 @@ const make = Effect.gen(function* () {
   const oneAfterDryRun = Effect.fn("BoardAgentTools.oneAfterDryRun")(function* (
     input: BoardAgentTaskToolInput,
     binding: string,
-    skip: (task: BoardAgentTaskSummary) => string | null,
+    skip: (task: BoardAgentTaskSummary, card: Card) => string | null,
     act: (task: {
       card: Card;
       summary: BoardAgentTaskSummary;
     }) => Effect.Effect<unknown, OrchestratorMcpFailure>,
   ) {
     const found = yield* taskOf(input.task);
+    const snapshot = keyOf([
+      eligibilityOf(found.summary),
+      found.summary.updated,
+      found.summary.run,
+    ]);
     if (input.confirm !== true) {
-      const why = skip(found.summary);
+      const why = skip(found.summary, found.card);
       if (why !== null) return yield* invalid(why);
-      const token = yield* preview(binding, [[found.card.id, eligibilityOf(found.summary)]]);
-      return { ...found.summary, body: found.card.body ?? null, dryRunToken: token, next: NEXT };
+      const token = yield* preview(binding, [[found.card.id, snapshot]]);
+      return { ...taskDetail(found.card, found.summary), dryRunToken: token, next: NEXT };
     }
     const [[, before] = ["", ""]] = yield* confirmed(input.dryRunToken, binding);
-    if (eligibilityOf(found.summary) !== before)
+    if (snapshot !== before)
       return yield* invalid(
         `#${found.summary.number} changed since the dry run. Run it again and check it.`,
       );
+    const why = skip(found.summary, found.card);
+    if (why !== null) return yield* invalid(why);
     yield* act(found);
     return found;
   });
@@ -577,6 +646,55 @@ const make = Effect.gen(function* () {
           if (why !== null) return yield* invalid(why);
           yield* closeOne(by, found.card.id, reason);
           return yield* detail(id);
+        }
+        case "pause":
+        case "resume":
+        case "retry":
+        case "deliver": {
+          const action = input.action;
+          const done = yield* oneAfterDryRun(
+            input,
+            keyOf(["task-control", by, id, action, force === true]),
+            (summary, card) =>
+              guardOf(summary, force) ??
+              ((card.actions ?? card.card?.actions)?.includes(action)
+                ? null
+                : `#${summary.number} does not offer ${action} in its current state.`),
+            (found) =>
+              post(
+                `/api/tasks/${encodeURIComponent(found.card.id)}/control`,
+                { action, by },
+                Effect.succeed,
+              ),
+          );
+          return "dryRunToken" in done ? done : yield* detail(id);
+        }
+        case "repair-qa": {
+          const seat = yield* needs(input.seat, "seat");
+          const person = approverName(input.by);
+          if (person === null) return yield* invalid("Supply the authorizing person's name in by.");
+          const missingCandidate =
+            "QA repair needs an unheld, paused QA run with an exact candidate.";
+          const done = yield* oneAfterDryRun(
+            input,
+            keyOf(["repair-qa", by, id, seat, person, force === true]),
+            (summary) =>
+              guardOf(summary, force) ??
+              (summary.held ||
+              summary.run?.state !== "paused" ||
+              summary.run.stage !== "qa" ||
+              !COMMIT.test(summary.run.candidate ?? "")
+                ? missingCandidate
+                : null),
+            (found) => {
+              const run = found.summary.run;
+              if (!run?.candidate) return invalid(missingCandidate);
+              return delivery
+                .repairQa(run.id, { seat, candidate: run.candidate, by: person })
+                .pipe(Effect.mapError(engineFailure));
+            },
+          );
+          return "dryRunToken" in done ? done : yield* detail(id);
         }
         case "discard": {
           const done = yield* oneAfterDryRun(

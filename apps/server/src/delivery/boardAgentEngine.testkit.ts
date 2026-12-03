@@ -26,6 +26,7 @@ export interface AgentEngineTask {
   run: { id: string; state: string; stage: string | null } | null;
   repository: string | null;
   deployment: unknown;
+  detail?: Record<string, unknown>;
 }
 
 interface Board {
@@ -209,13 +210,17 @@ export function agentEngine() {
         .map(cardOf);
       return { status: 200, body: found };
     }
+    if (path === "/api/runs/run-qa/enable-qa-seat" && method === "POST") {
+      if (body.key !== KEY) return refuse(403, `the approval key ${String(body.key)} is wrong`);
+      return { status: 200, body: { enabled: true } };
+    }
     const taskRoute = /^\/api\/tasks\/([\w-]+)(?:\/([\w-]+))?$/.exec(path);
     const task = taskRoute ? tasks.get(taskRoute[1]!) : undefined;
     if (taskRoute && !task) return refuse(404, `no task ${taskRoute[1]}`);
     if (!task) return refuse(404, "not found");
     const action = taskRoute?.[2];
     if (method === "GET" && action === undefined)
-      return { status: 200, body: { ...cardOf(task), body: task.body } };
+      return { status: 200, body: { ...cardOf(task), body: task.body, ...task.detail } };
     if (method !== "POST") return refuse(404, "not found");
     switch (action) {
       case "edit": {
@@ -268,6 +273,10 @@ export function agentEngine() {
         return { status: 200, body: cardOf(task) };
       }
       case "control": {
+        if (body.action === "resume" && task.held) {
+          change(task, { held: false, lane: "in-work", detail: { actions: ["pause"] } });
+          return { status: 200, body: cardOf(task) };
+        }
         if (body.action !== "close") return refuse(400, "a control is one of: close");
         if (task.state === "draft") return refuse(409, "this task has not been submitted");
         if (task.state === "closed") return refuse(409, "this task is closed already.");

@@ -429,6 +429,10 @@ export class DeliveryService extends Context.Service<
     ) => Effect.Effect<DeploymentAgentWriteResult, DeliveryError>;
     readonly act: (input: DeliveryActInput) => Effect.Effect<DeliveryResponse, DeliveryError>;
     /** The engine's keyed PUT of a board's execution mode. Owner only; `act` only posts. */
+    readonly repairQa: (
+      run: string,
+      body: { readonly seat: string; readonly candidate: string; readonly by: string },
+    ) => Effect.Effect<DeliveryResponse, DeliveryError>;
     readonly setBoardExecution: (
       board: string,
       body: { readonly mode: string; readonly by: string; readonly key: string },
@@ -555,6 +559,7 @@ export const layerTestWithThreadIndex = (overrides: Partial<TestThreadIndex>) =>
       }),
       act: disabled,
       setBoardExecution: disabled,
+      repairQa: disabled,
       readDeployments: disabled,
       writeDeployments: disabled,
       nativeBuildAct: disabled,
@@ -2705,6 +2710,22 @@ const make = Effect.fn("DeliveryService.make")(function* (
         withoutEngineWords(input.body),
       ),
     ),
+    repairQa: Effect.fn("DeliveryService.repairQa")(function* (run, input) {
+      yield* requireOwner;
+      const key = yield* boardApprovalKey;
+      if (!key)
+        return yield* new DeliveryError({ reason: "refused", detail: NO_BOARD_APPROVAL_KEY });
+      if (input.by.includes(key) || input.seat.includes(key))
+        return yield* new DeliveryError({
+          reason: "invalid",
+          detail: "Name a QA seat and the authorizing person.",
+        });
+      const body = { ...input, key };
+      return yield* keyChecked(
+        body,
+        request("POST", `/api/runs/${encodeURIComponent(run)}/enable-qa-seat`, body),
+      ).pipe(withoutEngineWords(body));
+    }),
     setBoardExecution: Effect.fn("DeliveryService.setBoardExecution")((board, body) =>
       requireOwner.pipe(
         Effect.andThen(

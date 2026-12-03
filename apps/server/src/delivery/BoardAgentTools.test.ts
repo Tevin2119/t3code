@@ -1117,3 +1117,100 @@ it.effect("an agent links a board, saves its route and unlinks it, each previewe
     }),
   );
 });
+
+it.effect("reads the board's QA stop reason and resumes the same task after a preview", () => {
+  const engine = agentEngine();
+  const runState = { id: "run-qa", state: "paused", stage: "qa" };
+  const task = engine.addTask({
+    held: true,
+    lane: "paused",
+    detail: {
+      run: null,
+      actions: ["resume"],
+      card: { waitingOn: "person", run: runState, blocker: "paused by a person" },
+      brief: { why: "Paused by a person.", happened: ["Only one independent provider answered."] },
+      publishing: { blockers: ["no run of this task is approved"] },
+    },
+  });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const current = yield* tools.task(scope, { action: "get", task: task.id });
+      assert.deepEqual(current.run, runState);
+      assert.equal(current.blocker, "Paused by a person.");
+      assert.deepEqual(current.happened, ["Only one independent provider answered."]);
+      assert.deepEqual(current.publishingBlockers, ["no run of this task is approved"]);
+      assert.deepEqual(current.actions, ["resume"]);
+
+      const refused = yield* failureOf(tools.task(scope, { action: "retry", task: task.id }));
+      assert.include(refused.message, "does not offer retry");
+      const preview = yield* tools.task(scope, { action: "resume", task: task.id });
+      assert.deepEqual(engine.writes, []);
+      runState.stage = "review";
+      const stale = yield* failureOf(
+        tools.task(scope, {
+          action: "resume",
+          task: task.id,
+          confirm: true,
+          dryRunToken: preview.dryRunToken!,
+        }),
+      );
+      assert.include(stale.message, "changed since the dry run");
+      assert.deepEqual(engine.writes, []);
+      const fresh = yield* tools.task(scope, { action: "resume", task: task.id });
+      const result = yield* tools.task(scope, {
+        action: "resume",
+        task: task.id,
+        confirm: true,
+        dryRunToken: fresh.dryRunToken!,
+      });
+      assert.isFalse(result.held);
+      assert.deepEqual(engine.writes, [
+        {
+          path: `/api/tasks/${task.id}/control`,
+          body: { action: "resume", by: BY },
+        },
+      ]);
+    }),
+  );
+});
+
+it.effect("repairs the existing pinned QA run through the engine owner operation", () => {
+  const engine = agentEngine();
+  const candidate = "a".repeat(40);
+  const task = engine.addTask({
+    held: false,
+    detail: { card: { run: { id: "run-qa", state: "paused", stage: "qa", candidate } } },
+  });
+  const request = {
+    action: "repair-qa",
+    task: task.id,
+    seat: "qa-validate",
+    by: "Taylor Owner",
+  } as const;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey(engine.key);
+      const tools = yield* BoardAgentTools;
+      const preview = yield* tools.task(scope, request);
+      assert.equal(preview.run?.candidate, candidate);
+      assert.deepEqual(engine.writes, []);
+      const repaired = yield* tools.task(scope, {
+        ...request,
+        confirm: true,
+        dryRunToken: preview.dryRunToken!,
+      });
+      assert.equal(repaired.run?.id, "run-qa");
+      assert.deepEqual(engine.writes, [
+        {
+          path: "/api/runs/run-qa/enable-qa-seat",
+          body: { seat: "qa-validate", candidate, by: "Taylor Owner", key: engine.key },
+        },
+      ]);
+      assert.notInclude(JSON.stringify(repaired), engine.key);
+    }),
+  );
+});
