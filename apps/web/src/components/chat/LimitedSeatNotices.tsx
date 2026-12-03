@@ -62,7 +62,7 @@ export function useLimitedSeatBannerItems(
           undefined,
           resolve,
         );
-        return time ? resolve(msg("Resets {time}", { time })) : null;
+        return time ? resolve(msg`Resets ${{ time }}`) : null;
       },
     },
     resolve,

@@ -1,4 +1,4 @@
-import { T, Var, useGT } from "gt-react";
+import { T, Var, useGT, plural, part } from "gt-react";
 import { LinkedMovesButton } from "./LinkedTaskMoves";
 import { DndContext } from "@dnd-kit/core";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -166,7 +166,7 @@ export function LinkedBoardPage(props: {
             boardPicker={
               showingBoard && boardRead.board ? (
                 <BoardPicker
-                  label={gt("Board")}
+                  label={gt`Board`}
                   marker="linked-board"
                   items={pickerItems}
                   value={`linked:${boardId}`}
@@ -374,15 +374,11 @@ function LinkedBoardRow(props: {
         <span className="line-clamp-2 text-xs text-muted-foreground">{board.description}</span>
       ) : null}
       <span className="text-xs text-muted-foreground">
-        {gt("{count, plural, one {{count} task} other {{count} tasks}}", {
-          count: board.counts.tasks,
-        })}
+        {gt`${plural({ count: board.counts.tasks }, { one: part`${{ count: board.counts.tasks }} task`, other: part`${{ count: board.counts.tasks }} tasks` })}`}
         {board.counts.waitingOnYou > 0
-          ? gt(" · {count} waiting on you", { count: board.counts.waitingOnYou })
+          ? gt` · ${{ count: board.counts.waitingOnYou }} waiting on you`
           : ""}
-        {board.counts.questions > 0
-          ? gt(" · {count} questions", { count: board.counts.questions })
-          : ""}
+        {board.counts.questions > 0 ? gt` · ${{ count: board.counts.questions }} questions` : ""}
       </span>
     </button>
   );

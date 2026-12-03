@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import type { DeliveryCard } from "./delivery";
 
@@ -17,16 +17,16 @@ export type WorkStage = (typeof WORK_STAGES)[number];
 const UNKNOWN_STAGE = "unknown" as const;
 export type CardStage = WorkStage | typeof UNKNOWN_STAGE;
 
-export const WORK_STAGE_TITLE: Readonly<Record<CardStage, string>> = {
-  triage: msg("Triage", { $context: "a stage of a board task, where it is sorted and prepared" }),
-  plan: msg("Plan", { $context: "noun, a stage of a board task where the plan is made" }),
-  build: msg("Build", { $context: "noun, a stage of a board task where the work is built" }),
-  checks: msg("Checks", { $context: "noun, a stage of a board task where tests and checks run" }),
-  review: msg("Review", { $context: "noun, a stage of a board task where the work is reviewed" }),
-  qa: msg("QA", { $context: "a stage of a board task: independent quality assurance" }),
-  [UNKNOWN_STAGE]: msg("Stage not known", {
-    $context: "heading for board tasks in work whose stage the engine did not report",
-  }),
+export const WORK_STAGE_TITLE: Readonly<Record<CardStage, string | Msg>> = {
+  triage: msg({ context: "a stage of a board task, where it is sorted and prepared" })`Triage`,
+  plan: msg({ context: "noun, a stage of a board task where the plan is made" })`Plan`,
+  build: msg({ context: "noun, a stage of a board task where the work is built" })`Build`,
+  checks: msg({ context: "noun, a stage of a board task where tests and checks run" })`Checks`,
+  review: msg({ context: "noun, a stage of a board task where the work is reviewed" })`Review`,
+  qa: msg({ context: "a stage of a board task: independent quality assurance" })`QA`,
+  [UNKNOWN_STAGE]: msg({
+    context: "heading for board tasks in work whose stage the engine did not report",
+  })`Stage not known`,
 };
 
 /**

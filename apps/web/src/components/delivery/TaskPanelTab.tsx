@@ -32,7 +32,7 @@ function Deployment(props: { readonly board: BoardTask; readonly task: TaskView 
           }}
         />
       ) : null}
-      <TaskDisclosure title={gt("Pull request")}>
+      <TaskDisclosure title={gt`Pull request`}>
         {task.publications.length > 0 || task.state === "approved" ? (
           <div className="flex flex-col gap-2" data-task-publication>
             <PublicationRows task={task} />
@@ -57,7 +57,7 @@ function Deployment(props: { readonly board: BoardTask; readonly task: TaskView 
           </div>
         )}
       </TaskDisclosure>
-      <TaskDisclosure title={gt("Deployments")}>
+      <TaskDisclosure title={gt`Deployments`}>
         <TaskDeploymentsPanel card={task.card} stale={board.stale} />
       </TaskDisclosure>
     </div>

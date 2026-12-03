@@ -91,7 +91,7 @@ export const CardFace = memo(function CardFace(props: {
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-1.5">
-          <Age at={card.updated} now={props.now} label={gt("Last changed")} />
+          <Age at={card.updated} now={props.now} label={gt`Last changed`} />
           {props.menu}
         </span>
       </div>
@@ -176,7 +176,7 @@ function DraggableCard(props: {
                 render={
                   <button
                     type="button"
-                    aria-label={gt("What can be done with #{number}", { number: card.number })}
+                    aria-label={gt`What can be done with #${{ number: card.number }}`}
                     className="flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
                     onClick={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
@@ -212,7 +212,7 @@ function QueueSlotsNote() {
   const gt = useGT();
   return (
     <p className="px-1 text-3xs text-muted-foreground" data-queue-slots-note>
-      {gt("This engine does not report the slots or who holds them yet. The order is its own.")}
+      {gt`This engine does not report the slots or who holds them yet. The order is its own.`}
     </p>
   );
 }
@@ -286,7 +286,7 @@ export function Lane(props: {
         <button
           type="button"
           onClick={props.onToggle}
-          aria-label={gt("Open {title}", { title })}
+          aria-label={gt`Open ${{ title }}`}
           className="flex flex-1 cursor-pointer flex-col items-center gap-2 py-2 text-xs text-muted-foreground"
         >
           <span className="font-mono" data-lane-count>
@@ -331,7 +331,7 @@ export function Lane(props: {
         <button
           type="button"
           onClick={props.onToggle}
-          aria-label={gt("Fold {title}", { title })}
+          aria-label={gt`Fold ${{ title }}`}
           className="ml-auto flex size-4 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
         >
           <ChevronsLeftRightIcon className="size-3" />

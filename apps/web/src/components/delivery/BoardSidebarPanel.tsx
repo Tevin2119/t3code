@@ -289,9 +289,7 @@ function BoardTaskFacts(props: { readonly value: OpenBoardTask | null }) {
             {taskHasLineage(board) ? (
               <ThreadDetailsSection
                 headingId={`task-lineage-${task.id}`}
-                title={gt("Lineage", {
-                  $context: "thread details section: parent and child agents",
-                })}
+                title={gt({ context: "thread details section: parent and child agents" })`Lineage`}
               >
                 <TaskLineage />
               </ThreadDetailsSection>
@@ -301,10 +299,10 @@ function BoardTaskFacts(props: { readonly value: OpenBoardTask | null }) {
         ) : (
           <p className="px-3 text-xs text-sidebar-muted-foreground" role="status">
             {read?.error
-              ? gt("The engine did not answer.")
+              ? gt`The engine did not answer.`
               : !read || read.isPending
-                ? gt("Reading the task...")
-                : gt("There is no such task.")}
+                ? gt`Reading the task...`
+                : gt`There is no such task.`}
           </p>
         )}
       </SidebarGroup>
@@ -494,7 +492,7 @@ function EnvironmentBoardSidebar({
       <div className="flex">
         <Button size="sm" variant="ghost" onClick={backToBoard} data-board-panel-back>
           <ArrowLeftIcon />
-          {gt("Back to board")}
+          {gt`Back to board`}
         </Button>
       </div>
     </SidebarGroup>
@@ -807,7 +805,7 @@ function EnvironmentBoardSidebar({
           <Group
             environmentId={environmentId}
             name="tasks"
-            title={gt("Tasks")}
+            title={gt`Tasks`}
             count={kept.length}
             defaultFolded
           >

@@ -17,9 +17,9 @@ export function TaskRelatedThreads() {
   return (
     <ThreadDetailsSection
       headingId={`task-related-threads-${task.id}`}
-      title={gt("Related threads", {
-        $context: "thread details section: side chats and threads linked to a board task",
-      })}
+      title={gt({
+        context: "thread details section: side chats and threads linked to a board task",
+      })`Related threads`}
       data-task-related-threads
     >
       <TaskRelatedThreadRows

@@ -1,5 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { LockIcon, UsersIcon } from "lucide-react";
 
 import { describeEffective, parseSessionEffective } from "../../lib/deliverySeats";
@@ -63,10 +63,7 @@ export function TeamBadge(props: {
                 className="min-w-0"
                 aria-label={
                   props.boardOwned
-                    ? gt(
-                        "{count, plural, =1 {1 seat in this task's team} other {{count} seats in this task's team}}",
-                        { count: lineup.participants.length },
-                      )
+                    ? gt`${plural({ count: lineup.participants.length }, { "=1": "1 seat in this task's team", other: part`${{ count: lineup.participants.length }} seats in this task's team` })}`
                     : `${lineup.participants.length} participants receive the next message`
                 }
                 data-delivery-team-badge="participants"
@@ -85,11 +82,9 @@ export function TeamBadge(props: {
           <PopoverPopup align="start" className="w-[min(36rem,calc(100vw-2rem))]">
             {props.boardOwned ? (
               <>
-                <PopoverTitle>{gt("This task's team")}</PopoverTitle>
+                <PopoverTitle>{gt`This task's team`}</PopoverTitle>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {gt(
-                    "The board picks these seats and their models. While the engine does the task's work, your messages here go to the task's lead alone.",
-                  )}
+                  {gt`The board picks these seats and their models. While the engine does the task's work, your messages here go to the task's lead alone.`}
                 </p>
               </>
             ) : (

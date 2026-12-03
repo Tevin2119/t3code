@@ -6,10 +6,10 @@ import { parseCard, type CouncilSeat, type TaskView } from "../../lib/delivery";
 import { SeatThreadRow, TaskPipelineStrip } from "./TaskTeamActivity";
 
 const mock = vi.hoisted(() => ({ tooltips: [] as Array<Record<string, unknown>> }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useMessages: () => (text: string) => text,
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mFallback };
+});
 const catalog = {
   entries: [
     {

@@ -14,6 +14,6 @@ export function getThreadModelDisabledReason(
   if (deliveryReason) return deliveryReason;
   const reason = getStartedThreadModelChangeBlockReason(input, resolve);
   return reason
-    ? resolve(msg("{reason} Start a new thread to use this model.", { reason: reason.description }))
+    ? resolve(msg`${{ reason: reason.description }} Start a new thread to use this model.`)
     : null;
 }

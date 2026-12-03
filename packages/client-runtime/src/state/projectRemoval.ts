@@ -7,8 +7,8 @@ import {
 } from "@t3tools/contracts";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, plural, part } from "gt-i18n";
+import type { M } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -106,7 +106,7 @@ export function planProjectRemoval<
     /** The members' board task conversations already archived, which are kept: `archivedServerOwnedThreadCount`. */
     readonly archivedServerOwnedThreadCount?: number;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   const { members, groupMemberCount, hasOtherMembers, displayName, threads } = options;
   const memberKeys = new Set(members.map((member) => `${member.environmentId}:${member.id}`));
@@ -127,34 +127,34 @@ export function planProjectRemoval<
     threadCount > 0
       ? targetKind === "checkout"
         ? resolve(
-            msg(
-              '{count, plural, one {Remove checkout "{label}" and delete its {count} thread?} other {Remove checkout "{label}" and delete its {count} threads?}}',
-              { count: threadCount, label: targetLabel },
-            ),
+            msg`${plural(
+              { count: threadCount },
+              {
+                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
+                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              '{count, plural, one {Remove project "{label}" and delete its {count} thread?} other {Remove project "{label}" and delete its {count} threads?}}',
-              { count: threadCount, label: targetLabel },
-            ),
+            msg`${plural(
+              { count: threadCount },
+              {
+                one: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
+                other: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
+              },
+            )}`,
           )
       : targetKind === "checkout"
-        ? resolve(msg('Remove checkout "{label}"?', { label: targetLabel }))
-        : resolve(msg('Remove project "{label}"?', { label: targetLabel })),
+        ? resolve(msg`Remove checkout "${{ label: targetLabel }}"?`)
+        : resolve(msg`Remove project "${{ label: targetLabel }}"?`),
     ...(singleMember
       ? [
-          resolve(msg("Path: {path}", { path: singleMember.workspaceRoot })),
+          resolve(msg`Path: ${{ path: singleMember.workspaceRoot }}`),
           ...(singleMember.environmentLabel
-            ? [
-                resolve(
-                  msg("Environment: {environment}", {
-                    environment: singleMember.environmentLabel,
-                  }),
-                ),
-              ]
+            ? [resolve(msg`Environment: ${{ environment: singleMember.environmentLabel }}`)]
             : []),
         ]
-      : [resolve(msg("This removes {count} grouped project entries.", { count: members.length }))]),
+      : [resolve(msg`This removes ${{ count: members.length }} grouped project entries.`)]),
     ...(threadCount > 0
       ? [
           resolve(
@@ -173,10 +173,7 @@ export function planProjectRemoval<
     ...(keptCount > 0
       ? [
           resolve(
-            msg(
-              "{count, plural, one {{count} conversation started by a board or the engine is archived, not deleted.} other {{count} conversations started by a board or the engine are archived, not deleted.}} Board and engine conversations already archived are kept.",
-              { count: keptCount },
-            ),
+            msg`${plural({ count: keptCount }, { one: part`${{ count: keptCount }} conversation started by a board or the engine is archived, not deleted.`, other: part`${{ count: keptCount }} conversations started by a board or the engine are archived, not deleted.` })} Board and engine conversations already archived are kept.`,
           ),
         ]
       : // With none active that sentence is absent, and "any archived threads are deleted" would
@@ -184,10 +181,7 @@ export function planProjectRemoval<
         archivedKeptCount > 0
         ? [
             resolve(
-              msg(
-                "{count, plural, one {{count} archived conversation started by a board is kept, not deleted.} other {{count} archived conversations started by a board are kept, not deleted.}}",
-                { count: archivedKeptCount },
-              ),
+              msg`${plural({ count: archivedKeptCount }, { one: part`${{ count: archivedKeptCount }} archived conversation started by a board is kept, not deleted.`, other: part`${{ count: archivedKeptCount }} archived conversations started by a board are kept, not deleted.` })}`,
             ),
           ]
         : []),

@@ -6,6 +6,7 @@ import {
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpScheduledTask,
+  OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
 
@@ -57,6 +58,20 @@ describe("orchestrator MCP contracts", () => {
       failureReason: "The provider could not start.",
     });
     expect(result).toHaveProperty("failureReason", "The provider could not start.");
+  });
+
+  it("preserves Unicode whitespace in a thread import bundle's branch name", () => {
+    const schema = Schema.Struct({ bundle: OrchestratorMcpThreadImportInput.fields.bundle });
+    const request = {
+      bundle: {
+        attachmentId: "bundle",
+        branch: "\u00a0topic\u00a0",
+        tip: "a".repeat(40),
+        snapshot: "b".repeat(40),
+      },
+    };
+    expect(Schema.encodeSync(schema)(request)).toEqual(request);
+    expect(Schema.decodeSync(schema)(request)).toEqual(request);
   });
 
   it("decodes cross-provider delegated task requests and durable results", () => {

@@ -83,7 +83,7 @@ export function LinkedTaskPage(props: {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-linked-task={props.taskId}>
       <WorkspacePageHeader electron={isElectron}>
-        <WorkspaceBreadcrumb ariaLabel={gt("Thread breadcrumb")} className="min-w-0 flex-1">
+        <WorkspaceBreadcrumb ariaLabel={gt`Thread breadcrumb`} className="min-w-0 flex-1">
           <WorkspaceBreadcrumbItem>
             <button
               type="button"
@@ -104,7 +104,7 @@ export function LinkedTaskPage(props: {
           <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
             <h2 className="min-w-0">
               <WorkspaceBreadcrumbText>
-                {task ? `#${task.number} ${task.title}` : gt("Task")}
+                {task ? `#${task.number} ${task.title}` : gt`Task`}
               </WorkspaceBreadcrumbText>
             </h2>
           </WorkspaceBreadcrumbItem>
@@ -135,7 +135,7 @@ export function LinkedTaskPage(props: {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt("Refresh task")}
+            aria-label={gt`Refresh task`}
             disabled={read.isPending}
             onClick={read.refresh}
             data-linked-task-refresh
@@ -181,8 +181,8 @@ export function LinkedTaskPage(props: {
       {!task || !data ? (
         <p className="p-6 text-sm text-muted-foreground" role="status">
           {props.environmentId === null
-            ? gt("This environment is unavailable. Choose an added environment.")
-            : gt("Reading the task...")}
+            ? gt`This environment is unavailable. Choose an added environment.`
+            : gt`Reading the task...`}
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -246,8 +246,8 @@ export function LinkedTaskPage(props: {
             data-linked-cannot-act
           >
             {props.readOnly
-              ? gt("This link is read-only.")
-              : gt("This connection cannot act on tasks on that machine.")}
+              ? gt`This link is read-only.`
+              : gt`This connection cannot act on tasks on that machine.`}
           </p>
         )
       ) : null}
@@ -276,33 +276,33 @@ function LinkedTaskFacts(props: {
   return (
     <section className="flex min-w-0 flex-col gap-2" data-linked-task-facts>
       <h2 className="text-sm font-medium break-words">
-        {card ? `#${card.number} ${card.title}` : gt("Task")}
+        {card ? `#${card.number} ${card.title}` : gt`Task`}
       </h2>
       {props.body ? <p className="text-sm break-words whitespace-pre-wrap">{props.body}</p> : null}
       {card ? (
         <div className="flex flex-col gap-1">
-          <Row label={gt("Stage")}>
+          <Row label={gt`Stage`}>
             <span data-linked-task-stage>{props.stage}</span>
           </Row>
-          <Row label={gt("Priority")}>
+          <Row label={gt`Priority`}>
             <PriorityPill priority={card.priority} by={card.priorityBy} />
           </Row>
-          <Row label={gt("Now")}>
+          <Row label={gt`Now`}>
             <WaitingOn card={card} />
           </Row>
           {card.blocker ? (
-            <Row label={gt("Blocked by")}>
+            <Row label={gt`Blocked by`}>
               <span className="text-xs text-muted-foreground">{card.blocker}</span>
             </Row>
           ) : null}
           {card.tags.length > 0 ? (
-            <Row label={gt("Tags")}>
+            <Row label={gt`Tags`}>
               <TagList tags={card.tags} />
             </Row>
           ) : null}
-          <Row label={gt("Owner")}>{card.owner || "nobody"}</Row>
-          <Row label={gt("Last changed")}>
-            <Age at={card.updated} now={now} label={gt("Last changed")} />
+          <Row label={gt`Owner`}>{card.owner || "nobody"}</Row>
+          <Row label={gt`Last changed`}>
+            <Age at={card.updated} now={now} label={gt`Last changed`} />
           </Row>
         </div>
       ) : null}
@@ -372,7 +372,7 @@ function LinkedQuestion(props: {
         <div className="flex flex-col gap-2">
           {option === null ? (
             <Textarea
-              aria-label={gt("Reply to question {question}", { question: props.question.seq })}
+              aria-label={gt`Reply to question ${{ question: props.question.seq }}`}
               value={text}
               disabled={props.busy}
               onChange={(event) => setText(event.target.value)}
@@ -433,7 +433,7 @@ function LinkedMessage(props: {
       <Avatar
         name={message.by}
         seat={!mine}
-        detail={mine ? message.by : gt("{author}, team", { author: message.by })}
+        detail={mine ? message.by : gt`${{ author: message.by }}, team`}
       />
       <div
         className={`flex min-w-0 flex-col gap-1 rounded-lg border border-border px-3 py-2 text-sm ${
@@ -475,10 +475,8 @@ function LinkedComposer(props: {
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t border-border p-3" data-linked-composer>
       <Textarea
-        aria-label={gt("Write to the task")}
-        placeholder={gt(
-          "Write to the task: a message for the record, or an instruction for the work",
-        )}
+        aria-label={gt`Write to the task`}
+        placeholder={gt`Write to the task: a message for the record, or an instruction for the work`}
         value={text}
         disabled={props.busy}
         onChange={(event) => setText(event.target.value)}

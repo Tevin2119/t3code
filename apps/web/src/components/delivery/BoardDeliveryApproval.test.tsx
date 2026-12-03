@@ -11,13 +11,11 @@ const state = vi.hoisted(() => ({
   allowed: true,
   person: "QA person",
 }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useGT:
-    () =>
-    (text: string, vars: Record<string, string> = {}) =>
-      text.replace(/\{(\w+)\}/g, (_, key: string) => vars[key] ?? ""),
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const sourceGT = await (await import("gt-react/testing")).getGT();
+  return { ...gt, useGT: () => sourceGT };
+});
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => state.allowed }));
 vi.mock("../RelativeTime", () => ({
   RelativeTime: ({ timestamp }: { timestamp: string }) => `when ${timestamp}`,

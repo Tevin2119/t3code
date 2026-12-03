@@ -33,7 +33,7 @@ export function useTaskSideChat(thread: ScopedThreadRef | null): (() => void) | 
       modelSelection: undefined,
     }),
     onError: (description) =>
-      toastManager.add({ type: "error", title: gt("Could not start a side chat"), description }),
+      toastManager.add({ type: "error", title: gt`Could not start a side chat`, description }),
   });
   return sideChat.available ? () => void sideChat.open() : null;
 }

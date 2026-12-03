@@ -115,7 +115,7 @@ export function SeatThreadRow(props: {
     completedAt: live ? null : (seat.live?.updated ?? null),
   };
   const detail = seat.cutByT3
-    ? m(msg("{stage} cut short by a T3 restart, needs you", { stage: seat.cutByT3 }))
+    ? m(msg`${{ stage: seat.cutByT3 }} cut short by a T3 restart, needs you`)
     : seat.blockedBy
       ? `waits for ${seat.blockedBy}`
       : seat.verdict

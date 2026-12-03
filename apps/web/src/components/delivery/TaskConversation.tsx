@@ -58,7 +58,7 @@ function QueueReason(props: { readonly task: TaskView }) {
         <QueueLine card={props.task.card} place={wait.place} />
       ) : (
         <p className="text-2xs text-muted-foreground">
-          {gt("This engine does not report the slots or who holds them yet. The order is its own.")}
+          {gt`This engine does not report the slots or who holds them yet. The order is its own.`}
         </p>
       )}
       {wait.blocker ? <p className="text-xs text-muted-foreground">{wait.blocker}</p> : null}
@@ -79,12 +79,8 @@ function ConversationWaiting(props: { readonly task: TaskView; readonly why: "dr
       {props.why === "queued" ? <QueueReason task={props.task} /> : null}
       <p className="text-xs text-muted-foreground" role="status">
         {props.why === "queued"
-          ? gt(
-              "The team's conversation starts when this task gets a slot. There is nothing to answer yet.",
-            )
-          : gt(
-              "The team's conversation starts when this task is started. There is nothing to answer yet.",
-            )}
+          ? gt`The team's conversation starts when this task gets a slot. There is nothing to answer yet.`
+          : gt`The team's conversation starts when this task is started. There is nothing to answer yet.`}
       </p>
     </div>
   );
@@ -100,7 +96,7 @@ function ConversationElsewhere(props: { readonly task: TaskView }) {
     >
       <TaskText task={props.task} />
       <p className="text-xs text-muted-foreground" role="status">
-        {gt("This task is worked on another machine, or is on its way there.")}
+        {gt`This task is worked on another machine, or is on its way there.`}
       </p>
     </div>
   );
@@ -119,9 +115,9 @@ function ConversationFailed(props: { readonly attempt: number; readonly onRetry:
   }, [retried, props]);
   return retried ? (
     <div className="flex flex-col items-start gap-2 p-4" role="alert">
-      <p className="text-sm">{gt("The conversation could not be shown.")}</p>
+      <p className="text-sm">{gt`The conversation could not be shown.`}</p>
       <Button size="xs" variant="outline" onClick={props.onRetry}>
-        {gt("Try again")}
+        {gt`Try again`}
       </Button>
     </div>
   ) : null;
@@ -142,7 +138,7 @@ function TaskBar(props: { readonly onBack: () => void }) {
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label={gt("Back to board")}
+          aria-label={gt`Back to board`}
           onClick={props.onBack}
         >
           <ArrowLeftIcon />
@@ -179,7 +175,7 @@ function SteerComposer(props: { readonly steer: (text: string) => Promise<boolea
     >
       <div className="min-w-0 flex-1">
         <Textarea
-          aria-label={gt("Message this task")}
+          aria-label={gt`Message this task`}
           size="sm"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -191,7 +187,7 @@ function SteerComposer(props: { readonly steer: (text: string) => Promise<boolea
         />
       </div>
       <Button type="submit" size="sm" disabled={sending || text.trim() === ""}>
-        {gt("Send", { $context: "verb, sends a message" })}
+        {gt({ context: "verb, sends a message" })`Send`}
       </Button>
     </form>
   );
@@ -213,7 +209,7 @@ function TaskPage(props: {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" data-task-page>
       <div className="shrink-0">
         <WorkspacePageHeader electron={isElectron}>
-          <WorkspaceBreadcrumb ariaLabel={gt("Thread breadcrumb")} className="min-w-0 flex-1">
+          <WorkspaceBreadcrumb ariaLabel={gt`Thread breadcrumb`} className="min-w-0 flex-1">
             <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
               <h2 className="min-w-0">
                 <WorkspaceBreadcrumbText>{props.title}</WorkspaceBreadcrumbText>
@@ -255,9 +251,7 @@ function OpenConversation(props: {
           role="status"
           data-task-conversation-offline
         >
-          {gt(
-            "T3 is not running, so the conversation is not available. It resumes when T3 is back. The engine keeps recording and nothing is cancelled.",
-          )}
+          {gt`T3 is not running, so the conversation is not available. It resumes when T3 is back. The engine keeps recording and nothing is cancelled.`}
         </p>
       ) : null}
     </>
@@ -270,7 +264,7 @@ function OpenConversation(props: {
   );
   const loading = (
     <p role="status" className="p-4 text-sm text-muted-foreground">
-      {gt("Loading the conversation...")}
+      {gt`Loading the conversation...`}
     </p>
   );
   return (
@@ -292,9 +286,7 @@ function OpenConversation(props: {
                 <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
                   <TaskText task={props.task} />
                   <p role="status" className="text-xs text-muted-foreground">
-                    {gt(
-                      "This conversation is loading or is not available here. The task's facts beside it stand.",
-                    )}
+                    {gt`This conversation is loading or is not available here. The task's facts beside it stand.`}
                   </p>
                 </div>,
               )}
@@ -361,16 +353,14 @@ export function TaskConversation(props: {
         >
           <TaskText task={task} />
           <p className="text-xs text-muted-foreground" role="status">
-            {gt(
-              "No conversation is linked to this task yet. The engine's log stands in until one is.",
-            )}{" "}
+            {gt`No conversation is linked to this task yet. The engine's log stands in until one is.`}{" "}
             <button
               type="button"
               className="cursor-pointer text-primary underline-offset-2 hover:underline"
               onClick={chrome.showLog}
               data-task-open-log
             >
-              {gt("Open the engine log")}
+              {gt`Open the engine log`}
             </button>
           </p>
         </div>,

@@ -32,7 +32,7 @@ export function BoardExecutionControls(props: {
   readonly board: string;
 }) {
   const gt = useGT();
-  const labels = { engine: gt("Engine workers"), t3: gt("T3 threads") };
+  const labels = { engine: gt`Engine workers`, t3: gt`T3 threads` };
   const read = useDeliveryRead(props.environmentId, `/api/boards/${props.board}/execution`);
   const control = useSavedKeyEngineControl(props.environmentId);
   const serve = useServe(props.environmentId);
@@ -92,7 +92,7 @@ export function BoardExecutionControls(props: {
   };
 
   return (
-    <section className="min-w-0 space-y-2" aria-label={gt("Board execution")} data-board-execution>
+    <section className="min-w-0 space-y-2" aria-label={gt`Board execution`} data-board-execution>
       <h3 className="text-sm font-medium">
         <T>Board execution</T>
       </h3>
@@ -110,9 +110,9 @@ export function BoardExecutionControls(props: {
             if ((value === "engine" || value === "t3") && value !== current) preview(value);
           }}
         >
-          <SelectTrigger aria-label={gt("Who runs this board's model steps")} size="sm">
-            <SelectValue placeholder={gt("Not reported")}>
-              {current ? labels[current] : gt("Not reported")}
+          <SelectTrigger aria-label={gt`Who runs this board's model steps`} size="sm">
+            <SelectValue placeholder={gt`Not reported`}>
+              {current ? labels[current] : gt`Not reported`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -140,12 +140,12 @@ export function BoardExecutionControls(props: {
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {pending.mode === "t3"
-                  ? gt("New runs on this board take their model steps in T3 threads.")
-                  : gt("New runs on this board take their model steps in the engine's workers.")}
+                  ? gt`New runs on this board take their model steps in T3 threads.`
+                  : gt`New runs on this board take their model steps in the engine's workers.`}
               </AlertDialogDescription>
               <Input
-                aria-label={gt("Your name")}
-                placeholder={gt("Your name")}
+                aria-label={gt`Your name`}
+                placeholder={gt`Your name`}
                 autoComplete="name"
                 value={name}
                 disabled={busy}
@@ -158,7 +158,7 @@ export function BoardExecutionControls(props: {
                 <T>Cancel</T>
               </AlertDialogClose>
               <Button disabled={!control.usable || busy || !name.trim()} onClick={confirm}>
-                {busy ? gt("Saving…") : gt("Switch to {mode}", { mode: labels[pending.mode] })}
+                {busy ? gt`Saving…` : gt`Switch to ${{ mode: labels[pending.mode] }}`}
               </Button>
             </AlertDialogFooter>
           </AlertDialogPopup>
