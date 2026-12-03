@@ -1645,6 +1645,10 @@ export function savedMoveIndex(
   return index < 0 ? toIndex : index;
 }
 
+export function isRightPanelOpen(ref: ScopedThreadRef | null): boolean {
+  return selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).isOpen;
+}
+
 export function selectThreadPanelVisibility(
   byThreadKey: Record<string, ThreadPanelVisibility>,
   ref: ScopedThreadRef | null | undefined,

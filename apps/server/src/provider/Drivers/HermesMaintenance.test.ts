@@ -92,6 +92,9 @@ const layerSpawner = (
           exitCode: hangs
             ? Effect.never
             : Effect.succeed(ChildProcessSpawner.ExitCode(result.code)),
+          exitStatus: hangs
+            ? Effect.never
+            : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(result.code) }),
           isRunning: Effect.succeed(hangs),
           // Mirrors the real spawner: SIGTERM is ignored, and only forceKillAfter escalates.
           kill: () =>
