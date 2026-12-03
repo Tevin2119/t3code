@@ -13,6 +13,7 @@ const start = () =>
     sessionSetupResult: { sessionId: "native-session" },
     modelConfigId: undefined,
   });
+const session = { level: "high", levels: ["low", "high"] };
 const prompt = { prompt: [{ type: "text" as const, text: "Do the requested work." }] };
 
 it.effect("a successful ACP stop reason cannot hide a failed native turn receipt", () =>
@@ -110,6 +111,60 @@ it.effect("a Hermes session already on the picked model is not asked to switch t
           Effect.fail(
             new EffectAcpErrors.AcpTransportError({ detail: "refused", cause: undefined }),
           ),
+      }),
+    ),
+  ),
+);
+
+it.effect("a DeepSeek session is set to low reasoning unless a person picked a level", () =>
+  Effect.gen(function* () {
+    const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+    const select = (reasoning?: string) =>
+      forkModelSelection("deepseek")({
+        runtime,
+        startResult: {
+          sessionId: "native-session",
+          initializeResult: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+          sessionSetupResult: { sessionId: "native-session" },
+          modelConfigId: undefined,
+        },
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("deepseek"),
+          model: "deepseek-v4-flash",
+          ...(reasoning ? { options: [{ id: "reasoning_effort", value: reasoning }] } : {}),
+        },
+      }).pipe(Effect.result);
+
+    session.levels = ["low", "high"];
+    assert.strictEqual((yield* select())._tag, "Success");
+    assert.strictEqual(session.level, "low");
+    assert.strictEqual((yield* select("high"))._tag, "Success");
+    assert.strictEqual(session.level, "high");
+    yield* select("harness-default");
+    assert.strictEqual(session.level, "high");
+
+    // A model without the level still opens when nobody picked it; a picked level must apply.
+    session.levels = ["high", "max"];
+    assert.strictEqual((yield* select())._tag, "Success");
+    assert.strictEqual(session.level, "high");
+    assert.strictEqual((yield* select("low"))._tag, "Failure");
+  }).pipe(
+    Effect.provide(
+      Layer.mock(AcpSessionRuntime.AcpSessionRuntime)({
+        getConfigOptions: Effect.sync(() => [
+          {
+            id: "reasoning_effort",
+            name: "Reasoning effort",
+            type: "select" as const,
+            currentValue: session.level,
+            options: session.levels.map((value) => ({ value, name: value })),
+          },
+        ]),
+        setConfigOption: (id, value) =>
+          Effect.sync(() => {
+            if (id === "reasoning_effort" && typeof value === "string") session.level = value;
+            return { configOptions: [] };
+          }),
       }),
     ),
   ),
