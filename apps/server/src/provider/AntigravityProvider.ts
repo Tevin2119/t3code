@@ -474,6 +474,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     haveSettingsChanged: () => false,
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
+    // A healthy check leaves sign-in unknown until a session starts, so only a failed one is asked again.
+    recheckAfterStartup: (snapshot) => snapshot.status === "error",
     enrichSnapshot: ({ publishSnapshot }) =>
       Stream.merge(
         SubscriptionRef.changes(metadata),

@@ -128,6 +128,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly checkProviderOnSettingsChange?: (previous: Settings, next: Settings) => boolean;
   /** A published check this accepts is retried after 30 seconds instead of the full interval. */
   readonly retryCheckSoon?: (snapshot: ServerProvider) => boolean;
+  /** A not-ready snapshot after the first check is asked again a few times only if this accepts it. */
+  readonly recheckAfterStartup?: (snapshot: ServerProvider) => boolean;
 }): Effect.fn.Return<
   ManagedServerProvider,
   ServerSettingsError,
@@ -750,6 +752,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
               snapshot.enabled &&
               snapshot.status !== "ready" &&
               needsProviderRefresh(snapshot) &&
+              input.recheckAfterStartup?.(snapshot) !== false &&
               input.retryCheckSoon?.(snapshot) !== true
                 ? refreshSnapshot().pipe(Effect.ignoreCause({ log: true }))
                 : Effect.void,
