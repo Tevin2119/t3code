@@ -37,12 +37,12 @@ export function BoardDeploymentSummary({ link }: { link: BoardDeploymentLink | n
   return (
     <span data-board-deployment-summary={view.kind}>
       {view.kind === "unavailable"
-        ? gt("link unknown")
+        ? gt`link unknown`
         : view.kind === "unlinked"
-          ? gt("No deployment project linked")
+          ? gt`No deployment project linked`
           : view.kind === "linked"
-            ? gt("Linked to {project}", { project: view.project })
-            : (view.problem ?? gt("Link has a problem"))}
+            ? gt`Linked to ${{ project: view.project }}`
+            : (view.problem ?? gt`Link has a problem`)}
     </span>
   );
 }
@@ -73,22 +73,22 @@ export function BoardDeploymentControls(props: {
   return (
     <section
       className="min-w-0 space-y-2"
-      aria-label={gt("Board deployment link")}
+      aria-label={gt`Board deployment link`}
       data-board-deployment={view.kind}
     >
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <RocketIcon className="size-4" />
-        {gt("Deployment link")}
+        {gt`Deployment link`}
       </h3>
       {view.kind === "unavailable" ? (
         <p className="break-words text-xs text-muted-foreground">
-          {gt("Deployment link status is unavailable from this engine.")}
+          {gt`Deployment link status is unavailable from this engine.`}
         </p>
       ) : view.kind === "unlinked" ? (
         <div className="space-y-0.5 text-xs">
-          <p className="font-medium">{gt("No deployment project linked")}</p>
+          <p className="font-medium">{gt`No deployment project linked`}</p>
           <p className="text-muted-foreground">
-            {gt("Existing publications keep their original attribution.")}
+            {gt`Existing publications keep their original attribution.`}
           </p>
         </div>
       ) : view.kind === "linked" ? (
@@ -97,7 +97,7 @@ export function BoardDeploymentControls(props: {
             {view.environment ? `${view.project} · ${view.environment}` : view.project}
           </p>
           <p className="break-words text-muted-foreground" data-board-deployment-by>
-            {view.by ? gt("Linked by {name}", { name: view.by }) : gt("Linked")}
+            {view.by ? gt`Linked by ${{ name: view.by }}` : gt`Linked`}
             {view.at ? (
               <>
                 {" · "}
@@ -123,12 +123,12 @@ export function BoardDeploymentControls(props: {
       {view.kind !== "unavailable" && allowed && (askName || !named) ? (
         <label className="block space-y-1 text-xs" data-board-deployment-name>
           <span className="text-muted-foreground">
-            {gt("The engine records who changes a deployment link. Enter your name to change one.")}
+            {gt`The engine records who changes a deployment link. Enter your name to change one.`}
           </span>
           <Input
             size="sm"
-            aria-label={gt("Your name")}
-            placeholder={gt("Your name")}
+            aria-label={gt`Your name`}
+            placeholder={gt`Your name`}
             value={personRaw}
             onChange={(event) => setPerson(event.target.value)}
           />
@@ -136,7 +136,7 @@ export function BoardDeploymentControls(props: {
       ) : null}
       {view.kind !== "unavailable" && !allowed ? (
         <p className="text-xs text-muted-foreground">
-          {gt("This connection has read-only delivery access.")}
+          {gt`This connection has read-only delivery access.`}
         </p>
       ) : null}
       {view.kind !== "unavailable" && allowed && named ? (
@@ -150,7 +150,7 @@ export function BoardDeploymentControls(props: {
             onClick={() => setEditing(true)}
           >
             <LinkIcon />
-            {linked ? gt("Relink…") : gt("Link deployment…")}
+            {linked ? gt`Relink…` : gt`Link deployment…`}
           </Button>
           {linked ? (
             <Button
@@ -160,7 +160,7 @@ export function BoardDeploymentControls(props: {
               onClick={() => setUnlinking(true)}
             >
               <UnlinkIcon />
-              {gt("Unlink…")}
+              {gt`Unlink…`}
             </Button>
           ) : null}
         </div>

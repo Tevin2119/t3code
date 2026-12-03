@@ -56,6 +56,7 @@ const probeThrough = Effect.fn(function* (
     readonly arguments?: Record<string, unknown>;
     readonly outcomes?: Array<string | null>;
   } = {},
+  links: Partial<PeerLinks.PeerLinks["Service"]> = {},
 ) {
   const box = descriptorOf("environment-box", "Box");
   const context = yield* Layer.build(
@@ -81,6 +82,7 @@ const probeThrough = Effect.fn(function* (
                 capabilities: box.capabilities,
               }),
             recordOutcome: (_, outcome) => Effect.sync(() => options.outcomes?.push(outcome.error)),
+            ...links,
           }),
         ),
       ),
@@ -171,11 +173,12 @@ it.effect("gives up on a peer that stays down past the bound", () =>
     yield* TestClock.adjust("45 seconds");
     expect(yield* Fiber.join(read)).toMatchObject({
       code: "orchestration_error",
-      message: "The linked environment is not answering (HTTP 502).",
+      message: PeerMcpClient.transportFailure.gateway(502, false).message,
     });
     // The first try and three more.
     expect(peer.requests()).toBe(4);
-    expect(outcomes).toEqual(["The linked environment is not answering (HTTP 502)."]);
+    // A lost transport says nothing lasting about the link.
+    expect(outcomes).toEqual([]);
   }),
 );
 
@@ -567,7 +570,7 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
       yield* TestClock.adjust(Duration.seconds(10));
       expect(yield* Fiber.join(stalled)).toMatchObject({
         code: "orchestration_error",
-        message: "The linked environment stopped answering.",
+        message: PeerMcpClient.transportFailure.sessionNotStarted.message,
       });
     }
 
@@ -576,5 +579,71 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
     yield* TestClock.adjust(Duration.minutes(1));
     yield* Deferred.succeed(answer, undefined);
     expect(yield* Fiber.join(waiting)).toEqual({ modes: "approval-required/plan" });
+  }),
+);
+
+/** Answers each request in order with a status, or drops the connection for "drop". */
+const answering = (answers: ReadonlyArray<number | "drop">) => {
+  let requests = 0;
+  return HttpClient.make((request) => {
+    const answer = answers[requests++];
+    if (answer === undefined) return Effect.die("Unexpected retry");
+    return answer === "drop"
+      ? Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, cause: "ECONNRESET" }),
+          }),
+        )
+      : Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response("", { status: answer, headers: { "mcp-session-id": "session" } }),
+          ),
+        );
+  });
+};
+
+it.effect.each([
+  {
+    name: "a session that never starts",
+    answers: ["drop"],
+    says: [/did not start a session/, /The call did not run there/, /Retry once/],
+  },
+  {
+    name: "a gateway error before the session starts",
+    answers: [502],
+    says: [/answered HTTP 502 instead of T3 Code/, /The call did not run there/, /Retry once/],
+  },
+  {
+    name: "a gateway error on the session's second request",
+    answers: [200, 502],
+    says: [/answered HTTP 502 instead of T3 Code/, /The call did not run there/, /Retry once/],
+  },
+  {
+    name: "a reply lost after the tool request left",
+    answers: [200, 202, "drop"],
+    says: [/dropped before its reply arrived/, /may still have run there/, /Retry a read once/],
+  },
+  {
+    name: "a tunnel timeout on the tool request",
+    answers: [200, 202, 524],
+    says: [/answered HTTP 524 instead of T3 Code/, /may still have run there/, /Retry a read once/],
+  },
+] as const)("tells the agent what failed and whether to retry: $name", (failure) =>
+  Effect.gen(function* () {
+    const outcomes: Array<string | null> = [];
+    const probe = yield* probeThrough(
+      answering(failure.answers),
+      {},
+      {
+        recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
+      },
+    );
+    const failed = yield* Effect.flip(probe);
+    // Still the code RemoteDelegation follows again, unlike a revoked or expired link.
+    expect(failed.code).toBe("orchestration_error");
+    for (const said of failure.says) expect(failed.message).toMatch(said);
+    // A lost transport says nothing lasting about the link, so the listing stays clean.
+    expect(outcomes).toEqual([]);
   }),
 );

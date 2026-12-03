@@ -44,14 +44,14 @@ export function LimitedSeatNoticeCard(props: {
     {
       modelName: (model) => model.model,
       formatReset: (resetAt) =>
-        gt("Resets {date}.", {
+        gt`Resets ${{
           date: new Date(resetAt).toLocaleString(undefined, {
             month: "short",
             day: "numeric",
             hour: "numeric",
             minute: "2-digit",
           }),
-        }),
+        }}.`,
     },
     messages,
   );
@@ -110,7 +110,7 @@ function LimitedSeatNotice(props: {
     if (AsyncResult.isFailure(result)) {
       setError(
         errorDisplayMessage(squashAtomCommandFailure(result), m) ??
-          gt("Could not swap the model. Try again."),
+          gt`Could not swap the model. Try again.`,
       );
       return;
     }
@@ -161,10 +161,10 @@ export function HandedOnThreadCard(props: {
   return (
     <View className="mx-3 mb-2 gap-1 rounded-xl border border-border bg-screen p-3">
       <Text className="text-sm font-t3-medium text-foreground">
-        {gt("This conversation continues in a linked thread")}
+        {gt`This conversation continues in a linked thread`}
       </Text>
       <NoticeAction
-        label={gt("Open thread")}
+        label={gt`Open thread`}
         disabled={false}
         onPress={() =>
           navigation.dispatch(

@@ -98,11 +98,11 @@ export function OrchestratorParticipants(props: {
     readonly value: OrchestratorLimitedSeat;
     readonly label: string;
   }> = [
-    { value: "swap", label: gt("Swap automatically") },
-    { value: "ask", label: gt("Ask me") },
-    { value: "skip", label: gt("Leave it out") },
+    { value: "swap", label: gt`Swap automatically` },
+    { value: "ask", label: gt`Ask me` },
+    { value: "skip", label: gt`Leave it out` },
   ];
-  const limitedSeatLabel = gt("When a seat is limited");
+  const limitedSeatLabel = gt`When a seat is limited`;
   const entries = props.entries.filter((entry) => DELIVERY_HARNESS_BY_DRIVER[entry.driverKind]);
   const models = new Map(props.models);
   for (const row of roster.rows) {
@@ -174,9 +174,7 @@ export function OrchestratorParticipants(props: {
           {readOnly ? null : (
             <span className="mt-1.5 block">
               <span className="font-medium text-foreground">{limitedSeatLabel}: </span>
-              {gt(
-                "a seat whose model has reached its usage limit moves to the first free model in your Favorites, waits for you to choose, or sits the message out. It applies from your next message. A model you chose for a seat by hand is never swapped without asking.",
-              )}
+              {gt`a seat whose model has reached its usage limit moves to the first free model in your Favorites, waits for you to choose, or sits the message out. It applies from your next message. A model you chose for a seat by hand is never swapped without asking.`}
             </span>
           )}
         </InfoPopover>

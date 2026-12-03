@@ -8,8 +8,8 @@ export function ApprovalKeyInput(props: {
   const gt = useGT();
   return (
     <Input
-      aria-label={gt("Approval passphrase or terminal key")}
-      placeholder={gt("Approval passphrase or terminal key")}
+      aria-label={gt`Approval passphrase or terminal key`}
+      placeholder={gt`Approval passphrase or terminal key`}
       name="delivery-approval"
       type="password"
       autoComplete="current-password"

@@ -5,13 +5,11 @@ import { parseCard, type DeliveryCard } from "../../lib/delivery";
 import { CardDeliveryStatus } from "./CardDeliveryStatus";
 import { BOARD_DIAGNOSTICS, DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
 
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useGT:
-    () =>
-    (text: string, vars: Record<string, string> = {}) =>
-      text.replace(/\{(\w+)\}/g, (_, key: string) => vars[key] ?? ""),
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const sourceGT = await (await import("gt-react/testing")).getGT();
+  return { ...gt, useGT: () => sourceGT };
+});
 vi.mock("../../lib/openPullRequestLink", () => ({ useOpenPrLink: () => vi.fn() }));
 vi.mock("../../browser/useOpenLink", () => ({ useOpenLink: () => vi.fn(async () => {}) }));
 vi.mock("./TaskDeploymentStatus", () => ({

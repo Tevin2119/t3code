@@ -13,10 +13,11 @@ const engine = vi.hoisted(() => ({
 }));
 vi.mock("../ui/badge", () => ({ Badge: "strong" }));
 vi.mock("../ui/toast", () => ({ toastManager: { add: engine.toast } }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useGT: () => (text: string) => text,
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  const sourceGT = await (await import("gt-react/testing")).getGT();
+  return { ...gt, useGT: () => sourceGT };
+});
 vi.mock("../../state/delivery", () => ({
   usePersonName: () => "Sam",
   useDeliveryAct: () => engine.act,

@@ -10,19 +10,19 @@ import { Row } from "./taskParts";
 export function TaskSeatHandoffs(props: { readonly handoffs: ReadonlyArray<TaskSeatHandoff> }) {
   const gt = useGT();
   if (props.handoffs.length === 0) return null;
-  const stages = { build: gt("Build"), review: gt("Review"), qa: gt("QA") };
+  const stages = { build: gt`Build`, review: gt`Review`, qa: gt`QA` };
   return (
     <section>
-      <h3 className="pb-1 text-xs font-medium text-muted-foreground">{gt("Seat hand-offs")}</h3>
+      <h3 className="pb-1 text-xs font-medium text-muted-foreground">{gt`Seat hand-offs`}</h3>
       {props.handoffs.map(({ stage, seat, state, reason }) => (
         <Row key={stage} label={stages[stage]}>
-          {state === "handed" ? gt("Handed to {seat}", { seat }) : null}
-          {state === "delivered" ? gt("Delivered by {seat}", { seat }) : null}
+          {state === "handed" ? gt`Handed to ${{ seat }}` : null}
+          {state === "delivered" ? gt`Delivered by ${{ seat }}` : null}
           {state === "fallen-back" ? (
             <span className="wrap-anywhere">
               {reason
-                ? gt("Fell back to the pipeline ({reason})", { reason })
-                : gt("Fell back to the pipeline")}
+                ? gt`Fell back to the pipeline (${{ reason }})`
+                : gt`Fell back to the pipeline`}
             </span>
           ) : null}
         </Row>
@@ -45,9 +45,9 @@ function QaReceipt(props: { readonly receipt: TaskQaReceipt; readonly acceptance
   const gt = useGT();
   const { acceptance, evidence, independenceChecked, model, modelSource, seat, verdict } =
     props.receipt;
-  const verdicts = { pass: gt("Pass"), fail: gt("Fail"), blocked: gt("Blocked") };
+  const verdicts = { pass: gt`Pass`, fail: gt`Fail`, blocked: gt`Blocked` };
   const variants = { pass: "success", fail: "destructive", blocked: "warning" } as const;
-  const sources = { attested: gt("Attested"), picked: gt("Picked"), requested: gt("Requested") };
+  const sources = { attested: gt`Attested`, picked: gt`Picked`, requested: gt`Requested` };
   return (
     <li className="flex min-w-0 flex-col gap-1 rounded-md border border-border px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -57,20 +57,20 @@ function QaReceipt(props: { readonly receipt: TaskQaReceipt; readonly acceptance
       {model || modelSource ? (
         <p className="wrap-anywhere text-muted-foreground">
           {model && modelSource
-            ? gt("{model} ({source})", { model, source: sources[modelSource] })
+            ? gt`${{ model }} (${{ source: sources[modelSource] }})`
             : (model ?? (modelSource && sources[modelSource]))}
         </p>
       ) : null}
       {independenceChecked !== true ? (
-        <p className="text-warning-foreground">{gt("Not independence-checked")}</p>
+        <p className="text-warning-foreground">{gt`Not independence-checked`}</p>
       ) : null}
       {acceptance.hash && acceptance.hash.toLowerCase() !== props.acceptanceHash ? (
-        <p className="text-warning-foreground">{gt("Filed for earlier acceptance text")}</p>
+        <p className="text-warning-foreground">{gt`Filed for earlier acceptance text`}</p>
       ) : null}
       {evidence.length > 0 ? (
         <ul
           className="list-disc pl-4 wrap-anywhere text-muted-foreground"
-          aria-label={gt("Evidence")}
+          aria-label={gt`Evidence`}
         >
           {repeatKeys(evidence).map((key, index) => (
             <li key={key}>
@@ -98,9 +98,7 @@ export function TaskAcceptanceReceipts(props: {
   }
   return (
     <section data-task-section="acceptance">
-      <h3 className="pb-1 text-xs font-medium text-muted-foreground">
-        {gt("Acceptance criteria")}
-      </h3>
+      <h3 className="pb-1 text-xs font-medium text-muted-foreground">{gt`Acceptance criteria`}</h3>
       <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm">
         {repeatKeys(props.acceptance).map((key, index) => {
           const value = props.acceptance[index]!;
@@ -118,7 +116,7 @@ export function TaskAcceptanceReceipts(props: {
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-muted-foreground">{gt("No receipt")}</p>
+                <p className="text-xs text-muted-foreground">{gt`No receipt`}</p>
               )}
             </li>
           );

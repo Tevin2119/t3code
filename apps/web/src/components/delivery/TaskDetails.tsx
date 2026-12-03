@@ -61,9 +61,9 @@ import { TaskAcceptanceReceipts, TaskSeatHandoffs } from "./TaskSeatResults";
 import { TaskPipelineStrip } from "./TaskTeamActivity";
 import { ThreadTaskQuestions } from "./ThreadTaskQuestions";
 
-const TASK_TITLE = msg("Task", {
-  $context: "thread details item: the board task a thread belongs to",
-});
+const TASK_TITLE = msg({
+  context: "thread details item: the board task a thread belongs to",
+})`Task`;
 
 const STEER_STATE: Record<
   string,
@@ -99,9 +99,7 @@ function ConversationFacts(props: { readonly task: TaskView }) {
             </span>
             {transferred ? (
               <span className="text-2xs text-muted-foreground">
-                {gt(
-                  "Activity is no longer mirrored after the conversation moved to another environment.",
-                )}
+                {gt`Activity is no longer mirrored after the conversation moved to another environment.`}
               </span>
             ) : null}
             {conversation.lastExcerpt ? (
@@ -309,7 +307,7 @@ function useStageWords(task: TaskView): string {
   return [
     boardLaneTitle(lane, m, LANE_TITLE[lane] ?? task.state),
     lane === BOARD_LANE.inWork ? m(WORK_STAGE_TITLE[workStageOf(task.card)]) : null,
-    task.held ? gt("paused") : null,
+    task.held ? gt`paused` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -326,14 +324,11 @@ function TeamRows(props: { readonly task: TaskView }) {
   ).length;
   return (
     <>
-      <Row label={gt("Team")}>
+      <Row label={gt`Team`}>
         <span data-task-team={task.team}>
           {task.team}
           {running > 0 ? (
-            <span className="text-muted-foreground">
-              {" "}
-              {gt("{count} running", { count: running })}
-            </span>
+            <span className="text-muted-foreground"> {gt`${{ count: running }} running`}</span>
           ) : null}
         </span>
       </Row>
@@ -485,12 +480,12 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
           className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
           data-task-closed
         >
-          {gt("This is closed. What was said is kept.")}
+          {gt`This is closed. What was said is kept.`}
         </p>
       ) : null}
       {board.decisions}
       {card.waitingOn === "person" || asks || cut.length > 0 ? (
-        <TaskDisclosure title={gt("Needs you")}>
+        <TaskDisclosure title={gt`Needs you`}>
           <WaitKinds card={card} />
           <StepsCutByT3 steps={cut} className="text-xs" />
           {asks && environmentId !== null ? (
@@ -510,16 +505,16 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
               }}
               data-task-see-proposal
             >
-              {gt("See the proposal")}
+              {gt`See the proposal`}
             </button>
           ) : null}
           {task.brief ? <Briefing brief={task.brief} /> : null}
         </TaskDisclosure>
       ) : null}
 
-      <TaskDisclosure title={gt("Where it stands")}>
+      <TaskDisclosure title={gt`Where it stands`}>
         <TaskPipelineStrip task={task} />
-        <Row label={gt("Stage")}>
+        <Row label={gt`Stage`}>
           <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
             <span data-task-details-stage>{stage}</span>
             {rework ? <ReworkCount rounds={rework.rounds} /> : null}
@@ -532,7 +527,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
         ) : null}
         {board.stale ? (
           <p className="text-xs text-warning-foreground" data-task-details-stale>
-            {gt("This is the last reading. The engine has not answered since.")}
+            {gt`This is the last reading. The engine has not answered since.`}
           </p>
         ) : null}
         {card.waitingOn === "person" ? null : <WaitKinds card={card} />}
@@ -573,11 +568,11 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
           </Row>
         )}
         <TeamRows task={task} />
-        <Row label={gt("Panels", { $context: "the board task's evidence and deployments tabs" })}>
+        <Row label={gt({ context: "the board task's evidence and deployments tabs" })`Panels`}>
           <span className="inline-flex flex-wrap items-center justify-end gap-1">
             <Button size="xs" variant="ghost" onClick={() => board.openTab("task-evidence")}>
               <ClipboardListIcon />
-              {gt("Evidence")}
+              {gt`Evidence`}
             </Button>
             <Button
               size="xs"
@@ -586,7 +581,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
               data-task-deployment={deployment?.state}
             >
               <RocketIcon />
-              {gt("Deployments")}
+              {gt`Deployments`}
               {deployment ? (
                 <span
                   className={cn("font-normal", deployment.problem && "text-warning-foreground")}
@@ -598,10 +593,10 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
           </span>
         </Row>
         {board.discuss ? (
-          <Row label={gt("Side chat", { $context: "the board task's side chat to talk about it" })}>
+          <Row label={gt({ context: "the board task's side chat to talk about it" })`Side chat`}>
             <Button size="xs" variant="ghost" onClick={board.discuss} data-task-discuss>
               <MessagesSquareIcon />
-              {gt("Discuss in a thread")}
+              {gt`Discuss in a thread`}
             </Button>
           </Row>
         ) : null}
@@ -641,7 +636,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
         ) : null}
         <Listed title="Requirements" items={task.requirements} />
         {task.qaReceipts === null ? (
-          <Listed title={gt("Acceptance criteria")} items={task.acceptance} section="acceptance" />
+          <Listed title={gt`Acceptance criteria`} items={task.acceptance} section="acceptance" />
         ) : (
           <TaskAcceptanceReceipts acceptance={task.acceptance} receipts={task.qaReceipts} />
         )}
@@ -681,7 +676,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
       </TaskDisclosure>
 
       <div data-task-section="log">
-        <TaskDisclosure title={gt("Engine log")} open={logOpen} onOpenChange={setLogOpen}>
+        <TaskDisclosure title={gt`Engine log`} open={logOpen} onOpenChange={setLogOpen}>
           <TaskEngineLog
             environmentId={environmentId}
             task={task}

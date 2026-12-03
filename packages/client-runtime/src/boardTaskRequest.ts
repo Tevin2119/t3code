@@ -1,5 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
 export type BoardTaskRequestItem = Extract<
@@ -9,17 +9,14 @@ export type BoardTaskRequestItem = Extract<
 
 export function boardTaskRequestLabel(
   { draft, resolution }: BoardTaskRequestItem,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (resolution.status) {
     case "pending":
       return resolve(msg("Waiting in the original thread"));
     case "filed":
       return resolve(
-        msg("Filed #{number} on {board}", {
-          number: resolution.filing.task.number,
-          board: resolution.filing.task.board ?? draft.board,
-        }),
+        msg`Filed #${{ number: resolution.filing.task.number }} on ${{ board: resolution.filing.task.board ?? draft.board }}`,
       );
     case "declined":
       return resolve(msg("Filing declined"));
@@ -30,7 +27,7 @@ export function boardTaskRequestLabel(
   }
 }
 
-export function boardTaskAnswerError(failure: unknown, resolve: MFunctionType = mFallback): string {
+export function boardTaskAnswerError(failure: unknown, resolve: M = mFallback): string {
   return typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&

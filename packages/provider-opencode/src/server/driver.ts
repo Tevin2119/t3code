@@ -38,6 +38,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import {
   mergeOpenCodeUsageLimits,
   readOpenCodeGoUsageLimits,
@@ -278,6 +279,7 @@ export const OpenCodeDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -576,20 +578,24 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(Digest.Digest, digest),
     );
-    const legacyUsageLimits = Effect.all(
-      [
-        readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, pathService),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(Digest.Digest, digest),
+    // Reads OpenCode's auth.json and credential table for the Go and Z.ai keys.
+    const legacyUsageLimits = withUsageAccess(
+      usageAccess,
+      Effect.all(
+        [
+          readOpenCodeGoUsageLimits(usageLimitsInput).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(Digest.Digest, digest),
+          ),
+          zaiUsageLimits,
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.map(([goLimits, zaiLimits]) =>
+          mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
         ),
-        zaiUsageLimits,
-      ],
-      { concurrency: "unbounded" },
-    ).pipe(
-      Effect.map(([goLimits, zaiLimits]) =>
-        mergeOpenCodeUsageLimits(goLimits.checkedAt, [goLimits, zaiLimits]),
       ),
     );
     let unsupportedUsageVersion: string | undefined;
@@ -783,9 +789,17 @@ export const OpenCodeDriver: ProviderDriver<
         makePendingOpenCodeProvider(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
       checkUsageLimits,
-      enrichSnapshot: ({ settings, snapshot, publishSnapshot }) => {
+      recoverUsageOnInterval: true,
+      awaitEnrichmentOnRefresh: true,
+      enrichSnapshot: Effect.fn("enrichSnapshot")(function ({
+        settings,
+        snapshot,
+        publishSnapshot,
+        signalEnriched,
+      }) {
         let enriched = snapshot;
         let catalog: ReadonlyArray<OpenCode2Model> | undefined;
+        let advisoryReady = false;
         // Each publication replaces the whole snapshot, so both sources publish their combination.
         const publishing = Semaphore.makeUnsafe(1);
         const publish = publishing.withPermit(
@@ -809,17 +823,29 @@ export const OpenCodeDriver: ProviderDriver<
               Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
               Effect.flatMap((enrichedSnapshot) => {
                 enriched = enrichedSnapshot;
+                advisoryReady = true;
                 return publish;
               }),
+              Effect.onExit((exit) =>
+                Exit.hasInterrupts(exit)
+                  ? Effect.void
+                  : Effect.suspend(() => {
+                      const shouldPublishCatalog = !advisoryReady && catalog !== undefined;
+                      advisoryReady = true;
+                      return shouldPublishCatalog
+                        ? publish.pipe(Effect.andThen(signalEnriched))
+                        : signalEnriched;
+                    }),
+              ),
             ),
             Stream.runForEach(catalogWatch.changes, (listed) => {
               catalog = listed;
-              return publish;
+              return advisoryReady ? publish : Effect.void;
             }),
           ],
           { concurrency: "unbounded", discard: true },
         );
-      },
+      }),
     }).pipe(
       Effect.mapError(
         (cause) =>

@@ -94,14 +94,14 @@ export function BoardTaskRequestCard(props: {
       {pending ? (
         <>
           <Button
-            label={gt("File")}
+            label={gt`File`}
             tone="primary"
             fullWidth
             disabled={submitting || !canAnswer}
             onPress={() => void submit("file")}
           />
           <Button
-            label={gt("Decline")}
+            label={gt`Decline`}
             tone="text"
             fullWidth
             disabled={submitting || !canAnswer}
