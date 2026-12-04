@@ -3433,6 +3433,41 @@ describe("DeliveryService", () => {
     }).pipe(Effect.provide(layer(fake, { prefix: "discovery-provider-" })));
   });
   it.effect.each([
+    { driver: "codex", tools: ["delivery"], available: true, toolsSupported: true, ready: true },
+    { driver: undefined, tools: ["delivery"], available: true, toolsSupported: true, ready: true },
+    { driver: "codex", tools: ["browser"], available: true, toolsSupported: true, ready: false },
+    { driver: "codex", tools: ["delivery"], available: false, toolsSupported: true, ready: false },
+    { driver: "codex", tools: ["delivery"], available: true, toolsSupported: false, ready: false },
+  ])("checks team delivery capability independently of the caller harness (%j)", (entry) => {
+    const fake = discoveryEngine();
+    fake.replies = {
+      ...fake.replies,
+      "/api/teams": [
+        {
+          team: "development",
+          available: true,
+          takesTasks: true,
+          seats: [{ harness: "claude", available: entry.available, tools: entry.tools }],
+        },
+      ],
+    };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const snapshot = yield* service.discover(
+        { folder: REPO, board: "work", team: "development", fresh: true, preflight: true },
+        {
+          environmentId: ordinaryCaller.environmentId,
+          threadId: ordinaryCaller.threadId,
+          ...(entry.driver === undefined ? {} : { driver: entry.driver }),
+          toolsSupported: entry.toolsSupported,
+        },
+      );
+      expect(snapshot.preflight).toBe(entry.ready ? "ready" : "blocked");
+      expect(snapshot.diagnostics).toEqual(entry.ready ? [] : ["unsupported-provider-tools"]);
+      expect(fake.requests.every((request) => request.method === "GET")).toBe(true);
+    }).pipe(Effect.provide(layer(fake, { prefix: "discovery-team-delivery-" })));
+  });
+  it.effect.each([
     { name: "cheap identity", status: 200, expected: null, calls: 1 },
     { name: "legacy query", status: 404, expected: null, calls: 2 },
     { name: "legacy bad query", status: 400, expected: null, calls: 2 },

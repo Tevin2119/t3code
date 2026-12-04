@@ -2496,8 +2496,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
         return yield* refuse("missing-target");
       const team = teams.find((item) => item.team === (task?.team ?? input.team));
       if (!team?.available || !team.takesTasks) return yield* refuse("missing-team");
-      if (!team.seats.some((seat) => seat.available && seat.tools.includes("delivery")))
-        return yield* refuse("unsupported-provider-tools");
+      if (!Discovery.hasDeliverySeat(team)) return yield* refuse("unsupported-provider-tools");
       const finalHealth = yield* request(
         "GET",
         "/api/health",
