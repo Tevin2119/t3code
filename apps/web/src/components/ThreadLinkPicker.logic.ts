@@ -2,7 +2,6 @@ import {
   isServerOwnedThreadLineage,
   type EnvironmentId,
   type OrchestrationV2ThreadShell,
-  type ProjectId,
 } from "@t3tools/contracts";
 
 import { normalizeSearchText } from "~/lib/utils";
@@ -15,30 +14,27 @@ export function threadLinkMatcher(query: string, locale?: string) {
     normalizeSearchText(text).includes(foldedQuery);
 }
 
-/** The threads a person can link, newest first. Server-owned work is never offered. */
+/**
+ * The link is stored on `environmentId`, so a thread on another environment is never a candidate.
+ * Server-owned work is never offered.
+ */
 export function threadLinkCandidates<
   Thread extends {
     readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-    readonly title: string;
-    readonly archivedAt: unknown;
+    readonly archivedAt: string | null;
     readonly updatedAt: string;
     readonly lineage: OrchestrationV2ThreadShell["lineage"];
   },
->(
-  threads: ReadonlyArray<Thread>,
-  environmentId: EnvironmentId,
-  projectNames: ReadonlyMap<ProjectId, string>,
-  query: string,
-): ReadonlyArray<Thread> {
-  const matches = threadLinkMatcher(query);
-  return threads
-    .filter(
-      (thread) =>
-        thread.environmentId === environmentId &&
-        thread.archivedAt === null &&
-        !isServerOwnedThreadLineage(thread.lineage) &&
-        matches(`${thread.title} ${projectNames.get(thread.projectId) ?? ""}`),
-    )
+>(threads: readonly Thread[], environmentId: EnvironmentId, matches: (thread: Thread) => boolean) {
+  const isActiveMatch = (thread: Thread) =>
+    thread.archivedAt === null && !isServerOwnedThreadLineage(thread.lineage) && matches(thread);
+  const candidates = threads
+    .filter((thread) => thread.environmentId === environmentId && isActiveMatch(thread))
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return {
+    candidates,
+    matchesElsewhere:
+      candidates.length === 0 &&
+      threads.some((thread) => thread.environmentId !== environmentId && isActiveMatch(thread)),
+  };
 }
