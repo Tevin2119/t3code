@@ -65,6 +65,9 @@ export const DiscoveryTeams = rows(
     seats: rows(Schema.Struct({ harness: Text, available: Schema.Boolean, tools: rows(Text) })),
   }),
 );
+export const hasDeliverySeat = (team: (typeof DiscoveryTeams.Type)[number]) =>
+  team.seats.some((seat) => seat.available && seat.tools.includes("delivery"));
+
 export const DiscoveryLanes = Schema.Struct({
   set: Text,
   lanes: rows(
@@ -286,19 +289,10 @@ export function projectDiscovery(
   const team = data.teams.find((team) => team.team === input.team);
   if ((input.preflight || input.team) && (!team || !team.available || !team.takesTasks))
     diagnostics.push("missing-team");
+  // The engine assigns a team seat independently of the provider that submitted the request.
   if (
-    !linkedMode &&
     input.preflight &&
-    (!caller.driver ||
-      !snapshot.provider.teamHarness ||
-      caller.toolsSupported !== true ||
-      (team &&
-        !team.seats.some(
-          (seat) =>
-            seat.available &&
-            seat.harness === snapshot.provider.teamHarness &&
-            seat.tools.length > 0,
-        )))
+    ((!linkedMode && caller.toolsSupported !== true) || (team && !hasDeliverySeat(team)))
   )
     diagnostics.push("unsupported-provider-tools");
   const scoped =
