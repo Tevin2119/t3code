@@ -534,7 +534,7 @@ export interface AcpAdapterV2Flavor {
     input: AcpAdapterV2RuntimeInput,
   ) => Effect.Effect<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
-    EffectAcpErrors.AcpError,
+    EffectAcpErrors.AcpError | ProviderAdapter.ProviderAdapterRuntimeModeUnsupportedError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   >;
   readonly customModels?: ReadonlyArray<string>;
@@ -9548,17 +9548,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const started = Result.isSuccess(initialStart)
           ? initialStart.success
           : yield* Effect.gen(function* () {
-              const failedMethod =
-                "method" in initialStart.failure ? initialStart.failure.method : undefined;
+              const failure = initialStart.failure;
               if (
                 input.initialNativeThreadId === undefined ||
-                (failedMethod !== "session/load" && failedMethod !== "session/resume")
+                !("method" in failure) ||
+                (failure.method !== "session/load" && failure.method !== "session/resume")
               ) {
-                return yield* initialStart.failure;
+                return yield* failure;
               }
               yield* Ref.set(initialSessionActivationFailure, {
                 sessionId: input.initialNativeThreadId,
-                error: initialStart.failure,
+                error: failure,
               });
               itemIdentityVersion = 2;
               yield* Ref.set(runtimeRestartRequired, false);

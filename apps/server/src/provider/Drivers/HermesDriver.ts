@@ -26,7 +26,6 @@ import {
   checkHermesProviderStatus,
   makeHermesVersionTimeoutHold,
   probeHermesAuthenticated,
-  readHermesRuntimeConfig,
 } from "../HermesProvider.ts";
 import { readHermesUsageLimits } from "../hermesUsageLimits.ts";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -160,23 +159,13 @@ export const HermesDriver: ProviderDriver<HermesSettings, HermesDriverEnv, Herme
 
     const holdVersionTimeout = makeHermesVersionTimeoutHold<ReturnType<typeof stampIdentity>>();
     const checkProvider = checkHermesProviderStatus(effectiveConfig, processEnv).pipe(
-      Effect.filterOrElse(
-        (snapshot) =>
-          !(
-            effectiveConfig.enabled &&
-            snapshot.installed &&
-            snapshot.auth.status === "authenticated"
-          ),
-        (snapshot) =>
-          readHermesRuntimeConfig(effectiveConfig, processEnv).pipe(
-            Effect.flatMap((runtime) =>
-              readHermesUsageLimits({
-                provider: runtime?.provider ?? "",
-                environment: processEnv,
-              }),
-            ),
-            Effect.map((usageLimits) => ({ ...snapshot, usageLimits })),
-          ),
+      Effect.flatMap(({ snapshot, runtime }) =>
+        effectiveConfig.enabled && snapshot.installed && snapshot.auth.status === "authenticated"
+          ? readHermesUsageLimits({
+              provider: runtime?.provider ?? "",
+              environment: processEnv,
+            }).pipe(Effect.map((usageLimits) => ({ ...snapshot, usageLimits })))
+          : Effect.succeed(snapshot),
       ),
       Effect.map(stampIdentity),
       Effect.map(holdVersionTimeout),

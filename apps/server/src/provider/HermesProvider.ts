@@ -258,7 +258,7 @@ const runHermesCliValue = Effect.fn("runHermesCliValue")(function* (
 });
 
 /** What `hermes acp` will run: the provider it authenticates with and its model. */
-export const readHermesRuntimeConfig = Effect.fn("readHermesRuntimeConfig")(function* (
+const readHermesRuntimeConfig = Effect.fn("readHermesRuntimeConfig")(function* (
   hermesSettings: HermesSettings,
   environment: NodeJS.ProcessEnv = process.env,
 ): Effect.fn.Return<
@@ -341,11 +341,23 @@ export const buildInitialHermesProviderSnapshot = Effect.fn("buildInitialHermesP
   },
 );
 
+/** Snapshot plus the runtime the probe already read, so the driver enriches usage limits
+ * without spawning the cold-Python config probes a second time. */
+interface HermesProviderStatus {
+  readonly snapshot: ServerProviderDraft;
+  readonly runtime: HermesRuntimeConfig | undefined;
+}
+
+const statusOnly = (snapshot: ServerProviderDraft): HermesProviderStatus => ({
+  snapshot,
+  runtime: undefined,
+});
+
 export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(function* (
   hermesSettings: HermesSettings,
   environment: NodeJS.ProcessEnv = process.env,
 ): Effect.fn.Return<
-  ServerProviderDraft,
+  HermesProviderStatus,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
@@ -353,19 +365,21 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
   const fallbackModels = hermesModelsFromSettings(hermesSettings.customModels);
 
   if (!hermesSettings.enabled) {
-    return buildHermesProvider({
-      presentation: HERMES_PRESENTATION,
-      enabled: false,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: false,
-        version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Hermes is disabled in T3 Code settings.",
-      },
-    });
+    return statusOnly(
+      buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: false,
+        checkedAt,
+        models: fallbackModels,
+        probe: {
+          installed: false,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: "Hermes is disabled in T3 Code settings.",
+        },
+      }),
+    );
   }
 
   const versionResult = yield* runHermesCliCommand(hermesSettings, ["--version"], environment).pipe(
@@ -376,37 +390,41 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
   if (Result.isFailure(versionResult)) {
     const error = versionResult.failure;
     yield* Effect.logWarning("Hermes CLI health check failed.", { errorTag: error._tag });
-    return buildHermesProvider({
-      presentation: HERMES_PRESENTATION,
-      enabled: hermesSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: !isCommandMissingCause(error),
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
-          ? "Hermes Agent CLI (`hermes`) is not installed or not on PATH."
-          : "Failed to execute the Hermes Agent CLI health check.",
-      },
-    });
+    return statusOnly(
+      buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: hermesSettings.enabled,
+        checkedAt,
+        models: fallbackModels,
+        probe: {
+          installed: !isCommandMissingCause(error),
+          version: null,
+          status: "error",
+          auth: { status: "unknown" },
+          message: isCommandMissingCause(error)
+            ? "Hermes Agent CLI (`hermes`) is not installed or not on PATH."
+            : "Failed to execute the Hermes Agent CLI health check.",
+        },
+      }),
+    );
   }
 
   if (Option.isNone(versionResult.success)) {
-    return buildHermesProvider({
-      presentation: HERMES_PRESENTATION,
-      enabled: hermesSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: VERSION_PROBE_TIMED_OUT,
-      },
-    });
+    return statusOnly(
+      buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: hermesSettings.enabled,
+        checkedAt,
+        models: fallbackModels,
+        probe: {
+          installed: true,
+          version: null,
+          status: "error",
+          auth: { status: "unknown" },
+          message: VERSION_PROBE_TIMED_OUT,
+        },
+      }),
+    );
   }
 
   const versionOutput = versionResult.success.value;
@@ -415,37 +433,41 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
     yield* Effect.logWarning("Hermes CLI version probe exited with a non-zero status.", {
       exitCode: versionOutput.code,
     });
-    return buildHermesProvider({
-      presentation: HERMES_PRESENTATION,
-      enabled: hermesSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Hermes Agent CLI is installed but failed to run.",
-      },
-    });
+    return statusOnly(
+      buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: hermesSettings.enabled,
+        checkedAt,
+        models: fallbackModels,
+        probe: {
+          installed: true,
+          version,
+          status: "error",
+          auth: { status: "unknown" },
+          message: "Hermes Agent CLI is installed but failed to run.",
+        },
+      }),
+    );
   }
 
   const runtime = yield* readHermesRuntimeConfig(hermesSettings, environment);
   if (runtime === undefined) {
-    return buildHermesProvider({
-      presentation: HERMES_PRESENTATION,
-      enabled: hermesSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      slashCommands: [COMPACT_SLASH_COMMAND],
-      probe: {
-        installed: true,
-        version,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Hermes has no provider configured. Run `hermes acp --setup` to choose one.",
-      },
-    });
+    return statusOnly(
+      buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: hermesSettings.enabled,
+        checkedAt,
+        models: fallbackModels,
+        slashCommands: [COMPACT_SLASH_COMMAND],
+        probe: {
+          installed: true,
+          version,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: "Hermes has no provider configured. Run `hermes acp --setup` to choose one.",
+        },
+      }),
+    );
   }
 
   const models = hermesModelsFromSettings(
@@ -461,7 +483,31 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
     environment,
   );
   if (status === undefined) {
-    return buildHermesProvider({
+    return {
+      snapshot: buildHermesProvider({
+        presentation: HERMES_PRESENTATION,
+        enabled: hermesSettings.enabled,
+        checkedAt,
+        models,
+        slashCommands: [COMPACT_SLASH_COMMAND],
+        probe: {
+          installed: true,
+          version,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: `Could not read Hermes credentials for '${runtime.provider}'.`,
+        },
+      }),
+      runtime,
+    };
+  }
+
+  const authenticated = parseHermesAuthStatus(status);
+  const auth: ServerProviderAuth = authenticated
+    ? { status: "authenticated", type: "api-key", label: `${runtime.provider} credentials` }
+    : { status: "unauthenticated" };
+  return {
+    snapshot: buildHermesProvider({
       presentation: HERMES_PRESENTATION,
       enabled: hermesSettings.enabled,
       checkedAt,
@@ -470,33 +516,15 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
       probe: {
         installed: true,
         version,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: `Could not read Hermes credentials for '${runtime.provider}'.`,
+        status: authenticated ? "ready" : "warning",
+        auth,
+        ...(authenticated
+          ? {}
+          : {
+              message: `Hermes has no credentials for '${runtime.provider}'. Run \`hermes acp --setup\` to sign in.`,
+            }),
       },
-    });
-  }
-
-  const authenticated = parseHermesAuthStatus(status);
-  const auth: ServerProviderAuth = authenticated
-    ? { status: "authenticated", type: "api-key", label: `${runtime.provider} credentials` }
-    : { status: "unauthenticated" };
-  return buildHermesProvider({
-    presentation: HERMES_PRESENTATION,
-    enabled: hermesSettings.enabled,
-    checkedAt,
-    models,
-    slashCommands: [COMPACT_SLASH_COMMAND],
-    probe: {
-      installed: true,
-      version,
-      status: authenticated ? "ready" : "warning",
-      auth,
-      ...(authenticated
-        ? {}
-        : {
-            message: `Hermes has no credentials for '${runtime.provider}'. Run \`hermes acp --setup\` to sign in.`,
-          }),
-    },
-  });
+    }),
+    runtime,
+  };
 });
