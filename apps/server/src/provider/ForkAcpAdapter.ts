@@ -3,6 +3,7 @@ import {
   type ProviderApprovalOption,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { ProviderAdapterRuntimeModeUnsupportedError } from "@t3tools/provider-core/server/ProviderAdapter";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -166,7 +167,7 @@ export function makeForkAcpAdapter(
       makeRuntime: Effect.fn("makeRuntime")(function* (input) {
         const problem = runtimeModeProblem(support, input.runtimePolicy.runtimeMode);
         if (problem)
-          return yield* new ProviderAdapter.ProviderAdapterRuntimeModeUnsupportedError({
+          return yield* new ProviderAdapterRuntimeModeUnsupportedError({
             driver: ProviderDriverKind.make(kind),
             runtimeMode: input.runtimePolicy.runtimeMode,
             reason: problem,
