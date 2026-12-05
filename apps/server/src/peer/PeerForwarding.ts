@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  mcpClientScopes,
   DeliveryError,
   LinkedArrivalProofResult,
   LINKED_HANDOFF_MCP_MAX_BYTES,
@@ -42,6 +43,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 
+import * as SessionStore from "../auth/SessionStore.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked, callerLinkOrigin } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -225,6 +227,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const newId = random.uuidV4().pipe(Effect.orDie);
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -693,6 +696,59 @@ const make = Effect.gen(function* () {
     return yield* linkedDelivery(target, request);
   });
 
+  const readLinkedRunPreflight = Effect.fn("PeerForwarding.readLinkedRunPreflight")(function* (
+    scope: Scope,
+    input: DeliveryDiscoveryInput,
+  ) {
+    const origin = scope.thread?.linkOrigin;
+    if (
+      scope.client !== undefined ||
+      scope.thread?.deliveryOriginUnknown ||
+      origin?.access !== "full-access" ||
+      scope.linkedEnvironments !== true ||
+      !scope.capabilities.has("orchestration") ||
+      !input.preflight ||
+      !input.board ||
+      !input.team ||
+      input.task !== undefined ||
+      input.route !== undefined ||
+      input.cards ||
+      Option.isNone(sessions)
+    )
+      return null;
+
+    const active = yield* sessions.value.listActive().pipe(Effect.orElseSucceed(() => []));
+    if (
+      !active.some(
+        (session) =>
+          session.sessionId === origin.sessionId &&
+          mcpClientScopes("full-access").every((permission) => session.scopes.includes(permission)),
+      )
+    )
+      return null;
+
+    const delivery = yield* DeliveryService.DeliveryService;
+    // Use the shared-board read. The run does not inherit the engine owner's permissions.
+    return yield* delivery
+      .readLinked(
+        {
+          operation: "discover",
+          fresh: true,
+          preflight: true,
+          board: input.board,
+          team: input.team,
+        },
+        input.folder,
+      )
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          client: { ...origin, access: "full-access", linked: true },
+        }),
+        Effect.orElseSucceed(() => null),
+      );
+  });
+
   const readDelivery = Effect.fn("PeerForwarding.readDelivery")(function* (
     scope: Scope,
     input: DeliveryDiscoveryInput,
@@ -700,6 +756,10 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<DeliveryDiscoverySnapshot, never, DeliveryService.DeliveryService> {
     const target = remoteTarget(scope, environmentId);
     if (McpInvocationContext.isLinkedDeliveryCaller(scope)) {
+      if (target === undefined) {
+        const preflight = yield* readLinkedRunPreflight(scope, input);
+        if (preflight !== null) return preflight;
+      }
       return {
         ...emptyDiscovery(
           input,

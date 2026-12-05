@@ -616,6 +616,14 @@ describe("linked owner discovery", () => {
             { id: "task-shared", title: "Shared task", fromThisThread: false },
           ]);
           expect(result.cards?.[0]).not.toHaveProperty("boardThread");
+          const sameRepository = yield* service.readLinked(input, REPO);
+          expect(sameRepository.preflight).toBe("ready");
+          const wrongRepository = yield* service.readLinked(input, "/unrelated/repository");
+          expect(wrongRepository).toMatchObject({
+            preflight: "blocked",
+            diagnostics: ["unregistered-repository"],
+            boards: [],
+          });
           const blocked = yield* service.readLinked({ ...input, team: "missing" });
           expect(blocked.preflight).toBe("blocked");
           expect(blocked.diagnostics).toContain("missing-team");
