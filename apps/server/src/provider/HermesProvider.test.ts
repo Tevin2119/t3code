@@ -68,6 +68,7 @@ function hermesSpawner(input: {
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(900_000_301),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
