@@ -66,7 +66,7 @@ export interface CliAuthOptions {
   /** Absent when the CLI has no headless sign-in and can only be re-checked. */
   readonly login?: CliAuthLogin | undefined;
   /** Re-read the CLI's credential state once a flow has done its work. */
-  readonly verify: Effect.Effect<boolean>;
+  readonly verify: Effect.Effect<boolean, ProviderSetupError>;
   /** Shown when `verify` reports no usable credentials. */
   readonly signInHint: string;
   /** Absent when the CLI cannot sign out without a terminal. */

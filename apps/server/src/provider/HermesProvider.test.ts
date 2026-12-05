@@ -1,5 +1,16 @@
-import { HERMES_DEFAULT_MODEL } from "@t3tools/contracts";
+import { HERMES_DEFAULT_MODEL, HermesSettings } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   hermesConfigReadTimeoutMs,
@@ -9,13 +20,170 @@ import {
   parseHermesAuthStatus,
   parseHermesConfigValue,
   parseHermesProviderModels,
+  checkHermesProviderStatus,
+  probeHermesAuthenticated,
 } from "./HermesProvider.ts";
 
 // Captured verbatim from `hermes auth status <provider>` on Hermes Agent 0.21.1.
 it("reads the sign-in verdict the CLI prints", () => {
   expect(parseHermesAuthStatus("deepseek: logged in\n")).toBe(true);
   expect(parseHermesAuthStatus("nvidia: logged out\n")).toBe(false);
-  expect(parseHermesAuthStatus("")).toBe(false);
+  expect(parseHermesAuthStatus("")).toBeUndefined();
+});
+
+const decodeSettings = Schema.decodeSync(HermesSettings);
+
+function hermesSpawner(input: {
+  provider?: string;
+  providerFailure?: "timeout" | "exit" | "missing";
+  auth?: string;
+  requireReadOnly?: boolean;
+}) {
+  return ChildProcessSpawner.make((command) => {
+    if (!ChildProcess.isStandardCommand(command)) return Effect.die("Expected standard command");
+    const args = command.args.join(" ");
+    let stdout = "";
+    let stderr = "";
+    let code = 0;
+    if (args.includes("--version")) stdout = "Hermes Agent 0.23.6\n";
+    else if (input.requireReadOnly && command.options.env?.HERMES_DISABLE_LAZY_INSTALLS !== "1") {
+      stderr = "hermes: preparing dependencies for this data root";
+      code = 1;
+    } else if (args.includes("model.provider")) {
+      if (input.providerFailure === "timeout") return Effect.never;
+      if (input.providerFailure) {
+        code = 1;
+        stderr =
+          input.providerFailure === "missing"
+            ? "Config key not set: model.provider\n"
+            : "dependency failure with private-token\n";
+      } else stdout = `${input.provider ?? "zai"}\n`;
+    } else if (args.includes("model.default")) stdout = "glm-5\n";
+    else if (args.includes("agent.reasoning_effort")) stdout = "medium\n";
+    else if (args.includes("agent.reasoning_overrides")) {
+      code = 1;
+      stderr = "Config key not set: agent.reasoning_overrides\n";
+    } else if (args.includes("auth status")) stdout = input.auth ?? "zai: logged in\n";
+    return Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(900_000_301),
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.drain,
+        stdout: Stream.encodeText(Stream.make(stdout)),
+        stderr: Stream.encodeText(Stream.make(stderr)),
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      }),
+    );
+  });
+}
+
+it.layer(
+  Layer.mergeAll(
+    Path.layer,
+    FileSystem.layerNoop({
+      readFileString: () => Effect.succeed("{}"),
+    }),
+  ),
+)("Hermes probes", (it) => {
+  it.effect("checks Hermes without preparing dependencies and accepts absent optional config", () =>
+    Effect.gen(function* () {
+      const environment = { HERMES_HOME: "profile-home", HERMES_DISABLE_LAZY_INSTALLS: "0" };
+      const { snapshot } = yield* checkHermesProviderStatus(
+        decodeSettings({ enabled: true }),
+        environment,
+      ).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          hermesSpawner({ requireReadOnly: true }),
+        ),
+      );
+      expect(snapshot.status).toBe("ready");
+      expect(snapshot.models[0]?.slug).toBe("zai:glm-5");
+      expect(environment.HERMES_DISABLE_LAZY_INSTALLS).toBe("0");
+    }),
+  );
+
+  it.effect.each(["timeout", "exit"] as const)(
+    "keeps failed configuration probes unknown: %s",
+    (providerFailure) =>
+      Effect.gen(function* () {
+        const spawner = hermesSpawner({ providerFailure });
+        const fiber = yield* checkHermesProviderStatus(decodeSettings({ enabled: true }), {}).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust("30 seconds");
+        const { snapshot } = yield* Fiber.join(fiber);
+        expect(snapshot.auth.status).toBe("unknown");
+        expect(snapshot.message).toContain("Could not read Hermes configuration");
+        expect(snapshot.message).not.toContain("private-token");
+        expect(snapshot.message).not.toContain("--setup");
+        const authFiber = yield* probeHermesAuthenticated(
+          decodeSettings({ enabled: true }),
+          {},
+        ).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.result,
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust("30 seconds");
+        expect(Result.isFailure(yield* Fiber.join(authFiber))).toBe(true);
+      }),
+  );
+
+  it.effect.each(["None", "missing"])("reports confirmed absent configuration: %s", (provider) =>
+    Effect.gen(function* () {
+      const { snapshot } = yield* checkHermesProviderStatus(
+        decodeSettings({ enabled: true }),
+        {},
+      ).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          hermesSpawner(provider === "missing" ? { providerFailure: "missing" } : { provider }),
+        ),
+      );
+      expect(snapshot.message).toContain("no provider configured");
+    }),
+  );
+
+  it.effect("does not interpret unexpected auth output as logged out", () =>
+    Effect.gen(function* () {
+      const { snapshot } = yield* checkHermesProviderStatus(
+        decodeSettings({ enabled: true }),
+        {},
+      ).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          hermesSpawner({ auth: "initializing\n" }),
+        ),
+      );
+      expect(snapshot.auth.status).toBe("unknown");
+      expect(snapshot.message).not.toContain("--setup");
+    }),
+  );
+
+  it.effect.each(["", "preparing dependencies\nzai"])(
+    "keeps malformed required configuration unknown: %j",
+    (provider) =>
+      Effect.gen(function* () {
+        const { snapshot } = yield* checkHermesProviderStatus(
+          decodeSettings({ enabled: true }),
+          {},
+        ).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            hermesSpawner({ provider }),
+          ),
+        );
+        expect(snapshot.auth.status).toBe("unknown");
+        expect(snapshot.message).toContain("Could not read Hermes configuration");
+      }),
+  );
 });
 
 it("takes the first printed line as the config value", () => {
