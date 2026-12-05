@@ -33,6 +33,7 @@ export const DeploymentAgentWriteInput = Schema.Struct({
     "qualify",
     "adopt",
     "deploy",
+    "retry",
     "promote",
     "link_board",
     "unlink_board",
