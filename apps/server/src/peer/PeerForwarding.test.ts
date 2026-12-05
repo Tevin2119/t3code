@@ -9,6 +9,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeliveryError,
+  AuthSessionId,
+  mcpClientScopes,
   EnvironmentId,
   type LinkedDeliveryAction,
   LINKED_ACTION_APPLIED,
@@ -40,6 +42,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Fiber from "effect/Fiber";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import type { ProjectionTimelinePageOptions } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -65,6 +68,120 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+
+it.effect.each(["full-access", "expired", "approval-required", "unknown"] as const)(
+  "limits preflight for linked runs with %s provenance",
+  (access) => {
+    const environmentId = EnvironmentId.make("local");
+    const now = DateTime.makeUnsafe(0);
+    const sessionId = AuthSessionId.make("incoming-peer");
+    const input = {
+      folder: "/workspace/repo",
+      board: "work",
+      team: "development",
+      preflight: true,
+    };
+    const ready = {
+      ...emptyDiscovery(input, { environmentId }, "linked", "now", null),
+      preflight: "ready" as const,
+    };
+    const scope: McpInvocationContext.McpInvocationScope = {
+      environmentId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+      requestNamespace: "fixture",
+      client: undefined,
+      linkedEnvironments: true,
+      thread: {
+        threadId: ThreadId.make("linked-run"),
+        providerSessionId: "fixture",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        linkOrigin: {
+          sessionId,
+          label: "Mac",
+          access: access === "approval-required" ? access : "full-access",
+        },
+        ...(access === "unknown" ? { deliveryOriginUnknown: true } : {}),
+      },
+    };
+    let checks = 0;
+    return Effect.gen(function* () {
+      const forwarding = yield* PeerForwarding.PeerForwarding;
+      const result = yield* forwarding.readDelivery(scope, input);
+      expect(result.preflight).toBe(access === "full-access" ? "ready" : "blocked");
+      expect(result.diagnostics).toEqual(access === "full-access" ? [] : ["unauthorized"]);
+      for (const extra of [
+        { team: undefined },
+        { task: "task" },
+        { cards: true },
+        { route: "release" },
+      ]) {
+        expect((yield* forwarding.readDelivery(scope, { ...input, ...extra })).diagnostics).toEqual(
+          ["unauthorized"],
+        );
+      }
+      const remote = EnvironmentId.make("another-peer");
+      expect((yield* forwarding.readDelivery(scope, input, remote)).diagnostics).toEqual([
+        "unauthorized",
+      ]);
+      expect(checks).toBe(access === "full-access" ? 1 : 0);
+    }).pipe(
+      Effect.provide([
+        PeerForwarding.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeCrypto.layer,
+              Layer.mock(PeerLinks.PeerLinks)({}),
+              Layer.mock(PeerMcpClient.PeerMcpClient)({}),
+              Layer.mock(ThreadManagement.ThreadManagementService)({}),
+              Layer.mock(SessionStore.SessionStore)({
+                cookieName: "fixture",
+                legacyCookieName: undefined,
+                listActive: () =>
+                  Effect.succeed(
+                    access === "expired"
+                      ? []
+                      : [
+                          {
+                            sessionId,
+                            subject: "mcp-client",
+                            method: "bearer-access-token",
+                            client: { deviceType: "bot" },
+                            scopes: mcpClientScopes("full-access"),
+                            issuedAt: now,
+                            expiresAt: DateTime.add(now, { hours: 1 }),
+                            lastConnectedAt: null,
+                            connected: false,
+                            current: false,
+                          },
+                        ],
+                  ),
+              }),
+            ),
+          ),
+        ),
+        Layer.mock(DeliveryService.DeliveryService)({
+          readLinked: (request, folder) =>
+            Effect.gen(function* () {
+              const actual = yield* McpInvocationContext.McpInvocationContext;
+              checks++;
+              expect(request).toEqual({
+                operation: "discover",
+                fresh: true,
+                preflight: true,
+                board: "work",
+                team: "development",
+              });
+              expect(folder).toBe(input.folder);
+              expect(actual.thread).toBe(scope.thread);
+              expect(actual.client).toMatchObject({ sessionId, linked: true });
+              return ready;
+            }) as never,
+        }),
+      ]),
+    );
+  },
+);
 
 it.effect.each([
   "owner",

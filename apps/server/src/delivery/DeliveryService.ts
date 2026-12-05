@@ -36,6 +36,7 @@ import {
   DeliveryBoardLinkedVisibility,
   DeliveryTaskLinkedHidden,
 } from "@t3tools/contracts";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deliveryFailureDiagnostic } from "@t3tools/shared/deliveryDiagnostics";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -396,6 +397,7 @@ export class DeliveryService extends Context.Service<
   {
     readonly readLinked: <K extends LinkedDeliveryRead["operation"]>(
       input: Extract<LinkedDeliveryRead, { operation: K }>,
+      preflightFolder?: string,
     ) => Effect.Effect<LinkedData<K>, DeliveryError>;
     /** Null when the engine applied the action but answered in a shape this version cannot read. */
     readonly actLinked: <K extends LinkedDeliveryAction["operation"]>(
@@ -1300,12 +1302,15 @@ const make = Effect.fn("DeliveryService.make")(function* (
     )).body;
   });
 
-  const readLinked = Effect.fn("DeliveryService.readLinked")(function* (raw: LinkedDeliveryRead) {
+  const readLinked = Effect.fn("DeliveryService.readLinked")(function* (
+    raw: LinkedDeliveryRead,
+    preflightFolder?: string,
+  ) {
     const input = yield* decodeEngine(LinkedDeliveryRead)(raw);
     const taskPath = "taskId" in input ? `tasks/${encodeURIComponent(input.taskId)}` : "";
     switch (input.operation) {
       case "discover":
-        return yield* discoverLinked(input);
+        return yield* discoverLinked(input, preflightFolder);
       case "boards":
         return yield* linkedRequest("GET", "boards").pipe(
           Effect.flatMap(decodeEngine(LinkedDeliveryResults.boards)),
@@ -1914,6 +1919,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
 
   const discoverLinked = Effect.fn("DeliveryService.discoverLinked")(function* (
     linkedInput: Extract<LinkedDeliveryRead, { operation: "discover" }>,
+    preflightFolder?: string,
   ) {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
     const caller = Option.getOrUndefined(scope);
@@ -2022,6 +2028,14 @@ const make = Effect.fn("DeliveryService.make")(function* (
           };
       }
       const registration = Discovery.registeredRepository(repositories, selected?.repository);
+      if (
+        preflightFolder !== undefined &&
+        (registration?.canonicalPath == null ||
+          normalizeProjectPathForComparison(registration.canonicalPath) !==
+            normalizeProjectPathForComparison(preflightFolder))
+      )
+        return { ...snapshot, diagnostics: ["unregistered-repository" as const] };
+
       const checked =
         input.preflight && registration
           ? yield* checkRepository(registration, observedHealth, key, "owner-discovery")
