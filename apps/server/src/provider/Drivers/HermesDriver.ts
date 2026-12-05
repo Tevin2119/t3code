@@ -1,5 +1,5 @@
 // Hermes owns inference credentials. Headless auth verifies them; setup requires its TTY wizard.
-import { HermesSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { HermesSettings, ProviderDriverKind, ProviderSetupError } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -211,6 +211,14 @@ export const HermesDriver: ProviderDriver<HermesSettings, HermesDriverEnv, Herme
       instanceId,
       providerName: "Hermes",
       verify: probeHermesAuthenticated(effectiveConfig, processEnv).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderSetupError({
+              instanceId,
+              operation: "start",
+              detail: cause.message,
+            }),
+        ),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
       signInHint:

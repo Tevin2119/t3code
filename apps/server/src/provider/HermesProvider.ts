@@ -46,8 +46,7 @@ const HERMES_PRESENTATION = {
 
 // Cold Python startup competes with the other harness probes on Windows.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
-// Each `hermes config get` starts Python cold, which takes seconds even on an idle machine; a
-// timed-out read is reported as "no provider configured". `T3CODE_HERMES_PROBE_TIMEOUT_MS` extends it.
+// Each `hermes config get` starts Python cold; `T3CODE_HERMES_PROBE_TIMEOUT_MS` extends its budget.
 const CONFIG_READ_TIMEOUT_MS = 30_000;
 
 export const hermesConfigReadTimeoutMs = (environment: NodeJS.ProcessEnv) =>
@@ -148,8 +147,21 @@ export function parseHermesConfigValue(output: string): string | undefined {
 }
 
 /** `hermes auth status <provider>` prints "<provider>: logged in" or "… logged out". */
-export function parseHermesAuthStatus(output: string): boolean {
-  return /:\s*logged in\b/i.test(output);
+export function parseHermesAuthStatus(output: string): boolean | undefined {
+  if (/^\S+:\s*logged in\b/im.test(output)) return true;
+  if (/^\S+:\s*logged out\b/im.test(output)) return false;
+  return undefined;
+}
+
+class HermesProbeError extends Schema.TaggedError<HermesProbeError>()("HermesProbeError", {
+  operation: Schema.Literals(["config", "auth"]),
+  reason: Schema.Literals(["timeout", "failed", "invalid-output"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    const target = this.operation === "config" ? "configuration" : "authentication status";
+    return `Could not read Hermes ${target}. ${this.reason === "timeout" ? "The CLI timed out." : "The CLI did not return a valid result."} Check the Hermes installation and try again.`;
+  }
 }
 
 const decodeProviderModelsCache = Schema.decodeUnknownOption(
@@ -232,11 +244,13 @@ const runHermesCliCommand = Effect.fn("runHermesCliCommand")(function* (
   environment: NodeJS.ProcessEnv,
 ) {
   const command = hermesSettings.binaryPath || "hermes";
-  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
+  // Health checks must not finish Hermes updates or prepare a borrowed home's dependencies.
+  const probeEnvironment = { ...environment, HERMES_DISABLE_LAZY_INSTALLS: "1" };
+  const spawnCommand = yield* resolveSpawnCommand(command, args, { env: probeEnvironment });
   return yield* spawnAndCollect(
     command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
+      env: probeEnvironment,
       shell: spawnCommand.shell,
     }),
   );
@@ -247,14 +261,45 @@ const runHermesCliValue = Effect.fn("runHermesCliValue")(function* (
   hermesSettings: HermesSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
-): Effect.fn.Return<string | undefined, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<string | undefined, HermesProbeError, ChildProcessSpawner.ChildProcessSpawner> {
+  const operation = args[0] === "config" ? "config" : "auth";
   const result = yield* runHermesCliCommand(hermesSettings, args, environment).pipe(
     Effect.timeoutOption(hermesConfigReadTimeoutMs(environment)),
     Effect.result,
   );
-  if (Result.isFailure(result) || Option.isNone(result.success)) return undefined;
-  if (result.success.value.code !== 0) return undefined;
-  return result.success.value.stdout;
+  if (Result.isFailure(result)) {
+    return yield* new HermesProbeError({ operation, reason: "failed", cause: result.failure });
+  }
+  if (Option.isNone(result.success)) {
+    return yield* new HermesProbeError({ operation, reason: "timeout" });
+  }
+  const output = result.success.value;
+  if (output.code !== 0) {
+    if (
+      operation === "config" &&
+      output.code === 1 &&
+      output.stderr.trim() === `Config key not set: ${args[2]}`
+    )
+      return undefined;
+    return yield* new HermesProbeError({ operation, reason: "failed" });
+  }
+  if (!output.stdout.trim()) {
+    return yield* new HermesProbeError({ operation, reason: "invalid-output" });
+  }
+  return output.stdout;
+});
+
+const readHermesRequiredConfigValue = Effect.fn("readHermesRequiredConfigValue")(function* (
+  hermesSettings: HermesSettings,
+  key: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  const output = yield* runHermesCliValue(hermesSettings, ["config", "get", key], environment);
+  if (output === undefined) return undefined;
+  if (output.split("\n").filter((line) => line.trim()).length !== 1) {
+    return yield* new HermesProbeError({ operation: "config", reason: "invalid-output" });
+  }
+  return parseHermesConfigValue(output);
 });
 
 /** What `hermes acp` will run: the provider it authenticates with and its model. */
@@ -263,18 +308,16 @@ const readHermesRuntimeConfig = Effect.fn("readHermesRuntimeConfig")(function* (
   environment: NodeJS.ProcessEnv = process.env,
 ): Effect.fn.Return<
   HermesRuntimeConfig | undefined,
-  never,
+  HermesProbeError,
   ChildProcessSpawner.ChildProcessSpawner
 > {
-  const provider = parseHermesConfigValue(
-    (yield* runHermesCliValue(hermesSettings, ["config", "get", "model.provider"], environment)) ??
-      "",
+  const provider = yield* readHermesRequiredConfigValue(
+    hermesSettings,
+    "model.provider",
+    environment,
   );
   if (provider === undefined) return undefined;
-  const model = parseHermesConfigValue(
-    (yield* runHermesCliValue(hermesSettings, ["config", "get", "model.default"], environment)) ??
-      "",
-  );
+  const model = yield* readHermesRequiredConfigValue(hermesSettings, "model.default", environment);
   if (model === undefined) return undefined;
   // Read, never written: `config get` prints what the configuration holds.
   const level = parseHermesConfigValue(
@@ -282,16 +325,19 @@ const readHermesRuntimeConfig = Effect.fn("readHermesRuntimeConfig")(function* (
       hermesSettings,
       ["config", "get", "agent.reasoning_effort"],
       environment,
-    )) ?? "",
+    ).pipe(Effect.orElseSucceed(() => undefined))) ?? "",
   );
-  const overrides = parseHermesConfigValue(
-    (yield* runHermesCliValue(
-      hermesSettings,
-      ["config", "get", "agent.reasoning_overrides"],
-      environment,
-    )) ?? "",
-  );
-  const perModel = overrides !== undefined && !/^(\{\s*\}|\[\s*\]|null)$/i.test(overrides);
+  const overridesResult = yield* runHermesCliValue(
+    hermesSettings,
+    ["config", "get", "agent.reasoning_overrides"],
+    environment,
+  ).pipe(Effect.result);
+  const overrides = Result.isSuccess(overridesResult)
+    ? parseHermesConfigValue(overridesResult.success ?? "")
+    : undefined;
+  const perModel =
+    Result.isFailure(overridesResult) ||
+    (overrides !== undefined && !/^(\{\s*\}|\[\s*\]|null)$/i.test(overrides));
   return { provider, model, reasoning: { level, perModel } };
 });
 
@@ -303,7 +349,7 @@ const readHermesRuntimeConfig = Effect.fn("readHermesRuntimeConfig")(function* (
 export const probeHermesAuthenticated = Effect.fn("probeHermesAuthenticated")(function* (
   hermesSettings: HermesSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<boolean, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<boolean, HermesProbeError, ChildProcessSpawner.ChildProcessSpawner> {
   const runtime = yield* readHermesRuntimeConfig(hermesSettings, environment);
   if (runtime === undefined) return false;
   const status = yield* runHermesCliValue(
@@ -311,7 +357,11 @@ export const probeHermesAuthenticated = Effect.fn("probeHermesAuthenticated")(fu
     ["auth", "status", runtime.provider],
     environment,
   );
-  return status === undefined ? false : parseHermesAuthStatus(status);
+  const authenticated = status === undefined ? undefined : parseHermesAuthStatus(status);
+  if (authenticated === undefined) {
+    return yield* new HermesProbeError({ operation: "auth", reason: "invalid-output" });
+  }
+  return authenticated;
 });
 
 function hermesModelsFromSettings(
@@ -450,7 +500,10 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
     );
   }
 
-  const runtime = yield* readHermesRuntimeConfig(hermesSettings, environment);
+  const runtimeResult = yield* readHermesRuntimeConfig(hermesSettings, environment).pipe(
+    Effect.result,
+  );
+  const runtime = Result.isSuccess(runtimeResult) ? runtimeResult.success : undefined;
   if (runtime === undefined) {
     return statusOnly(
       buildHermesProvider({
@@ -464,7 +517,9 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
           version,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Hermes has no provider configured. Run `hermes acp --setup` to choose one.",
+          message: Result.isFailure(runtimeResult)
+            ? runtimeResult.failure.message
+            : "Hermes has no provider configured. Run `hermes acp --setup` to choose one.",
         },
       }),
     );
@@ -477,12 +532,16 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
       yield* readHermesProviderModels(runtime.provider, environment),
     ),
   );
-  const status = yield* runHermesCliValue(
+  const statusResult = yield* runHermesCliValue(
     hermesSettings,
     ["auth", "status", runtime.provider],
     environment,
-  );
-  if (status === undefined) {
+  ).pipe(Effect.result);
+  const authenticated =
+    Result.isSuccess(statusResult) && statusResult.success !== undefined
+      ? parseHermesAuthStatus(statusResult.success)
+      : undefined;
+  if (authenticated === undefined) {
     return {
       snapshot: buildHermesProvider({
         presentation: HERMES_PRESENTATION,
@@ -495,14 +554,15 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
           version,
           status: "warning",
           auth: { status: "unknown" },
-          message: `Could not read Hermes credentials for '${runtime.provider}'.`,
+          message: Result.isFailure(statusResult)
+            ? statusResult.failure.message
+            : "Could not read Hermes authentication status. The CLI did not return a valid result.",
         },
       }),
       runtime,
     };
   }
 
-  const authenticated = parseHermesAuthStatus(status);
   const auth: ServerProviderAuth = authenticated
     ? { status: "authenticated", type: "api-key", label: `${runtime.provider} credentials` }
     : { status: "unauthenticated" };
