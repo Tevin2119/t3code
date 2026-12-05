@@ -900,6 +900,59 @@ it.effect("manual deployment configuration previews command, adapter and target 
   );
 });
 
+it.effect("retries a blocked deployment through MCP only after matching confirmation", () => {
+  const engine = deploymentsEngine();
+  engine.receipt.id = release.id;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey("secret-deploy-test");
+      const input = { action: "retry", args: { candidateId: release.id, by: "Sam" } } as const;
+      const readyCandidate = yield* failureOf(tools.deployments(scope, input));
+      assert.include(readyCandidate.message, "Only a blocked candidate can be retried.");
+
+      Object.assign(engine.candidate, { state: "blocked" });
+      const preview = yield* tools.deployments(scope, input);
+      assert.deepInclude(preview, { state: "dry-run" });
+      assert.deepEqual("preview" in preview ? preview.preview?.candidate : null, {
+        id: release.id,
+        commit: release.commit,
+        state: "blocked",
+      });
+      const confirmation = { ...input.args, confirm: true };
+      yield* failureOf(tools.deployments(scope, { ...input, args: confirmation }));
+
+      // A newer attempt on the same revision requires a new preview.
+      Object.assign(engine.candidate, { updatedAt: "2026-11-29T10:00:00.000Z" });
+      yield* failureOf(
+        tools.deployments(scope, {
+          ...input,
+          args: {
+            ...confirmation,
+            dryRunToken: "dryRunToken" in preview ? preview.dryRunToken : null,
+          },
+        }),
+      );
+      assert.isEmpty(engine.writes);
+
+      const fresh = yield* tools.deployments(scope, input);
+      const result = yield* tools.deployments(scope, {
+        ...input,
+        args: { ...confirmation, dryRunToken: "dryRunToken" in fresh ? fresh.dryRunToken : null },
+      });
+      assert.deepInclude(result, { id: release.id, state: "submitted" });
+      assert.deepEqual(engine.writes, [
+        {
+          path: `/api/deployments/candidates/${release.id}/action`,
+          body: { action: "retry", by: "Sam", key: "secret-deploy-test" },
+        },
+      ]);
+    }),
+  );
+});
+
 it.effect("a deploy-only command edit survives MCP decoding and needs confirmation", () => {
   const engine = deploymentsEngine();
   Object.assign(engine.projects[1]!, {

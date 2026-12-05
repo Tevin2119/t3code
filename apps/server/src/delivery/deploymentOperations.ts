@@ -181,6 +181,7 @@ const receiptIdByAction = {
   qualify: candidateReceiptId,
   adopt: candidateReceiptId,
   deploy: candidateReceiptId,
+  retry: candidateReceiptId,
   promote: /^promo-[a-f0-9]{12}$/,
 };
 
@@ -538,6 +539,8 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
       const candidate = data.candidates.find(({ id }) => id === input.candidateId);
       const project = data.projects.find(({ id }) => id === candidate?.projectId);
       if (!candidate || !project) return yield* missing("Choose a candidateId from get.");
+      if (input.action === "retry" && candidate.state !== "blocked")
+        return yield* invalid("Only a blocked candidate can be retried.");
       const adoptionCommit = input.action === "adopt" ? (input.commit ?? null) : null;
       if (input.commit !== undefined && input.action !== "adopt")
         return yield* invalid("The commit field is for adopt.");
@@ -549,7 +552,10 @@ export const makeDeploymentOperations = Effect.fn("DeliveryService.makeDeploymen
       return {
         path: `${PATH}/candidates/${candidate.id}/action`,
         body,
-        consent: input.action === "deploy" || (input.action === "adopt" && adoptionCommit === null),
+        consent:
+          input.action === "deploy" ||
+          input.action === "retry" ||
+          (input.action === "adopt" && adoptionCommit === null),
         before: [
           projectState(project),
           candidateSummary(candidate),

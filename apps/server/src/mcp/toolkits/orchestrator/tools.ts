@@ -536,7 +536,7 @@ const TasksTool = Tool.make("delivery_tasks", {
 
 const DeploymentsTool = Tool.make("delivery_deployments", {
   description:
-    "args: projectId, candidateId/commit, from/to, board/route, repository/branch/environment/mode/adapter/target/commands/promotesTo; verify prints {commit,healthy:true}. by: approver's name. Deploy/promote, board links/routes, auto modes, unknown adoption and command/adapter/target changes preview; on explicit go resend with confirm: true, dryRunToken.",
+    "Use projectId, candidateId/commit, from/to, board/route or repository/branch/environment/mode/adapter/target/commands/promotesTo. Writes use by (approver's name). Deploy/retry/promote, board links/routes, auto modes, unknown adoption and command/adapter/target changes need a preview. On explicit go, resend with confirm: true and dryRunToken.",
   parameters: DeploymentAgentToolInput,
   success: Schema.Union([DeploymentAgentReadResult, DeploymentAgentWriteResult]),
   failure: OrchestratorMcpFailure,
