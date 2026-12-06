@@ -507,11 +507,19 @@ export function scratchEngine(
     return then(lease);
   };
 
+  /** Attempts whose claim the engine refuses for want of a slot. */
+  const claimRefusals = new Set<string>();
   /** The v2 rules of native-builds.mjs: owner, receipt and immutability. */
   const attemptAct = (id: string, action: string, body: Record<string, unknown>): Answer => {
     const record = attempts.get(id);
     if (!record) return refused(404, "No native build has this attempt id.");
     if (action === "claim") {
+      // No slot under the engine's limits: the claim is refused, and the step waits on.
+      if (!record.owner && claimRefusals.has(id))
+        return refused(409, "no slot is free: the host's QA limit is reached", {
+          code: "conflict",
+          limit: "qa",
+        });
       if (typeof body.owner !== "string" || !body.owner.trim())
         return refused(400, "A native coordinator identity is required.");
       if (body.worktree !== record.worktree)
@@ -781,6 +789,7 @@ export function scratchEngine(
     events,
     requests,
     handle,
+    claimRefusals,
     addTask(task: Partial<ScratchTask> & Pick<ScratchTask, "id">) {
       const added: ScratchTask = {
         number: 1000 + tasks.size,

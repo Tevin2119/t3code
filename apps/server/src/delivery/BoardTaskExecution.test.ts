@@ -829,6 +829,46 @@ it.effect("starts a stage's seats under one system turn and reports what really 
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-seats-")));
 });
 
+it.effect("starts the seats it claimed while another waits for a slot", () => {
+  const engine = board();
+  for (const id of ["att-qa-1", "att-qa-2"])
+    engine.queueAttempt({
+      id,
+      task: "task-7",
+      stage: "qa",
+      kind: "qa",
+      seat: id,
+      access: "read-only",
+      worktree: `/work/${id}`,
+    });
+  engine.claimRefusals.add("att-qa-2");
+  const store = threadStore();
+  return Effect.gen(function* () {
+    const execution = yield* service(store, boardClaims(engine));
+    yield* execution.reconcile();
+    assert.deepEqual(
+      store
+        .sent()
+        .flatMap(seatsOf)
+        .map((seat) => seat.attemptId),
+      ["att-qa-1"],
+    );
+    assert.deepEqual(order(engine, "att-qa-1"), ["native.claimed", "native.attached"]);
+    assert.deepEqual(order(engine, "att-qa-2"), []);
+    // A slot frees: the next pass starts the waiting seat under a stage turn of its own.
+    engine.claimRefusals.delete("att-qa-2");
+    yield* execution.reconcile();
+    assert.deepEqual(
+      store
+        .sent()
+        .map(seatsOf)
+        .map((seats) => seats.map((s) => s.attemptId)),
+      [["att-qa-1"], ["att-qa-2"]],
+    );
+    assert.deepEqual(order(engine, "att-qa-2"), ["native.claimed", "native.attached"]);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-seat-slot-")));
+});
+
 it.effect("replays a step after this server restarts mid-attempt", () => {
   const engine = board();
   engine.queueAttempt({

@@ -4,6 +4,7 @@
 // switches a board's execution.
 import {
   CommandId,
+  DeliveryError,
   DELIVERY_HARNESS_BY_DRIVER,
   type EnvironmentId,
   latestProviderTurnForAttempt,
@@ -137,6 +138,10 @@ export class BoardTaskExecutionError extends Schema.TaggedError<BoardTaskExecuti
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+const isDeliveryError = Schema.is(DeliveryError);
+const isClaimConflict = (error: BoardTaskExecutionError) =>
+  error.reason === "engine" && isDeliveryError(error.cause) && error.cause.status === 409;
 
 export class BoardTaskExecution extends Context.Service<
   BoardTaskExecution,
@@ -706,7 +711,16 @@ export const make = Effect.gen(function* () {
       for (const entry of entries) {
         // Given back once the steps claimed here end.
         if (entry.plan.mode === "unavailable" && entry.record.owner === null) continue;
-        const current = yield* claim(entry.record);
+        // Refused for want of a slot: the seat waits for a later pass, and the seats claimed
+        // here still start, so none holds its slot idle.
+        const current = yield* claim(entry.record).pipe(
+          Effect.catchIf(isClaimConflict, (error) =>
+            Effect.logDebug("A board seat's claim was refused; a later pass tries again.", {
+              attempt: entry.record.id,
+              cause: error.message,
+            }).pipe(Effect.as(null)),
+          ),
+        );
         if (current !== null && !isTerminalAttempt(current.state))
           owned.push({ record: current, plan: entry.plan });
       }
