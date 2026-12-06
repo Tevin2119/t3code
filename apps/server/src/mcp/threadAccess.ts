@@ -63,7 +63,7 @@ const encodedDelegatedTaskId = (threadId: ThreadId) => {
 };
 
 // Reads only: a copied id with raw colons names the stored encoded id; a partly encoded one stays ambiguous.
-export const readableDelegatedTaskId = (threadId: ThreadId) => {
+const readableDelegatedTaskId = (threadId: ThreadId) => {
   const rest = threadId.slice(delegatedTaskPrefix.length);
   return rest.includes(":") && !rest.includes("%") ? encodedDelegatedTaskId(threadId) : null;
 };
