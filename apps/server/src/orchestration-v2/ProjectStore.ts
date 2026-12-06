@@ -18,6 +18,23 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
+const withSeparator = (value: string, separator: "/" | "\\") => {
+  const converted = value.replace(/[\\/]/g, separator);
+  const unc = converted.startsWith(separator + separator) ? separator : "";
+  const collapsed = unc + converted.replace(/[\\/]+/g, separator);
+  return collapsed.length > 1 && collapsed.endsWith(separator) && !/^[A-Za-z]:.$/.test(collapsed)
+    ? collapsed.slice(0, -1)
+    : collapsed;
+};
+
+/**
+ * T3 hands the engine's path through unchanged, so a lookup can ask for "C:/Users/x/repo" while
+ * the store holds "C:\\Users\\x\\repo". Both separator styles are offered.
+ */
+export const workspaceRootVariants = (value: string) => [
+  ...new Set([value, withSeparator(value, "\\"), withSeparator(value, "/")]),
+];
+
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
   {
@@ -95,7 +112,7 @@ export class ProjectStoreV2 extends Context.Service<
       readonly workspaceRoots?: ReadonlyArray<string>;
       readonly includeDeleted?: boolean;
     }) => Effect.Effect<ReadonlyArray<ProjectRow>, ProjectStoreV2Error>;
-    /** Workspace roots match by exact string; callers normalize before asking. */
+    /** Workspace roots match in either separator style. */
     readonly findActiveByWorkspaceRoot: (
       workspaceRoot: string,
     ) => Effect.Effect<Option.Option<ProjectRow>, ProjectStoreV2Error>;
@@ -148,10 +165,10 @@ export const make = Effect.gen(function* () {
         ...(request.projectIds === undefined ? [] : [sql.in("project_id", request.projectIds)]),
         ...(request.workspaceRoot === undefined
           ? []
-          : [sql`workspace_root = ${request.workspaceRoot}`]),
+          : [sql.in("workspace_root", workspaceRootVariants(request.workspaceRoot))]),
         ...(request.workspaceRoots === undefined
           ? []
-          : [sql.in("workspace_root", request.workspaceRoots)]),
+          : [sql.in("workspace_root", request.workspaceRoots.flatMap(workspaceRootVariants))]),
       ])}
       ORDER BY created_at ASC, project_id ASC
     `,
