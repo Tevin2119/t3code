@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { SessionDetails } from "../delivery/SessionDetails";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -47,6 +48,7 @@ export function SessionStatusFooter(props: {
       }
     | undefined;
 }) {
+  const formattingLocale = useFormattingLocale();
   const context = props.context;
   const percentage = context?.usedPercentage;
   const segments = percentage == null ? null : Math.round(percentage / 10);
@@ -113,7 +115,8 @@ export function SessionStatusFooter(props: {
           </span>
         )}
         {percentage == null ? "unavailable" : `${Math.round(percentage)}% used`}
-        {context?.maxTokens != null && ` / ${formatContextWindowTokens(context.maxTokens)}`}
+        {context?.maxTokens != null &&
+          ` / ${formatContextWindowTokens(context.maxTokens, formattingLocale)}`}
       </StatusField>
       {props.limits?.windows.map((window) => (
         <StatusField

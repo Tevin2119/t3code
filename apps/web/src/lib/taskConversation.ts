@@ -1,7 +1,7 @@
 import {
   subagentThreadTarget,
   type SubagentThreadTarget,
-} from "@t3tools/client-runtime/linked-thread";
+} from "@t3tools/client-runtime/state/thread-subagents";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
