@@ -17,6 +17,30 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import * as NodePath from "node:path";
+
+/**
+ * The forms a workspace root may be stored in. T3 hands the engine's path through unchanged, so a
+ * lookup can ask for "C:/Users/x/repo" while the store holds "C:\\Users\\x\\repo"; matching only the
+ * supplied string finds no project. Every separator style and normalised form is offered instead.
+ */
+const workspaceRootVariants = (value: string): string[] => {
+  const forms = new Set<string>([value]);
+  const back = value.replace(/\//g, "\\");
+  const forward = value.replace(/\\/g, "/");
+  forms.add(back);
+  forms.add(forward);
+  try {
+    forms.add(NodePath.win32.normalize(back));
+  } catch {}
+  try {
+    forms.add(NodePath.win32.normalize(forward));
+  } catch {}
+  try {
+    forms.add(NodePath.posix.normalize(forward));
+  } catch {}
+  return [...forms];
+};
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
@@ -148,10 +172,10 @@ export const make = Effect.gen(function* () {
         ...(request.projectIds === undefined ? [] : [sql.in("project_id", request.projectIds)]),
         ...(request.workspaceRoot === undefined
           ? []
-          : [sql`workspace_root = ${request.workspaceRoot}`]),
+          : [sql.in("workspace_root", workspaceRootVariants(request.workspaceRoot))]),
         ...(request.workspaceRoots === undefined
           ? []
-          : [sql.in("workspace_root", request.workspaceRoots)]),
+          : [sql.in("workspace_root", request.workspaceRoots.flatMap(workspaceRootVariants))]),
       ])}
       ORDER BY created_at ASC, project_id ASC
     `,
