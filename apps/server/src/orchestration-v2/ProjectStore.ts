@@ -17,30 +17,23 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
-import * as NodePath from "node:path";
+
+const withSeparator = (value: string, separator: "/" | "\\") => {
+  const converted = value.replace(/[\\/]/g, separator);
+  const unc = converted.startsWith(separator + separator) ? separator : "";
+  const collapsed = unc + converted.replace(/[\\/]+/g, separator);
+  return collapsed.length > 1 && collapsed.endsWith(separator) && !/^[A-Za-z]:.$/.test(collapsed)
+    ? collapsed.slice(0, -1)
+    : collapsed;
+};
 
 /**
- * The forms a workspace root may be stored in. T3 hands the engine's path through unchanged, so a
- * lookup can ask for "C:/Users/x/repo" while the store holds "C:\\Users\\x\\repo"; matching only the
- * supplied string finds no project. Every separator style and normalised form is offered instead.
+ * T3 hands the engine's path through unchanged, so a lookup can ask for "C:/Users/x/repo" while
+ * the store holds "C:\\Users\\x\\repo". Both separator styles are offered.
  */
-const workspaceRootVariants = (value: string): string[] => {
-  const forms = new Set<string>([value]);
-  const back = value.replace(/\//g, "\\");
-  const forward = value.replace(/\\/g, "/");
-  forms.add(back);
-  forms.add(forward);
-  try {
-    forms.add(NodePath.win32.normalize(back));
-  } catch {}
-  try {
-    forms.add(NodePath.win32.normalize(forward));
-  } catch {}
-  try {
-    forms.add(NodePath.posix.normalize(forward));
-  } catch {}
-  return [...forms];
-};
+export const workspaceRootVariants = (value: string) => [
+  ...new Set([value, withSeparator(value, "\\"), withSeparator(value, "/")]),
+];
 
 export class ProjectStoreV2Error extends Schema.TaggedError<ProjectStoreV2Error>()(
   "ProjectStoreV2Error",
@@ -119,7 +112,7 @@ export class ProjectStoreV2 extends Context.Service<
       readonly workspaceRoots?: ReadonlyArray<string>;
       readonly includeDeleted?: boolean;
     }) => Effect.Effect<ReadonlyArray<ProjectRow>, ProjectStoreV2Error>;
-    /** Workspace roots match by exact string; callers normalize before asking. */
+    /** Workspace roots match in either separator style. */
     readonly findActiveByWorkspaceRoot: (
       workspaceRoot: string,
     ) => Effect.Effect<Option.Option<ProjectRow>, ProjectStoreV2Error>;

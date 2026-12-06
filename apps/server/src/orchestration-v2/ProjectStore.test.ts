@@ -99,6 +99,58 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
       }),
     );
 
+    it.effect("finds a project's workspace root in either separator style", () =>
+      Effect.gen(function* () {
+        const projects = yield* ProjectStore.ProjectStoreV2;
+        const create = (id: string, workspaceRoot: string) =>
+          projects.apply({
+            sequence: 1,
+            eventId: EventId.make(`event-${id}`),
+            aggregateKind: "project",
+            aggregateId: ProjectId.make(id),
+            occurredAt: "2026-03-24T00:00:00.000Z",
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId: ProjectId.make(id),
+              title: id,
+              workspaceRoot,
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: "2026-03-24T00:00:00.000Z",
+              updatedAt: "2026-03-24T00:00:00.000Z",
+            },
+          });
+        const findId = (workspaceRoot: string) =>
+          projects
+            .findActiveByWorkspaceRoot(workspaceRoot)
+            .pipe(Effect.map((row) => Option.getOrNull(row)?.projectId));
+        yield* create("project-backslash", "C:\\Users\\x\\repo");
+        yield* create("project-forward", "D:/Users/x/repo");
+        assert.strictEqual(yield* findId("C:/Users/x/repo"), "project-backslash");
+        assert.strictEqual(yield* findId("C:/Users//x/repo/"), "project-backslash");
+        assert.strictEqual(yield* findId("D:\\Users\\x\\repo"), "project-forward");
+        const listed = yield* projects.list({ workspaceRoots: ["C:/Users/x/repo"] });
+        assert.deepStrictEqual(
+          listed.map((row) => row.projectId),
+          ["project-backslash"],
+        );
+      }),
+    );
+
+    it("keeps UNC prefixes and drive roots when offering workspace root forms", () => {
+      assert.deepStrictEqual(ProjectStore.workspaceRootVariants("\\\\server\\share\\"), [
+        "\\\\server\\share\\",
+        "\\\\server\\share",
+        "//server/share",
+      ]);
+      assert.deepStrictEqual(ProjectStore.workspaceRootVariants("C:\\"), ["C:\\", "C:/"]);
+      assert.deepStrictEqual(ProjectStore.workspaceRootVariants("/"), ["/", "\\"]);
+    });
+
     it.effect("marks a project's title as custom only once it is renamed", () =>
       Effect.gen(function* () {
         const projects = yield* ProjectStore.ProjectStoreV2;
