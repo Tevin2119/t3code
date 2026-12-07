@@ -28,6 +28,7 @@ import {
   formatItemFullDetail,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
+  isBoardTaskRequestActivityGroup,
   type ThreadFeedActivity,
   type ThreadFeedEntry,
   type WorkRowCopyRequest,
@@ -81,6 +82,7 @@ import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
+import { BoardTaskRequestCard } from "./BoardTaskRequestCard.tsx";
 import {
   openAssistantCitationSheet,
   openQuoteAssistantMessageSheet,
@@ -1460,6 +1462,13 @@ const ActivityGroup = memo(function ActivityGroup(props: {
       />
     );
   }
+  if (isBoardTaskRequestActivityGroup(entry))
+    return (
+      <BoardTaskRequestCard
+        environmentId={threadRef.environmentId}
+        projectedItem={first.projectedItem}
+      />
+    );
   if (isAgentRequestActivityGroup(entry)) {
     return (
       <AgentRequestCard

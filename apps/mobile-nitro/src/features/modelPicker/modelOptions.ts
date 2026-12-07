@@ -25,6 +25,8 @@ export type ModelOption = {
   readonly capabilities: ModelCapabilities | null;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
   readonly selection: ModelSelection;
+  /** Why the thread cannot switch to this model, such as a team seat's harness lock. */
+  readonly disabledReason?: string;
 };
 
 export type ProviderGroup = {
