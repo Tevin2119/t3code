@@ -375,8 +375,8 @@ const ownerThreadIndex = (
 ) => ({ ties, generation, expiresAt }) as OwnerThreadIndexSnapshot;
 
 /**
- * With delivery off the engine cannot be asked. Its last ties stand in a separate persisted
- * store; only threads that index never named fall to the local fence.
+ * With delivery off the engine cannot be asked. Its last denials stand in a separate persisted
+ * store; a remembered grant is not served, so every other thread falls to the local fence.
  */
 const NO_ENGINE_GENERATION = -1;
 
@@ -2831,7 +2831,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
         const now = yield* Clock.currentTimeMillis;
         if (!settings.enabled || settings.engineUrl.trim() === "")
           return ownerThreadIndex(
-            standingOwnerTies.get(environmentId) ?? new Map(),
+            new Map(
+              Array.from(standingOwnerTies.get(environmentId) ?? []).filter(
+                ([, linked]) => !linked,
+              ),
+            ),
             NO_ENGINE_GENERATION,
             now + OWNER_GENERATION_REUSE_MS,
           );

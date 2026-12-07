@@ -1423,6 +1423,36 @@ it.effect.each(["disabled", "outage", "restart"] as const)(
   },
 );
 
+it.effect("serves no remembered grant with delivery off, so the local fence decides", () => {
+  const fake = engine();
+  const shared = threadId("board-task:work:shared-task");
+  const plain = threadId("ordinary-thread");
+  const rows = [shared, plain];
+  const path = "/api/task-threads";
+  fake.generation = 1;
+  fake.replies = {
+    [path]: { threads: [{ environmentId: linkedEnvironmentId, threadId: shared, linked: true }] },
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { delivery: original } = yield* settings.getSettings;
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      rows,
+      (id) => id,
+      peerThreads(rows),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual(rows);
+    yield* settings.updateSettings({ delivery: { ...original, enabled: false } });
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([plain]);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-standing-grant-" })));
+});
+
 it.effect("lifts a standing denial after delivery is re-enabled and the engine recovers", () => {
   const fake = engine();
   const path = "/api/task-threads";
