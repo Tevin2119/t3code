@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { type DeliveryThreadBinding, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  type DeliveryThreadBinding,
+  type DeliveryThreadState,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { mFallback } from "gt-i18n";
 
-import { withDeliveryModelLock } from "./deliveryModelLock.ts";
+import { deliveryPickRefusal, withDeliveryModelLock } from "./deliveryModelLock.ts";
 import type { ModelOption } from "./modelOptions.ts";
 
 // The binding query's atoms need the app's connection runtime; these cases pass a binding in.
@@ -64,5 +72,54 @@ describe("withDeliveryModelLock", () => {
     expect(withDeliveryModelLock(options, { ...binding, driver: "codex" })[0]?.disabledReason).toBe(
       "This thread is the development implementer on claude. In a team conversation, Chat 1:1 beside a participant talks to it alone. Otherwise start a new thread to use another harness.",
     );
+  });
+});
+
+describe("deliveryPickRefusal", () => {
+  const threadId = ThreadId.make("thread-1");
+  const reason =
+    "This thread is the development implementer on claude. In a team conversation, Chat 1:1 beside a participant talks to it alone. Otherwise start a new thread to use another harness.";
+  it.each<[string, AsyncResult.AsyncResult<DeliveryThreadState, unknown>, string, string | null]>([
+    [
+      "waits for the first binding answer",
+      AsyncResult.initial(true),
+      "codex",
+      "Try again in a moment.",
+    ],
+    [
+      "refuses another harness of a team thread",
+      AsyncResult.success({ binding, pending: null }),
+      "codex",
+      reason,
+    ],
+    [
+      "lets the seat's own harness through",
+      AsyncResult.success({ binding, pending: null }),
+      "claudeAgent",
+      null,
+    ],
+    [
+      "locks nothing outside a team",
+      AsyncResult.success({ binding: null, pending: null }),
+      "codex",
+      null,
+    ],
+    [
+      "ignores a binding for another thread",
+      AsyncResult.success({
+        binding: { ...binding, threadId: ThreadId.make("thread-2") },
+        pending: null,
+      }),
+      "codex",
+      null,
+    ],
+    [
+      "locks nothing when the server cannot say",
+      AsyncResult.failure(Cause.die("offline")),
+      "codex",
+      null,
+    ],
+  ])("%s", (_name, result, driver, expected) => {
+    expect(deliveryPickRefusal(result, threadId, driver, mFallback)).toBe(expected);
   });
 });

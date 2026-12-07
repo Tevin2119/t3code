@@ -429,7 +429,10 @@ export function Composer(props: {
     context: OrchestrationMessageContext | undefined,
   ) => Promise<string | null>;
   readonly placeholder?: string;
-  /** True when the thread's workspace folder is missing; blocks sending new messages. */
+  /**
+   * True when the thread's workspace folder is missing, or its limited lead was handed on to a
+   * linked thread; blocks sending new messages and resuming.
+   */
   readonly workspaceMissing?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;

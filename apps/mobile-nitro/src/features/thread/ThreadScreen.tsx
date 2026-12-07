@@ -1490,6 +1490,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             <Composer
               threadRef={threadRef}
               bottomInset={insets.bottom}
+              // The server refuses messages to a handed-on thread; its notice links where work continues.
               workspaceMissing={missingWorkspace !== null || handedOn}
               run={{
                 controls: runControls,

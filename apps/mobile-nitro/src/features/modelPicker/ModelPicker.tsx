@@ -76,7 +76,12 @@ import {
   withOption,
 } from "./modelOptions.ts";
 import { ProviderIcon } from "./ProviderIcon.tsx";
-import { useDeliveryModelBinding, withDeliveryModelLock } from "./deliveryModelLock.ts";
+import {
+  deliveryBindingQuery,
+  deliveryPickRefusal,
+  useDeliveryModelBinding,
+  withDeliveryModelLock,
+} from "./deliveryModelLock.ts";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
@@ -629,6 +634,10 @@ function ModelPickerContent() {
   const threadTarget = isDraftTarget(target) ? null : target;
   const draftTarget = isDraftTarget(target) ? target : null;
   const threadPicks = useThreadPicks(threadTarget);
+  const threadShell = useAtomValue(
+    threadTarget ? environmentThreadShells.threadShellAtom(threadTarget) : NO_SHELL,
+  );
+  const bindingQuery = deliveryBindingQuery(threadShell === null ? null : threadTarget);
   const draftConfig = useAtomValue(
     serverEnvironment.configValueAtom(draftTarget?.environmentId ?? null),
   );
@@ -713,8 +722,17 @@ function ModelPickerContent() {
       selectRail: (id) => appAtomRegistry.set(railAtom, id),
       selectModel: (option) => {
         if (target === null) return;
-        if (option.disabledReason !== undefined) {
-          alert(mNow(msg("Model unavailable")), option.disabledReason);
+        const refusal =
+          isDraftTarget(target) || bindingQuery === null
+            ? null
+            : deliveryPickRefusal(
+                appAtomRegistry.get(bindingQuery),
+                target.threadId,
+                option.driver,
+                mNow,
+              );
+        if (refusal !== null) {
+          alert(mNow(msg("Model unavailable")), refusal);
           return;
         }
         const nextSelection =
