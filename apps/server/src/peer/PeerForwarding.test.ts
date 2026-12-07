@@ -673,7 +673,12 @@ const retryRead = Tool.make("retry_read", {
 it.effect.each([
   { name: "unkeyed idempotent write is sent once on 502", status: 502, keyed: false, read: false },
   { name: "keyed idempotent write retries on 502", status: 502, keyed: true, read: false },
-  { name: "unkeyed write renews on 404 without resending", status: 404, keyed: false, read: false },
+  {
+    name: "unkeyed write is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: false,
+  },
   { name: "read is resent on 404 with the renewed session", status: 404, keyed: false, read: true },
   {
     name: "thread read is resent on 404 with the renewed session",
@@ -846,7 +851,7 @@ it.effect.each([
       ),
     );
     const forwarding = Context.get(context, PeerForwarding.PeerForwarding);
-    const unsafe = !read && !keyed;
+    const unsafe = !read && !keyed && status !== 404;
     const pending = yield* forwarding
       .call(
         scope,
@@ -873,37 +878,19 @@ it.effect.each([
       expect(Result.isFailure(result)).toBe(true);
       if (!Result.isFailure(result)) throw new Error("Expected a failed call");
       expect(result.failure.code).toBe("orchestration_error");
-      if (status === 404) {
-        expect(result.failure.message).toContain("renewed");
-        expect(result.failure.message).toContain("not resent");
-        expect(result.failure.message).toContain("unknown");
-        expect(outcomes).toEqual([null]);
-        expect(requests).toEqual([
-          { method: "initialize", session: undefined, responseSession: "old" },
-          { method: "notifications/initialized", session: "old", responseSession: undefined },
-          { method: "tools/call", session: "old", responseSession: undefined },
-          { method: "initialize", session: undefined, responseSession: "renewed" },
-          { method: "notifications/initialized", session: "renewed", responseSession: undefined },
-        ]);
-        expect(
-          yield* forwarding.call(scope, retryRead, remote.environmentId, {
-            environmentId: remote.environmentId,
-          }),
-        ).toEqual({ ok: true });
-        expect(initializations).toBe(2);
-        expect(calls).toBe(2);
-        expect(outcomes).toEqual([null, null]);
-      }
     } else {
       expect(result).toEqual(Result.succeed(success));
     }
     if (status === 404) {
       expect(initializations).toBe(2);
-      expect(requests.at(-1)).toEqual({
-        method: "tools/call",
-        session: "renewed",
-        responseSession: undefined,
-      });
+      expect(requests).toEqual([
+        { method: "initialize", session: undefined, responseSession: "old" },
+        { method: "notifications/initialized", session: "old", responseSession: undefined },
+        { method: "tools/call", session: "old", responseSession: undefined },
+        { method: "initialize", session: undefined, responseSession: "renewed" },
+        { method: "notifications/initialized", session: "renewed", responseSession: undefined },
+        { method: "tools/call", session: "renewed", responseSession: undefined },
+      ]);
     }
   }),
 );
