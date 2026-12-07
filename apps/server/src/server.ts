@@ -243,6 +243,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
+import * as Objectives from "./objectives/ObjectivesService.ts";
 import * as ServeUpdates from "./delivery/ServeUpdates.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "./delivery/DeliveryService.ts";
@@ -1026,6 +1027,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerLinkRequests.layer,
       BoardThreadTasks.layer,
       ServeUpdates.layer.pipe(Layer.provideMerge(BoardAgentTools.layer)),
+      Objectives.layer,
     ),
   ),
   // Moving a thread to a linked environment, from Settings, menus and agents,

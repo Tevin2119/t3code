@@ -118,6 +118,15 @@ import {
   DeliverySetBoardApprovalKeyInput,
 } from "./delivery.ts";
 import {
+  ObjectiveCreateInput,
+  ObjectiveRemoveInput,
+  ObjectiveUpdateInput,
+  Objective,
+  ObjectivesError,
+  ObjectivesListInput,
+  ObjectivesListResult,
+} from "./objectives.ts";
+import {
   AcpRegistryAcceptUrlAuthInput,
   AcpRegistryAcceptUrlAuthResult,
   AcpRegistryDeleteSessionInput,
@@ -768,6 +777,11 @@ export const WS_METHODS = {
   deliverySetThreadLineup: "delivery.setThreadLineup",
   deliveryLimitedSeats: "delivery.limitedSeats",
   deliverySwapLimitedSeat: "delivery.swapLimitedSeat",
+
+  objectivesList: "objectives.list",
+  objectivesCreate: "objectives.create",
+  objectivesUpdate: "objectives.update",
+  objectivesRemove: "objectives.remove",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1660,6 +1674,32 @@ const WsDeliveryWriteDeploymentsRpc = Rpc.make(WS_METHODS.deliveryWriteDeploymen
   payload: DeploymentAgentWriteInput,
   success: DeploymentAgentWriteResult,
   error: Schema.Union([EnvironmentAuthorizationError, DeliveryError]),
+});
+
+const ObjectivesRpcError = Schema.Union([EnvironmentAuthorizationError, ObjectivesError]);
+
+const WsObjectivesListRpc = Rpc.make(WS_METHODS.objectivesList, {
+  payload: ObjectivesListInput,
+  success: ObjectivesListResult,
+  error: ObjectivesRpcError,
+});
+
+const WsObjectivesCreateRpc = Rpc.make(WS_METHODS.objectivesCreate, {
+  payload: ObjectiveCreateInput,
+  success: Objective,
+  error: ObjectivesRpcError,
+});
+
+const WsObjectivesUpdateRpc = Rpc.make(WS_METHODS.objectivesUpdate, {
+  payload: ObjectiveUpdateInput,
+  success: Objective,
+  error: ObjectivesRpcError,
+});
+
+const WsObjectivesRemoveRpc = Rpc.make(WS_METHODS.objectivesRemove, {
+  payload: ObjectiveRemoveInput,
+  success: Schema.Void,
+  error: ObjectivesRpcError,
 });
 
 /** Both null for a thread that was never bound: a manual or legacy thread. */
@@ -3370,6 +3410,10 @@ export const ForkWsRpcGroup = RpcGroup.make(
   WsServerSubscribeCheckoutUpdateRpc,
   WsServerCheckCheckoutUpdateRpc,
   WsServerStartCheckoutUpdateRpc,
+  WsObjectivesListRpc,
+  WsObjectivesCreateRpc,
+  WsObjectivesUpdateRpc,
+  WsObjectivesRemoveRpc,
 ).middleware(RpcScopeAuthorization);
 
 export const WsRpcGroup = CoreWsRpcGroup.merge(ForkWsRpcGroup);

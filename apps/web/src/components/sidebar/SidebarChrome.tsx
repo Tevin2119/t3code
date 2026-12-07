@@ -3,6 +3,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  GoalIcon,
   RocketIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -286,6 +287,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         : null,
   });
   const isOnDeliveryPage = deliveryPathname !== null;
+  const isOnObjectives = useLocation({ select: (location) => location.pathname === "/objectives" });
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
@@ -386,6 +388,15 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
         </>
       )}
+      <SidebarUtilityItem
+        icon={<GoalIcon />}
+        isActive={isOnObjectives}
+        label="Objectives"
+        onClick={() => {
+          closeMobileSidebar();
+          void navigate({ to: "/objectives" });
+        }}
+      />
       {deliveryEnabled ? (
         <SidebarUtilityItem
           badge={boardAttention}
