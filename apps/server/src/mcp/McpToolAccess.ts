@@ -248,7 +248,7 @@ export const writesThreads = <P, A, E, R>(
             Effect.mapError(unavailable),
           );
           if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target);
+            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
             yield* assertSameLink(caller, target);
           }
         }
