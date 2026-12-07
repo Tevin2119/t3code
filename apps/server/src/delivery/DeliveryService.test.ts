@@ -1356,6 +1356,206 @@ const peerThreads = (ids: ReadonlyArray<ThreadId>) => ({
     ),
 });
 
+it.effect.each(["disabled", "outage", "restart"] as const)(
+  "keeps an engine-only Private tie refused through %s with delivery off",
+  (scenario) => {
+    const fake = engine();
+    const tied = threadId("private-engine-only-thread");
+    const plain = threadId("ordinary-thread");
+    const rows = [tied, plain];
+    const path = "/api/task-threads";
+    fake.generation = 1;
+    fake.replies = {
+      [path]: { threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: false }] },
+    };
+    const visible = Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      return yield* filterPeerThreadRows(
+        linkedScope("read-only"),
+        rows,
+        (id) => id,
+        peerThreads(rows),
+        delivery,
+      ).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+      );
+    });
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const { delivery: original } = yield* settings.getSettings;
+      expect(yield* visible).toEqual([plain]);
+      expect(fake.requests.map(({ path }) => path)).toEqual([path]);
+      if (scenario === "outage") {
+        yield* TestClock.adjust("3 seconds");
+        fake.down = true;
+        expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+          code: "peer_visibility_unavailable",
+        });
+        fake.down = false;
+      }
+      yield* settings.updateSettings({ delivery: { ...original, enabled: false } });
+      yield* TestClock.adjust("3 seconds");
+      if (scenario === "restart") {
+        const config = yield* ServerConfig.ServerConfig;
+        const restarted = engine();
+        expect(
+          yield* visible.pipe(
+            Effect.provide(layer(restarted, { config, enabled: false, prefix: "unused-" })),
+          ),
+        ).toEqual([plain]);
+        expect(restarted.requests).toEqual([]);
+      } else {
+        expect(yield* visible).toEqual([plain]);
+      }
+      expect(fake.requests.map(({ path }) => path)).toEqual([path]);
+      if (scenario === "disabled") {
+        yield* settings.updateSettings({ delivery: original });
+        fake.generation = 2;
+        fake.replies = {
+          [path]: {
+            threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: true }],
+          },
+        };
+        expect(yield* visible).toEqual(rows);
+        expect(fake.requests.map(({ path }) => path)).toEqual([path, path]);
+      }
+    }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-standing-" })));
+  },
+);
+
+it.effect("serves no remembered grant with delivery off, so the local fence decides", () => {
+  const fake = engine();
+  const shared = threadId("board-task:work:shared-task");
+  const plain = threadId("ordinary-thread");
+  const rows = [shared, plain];
+  const path = "/api/task-threads";
+  fake.generation = 1;
+  fake.replies = {
+    [path]: { threads: [{ environmentId: linkedEnvironmentId, threadId: shared, linked: true }] },
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { delivery: original } = yield* settings.getSettings;
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      rows,
+      (id) => id,
+      peerThreads(rows),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual(rows);
+    yield* settings.updateSettings({ delivery: { ...original, enabled: false } });
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([plain]);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-standing-grant-" })));
+});
+
+it.effect("lifts a standing denial after delivery is re-enabled and the engine recovers", () => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("private-engine-only-thread");
+  fake.generation = 1;
+  let linked = false;
+  fake.reply = (request) =>
+    request.path === path
+      ? { body: { threads: [{ environmentId: linkedEnvironmentId, threadId: thread, linked }] } }
+      : undefined;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { delivery: original } = yield* settings.getSettings;
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual([]);
+    const requests = [...fake.requests];
+    yield* settings.updateSettings({ delivery: { ...original, enabled: false } });
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([]);
+    expect(fake.requests).toEqual(requests);
+    linked = true;
+    fake.generation = 2;
+    fake.down = true;
+    yield* settings.updateSettings({ delivery: original });
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+      code: "peer_visibility_unavailable",
+    });
+    const indexReads = fake.requests.filter((request) => request.path === path).length;
+    fake.down = false;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([thread]);
+    expect(fake.requests.filter((request) => request.path === path)).toHaveLength(indexReads + 1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-standing-recovery-" })));
+});
+
+it.effect.each(["malformed", "invalid-id", "unreadable"] as const)(
+  "uses the local fence when the saved owner ties are %s",
+  (problem) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(config.stateDir, "delivery-owner-ties.json");
+      if (problem === "unreadable") {
+        yield* fs.makeDirectory(file);
+      } else {
+        yield* fs.writeFileString(
+          file,
+          problem === "malformed"
+            ? "{"
+            : JSON.stringify({
+                engineUrl: "http://127.0.0.1:4320",
+                ties: { "": { ordinary: false } },
+              }),
+        );
+      }
+      const fake = engine();
+      yield* Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(new Map());
+        expect(fake.requests).toEqual([]);
+      }).pipe(Effect.provide(layer(fake, { config, enabled: false, prefix: "unused-" })));
+    }).pipe(Effect.provide(layer(engine(), { prefix: "linked-owner-damaged-" }))),
+);
+
+it.effect("drops the remembered ties when the engine URL changes", () => {
+  const fake = engine();
+  const tied = threadId("private-engine-only-thread");
+  fake.generation = 1;
+  fake.replies = {
+    "/api/task-threads": {
+      threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: false }],
+    },
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { delivery: original } = yield* settings.getSettings;
+    expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(
+      new Map([[tied, false]]),
+    );
+    yield* settings.updateSettings({
+      delivery: {
+        ...original,
+        enabled: false,
+        engineUrl: "http://127.0.0.1:4322",
+      },
+    });
+    expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(new Map());
+    expect(fake.requests).toHaveLength(1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-new-engine-" })));
+});
+
 it.effect("reuses an owner index only while the store generation holds", () => {
   const fake = engine();
   const path = "/api/task-threads";
@@ -1402,6 +1602,64 @@ it.effect("reuses an owner index only while the store generation holds", () => {
     yield* TestClock.adjust("3 seconds");
     expect(yield* visible).toEqual([]);
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-generation-" })));
+});
+
+it.effect.each([
+  { change: "unhide", mode: "engine-down" },
+  { change: "untie", mode: "engine-down" },
+  { change: "unhide", mode: "index-503" },
+  { change: "untie", mode: "index-503" },
+] as const)("lifts a stale denial after $change recovers from $mode", ({ change, mode }) => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("plain-filing-thread");
+  fake.generation = 1;
+  let changed = false;
+  let indexDown = false;
+  fake.reply = (request) =>
+    request.path === path
+      ? indexDown
+        ? { body: { error: "restarting" }, status: 503 }
+        : {
+            body: {
+              threads:
+                changed && change === "untie"
+                  ? []
+                  : [{ environmentId: linkedEnvironmentId, threadId: thread, linked: changed }],
+            },
+          }
+      : undefined;
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual([]);
+    changed = true;
+    fake.generation = 2;
+    fake.down = mode === "engine-down";
+    indexDown = mode === "index-503";
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+      code: "peer_visibility_unavailable",
+    });
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+      code: "peer_visibility_unavailable",
+    });
+    const indexReads = fake.requests.filter((request) => request.path === path).length;
+    fake.down = false;
+    indexDown = false;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([thread]);
+    expect(fake.requests.filter((request) => request.path === path)).toHaveLength(indexReads + 1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-denial-recovery-" })));
 });
 
 it.effect("reads the index again when the store moved since a moment ago", () => {
@@ -1508,6 +1766,50 @@ it.effect("moves the visibility epoch on every engine write made here", () => {
     yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: true });
     expect(yield* delivery.ownerVisibilityEpoch).toBeGreaterThan(before);
   }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-epoch-" })));
+});
+
+it.effect("lifts a stale denial after a local unhide and engine recovery", () => {
+  const fake = engine();
+  const path = "/api/task-threads";
+  const thread = threadId("plain-filing-thread");
+  fake.generation = 1;
+  let linked = false;
+  fake.reply = (request) => {
+    if (request.path === path)
+      return {
+        body: { threads: [{ environmentId: linkedEnvironmentId, threadId: thread, linked }] },
+      };
+    if (request.path === `/api/tasks/${sharedTask.id}/linked-hidden`) {
+      linked = true;
+      fake.generation = 2;
+      return { body: { task: sharedTask.id, linkedHidden: false } };
+    }
+    return undefined;
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const visible = filterPeerThreadRows(
+      linkedScope("read-only"),
+      [thread],
+      (id) => id,
+      peerThreads([thread]),
+      delivery,
+    ).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+    );
+    expect(yield* visible).toEqual([]);
+    yield* delivery.setTaskLinkedHidden({ taskId: sharedTask.id, hidden: false });
+    fake.down = true;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+      code: "peer_visibility_unavailable",
+    });
+    const indexReads = fake.requests.filter((request) => request.path === path).length;
+    fake.down = false;
+    yield* TestClock.adjust("3 seconds");
+    expect(yield* visible).toEqual([thread]);
+    expect(fake.requests.filter((request) => request.path === path)).toHaveLength(indexReads + 1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-local-unhide-recovery-" })));
 });
 
 it.effect("shares one generation read across the visibility checks of each second", () => {

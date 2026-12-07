@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ThreadShell,
   type SourceControlCloneRepositoryInput,
   ProjectId,
+  OrchestratorMcpClientRequestId,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -38,10 +39,14 @@ import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "./handoff/ThreadHandoff.testkit.ts";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import * as Fiber from "effect/Fiber";
 import * as SqlClient from "effect/sql/SqlClient";
-import { McpSchema, McpServer } from "effect/ai";
+import { McpSchema, McpServer, Tool } from "effect/ai";
 
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -63,12 +68,14 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
 it.effect.each(["full-access", "expired", "approval-required", "unknown"] as const)(
@@ -637,6 +644,256 @@ it.effect("waits out a release swap behind a hand-off list read", () => {
     expect(asked).toEqual([{ tool: "delivery_linked_handoff_read", idempotent: true }]);
   }).pipe(Effect.provide(forwardingThroughSwap(asked)));
 });
+
+const decodeRetryRequest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ method: Schema.String })),
+);
+const retryWrite = Tool.make("retry_write", {
+  parameters: Schema.Struct({
+    environmentId: EnvironmentId,
+    clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+  }),
+  success: Schema.Struct({ ok: Schema.Boolean }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+}).annotate(Tool.Idempotent, true);
+const retryCapabilities = Tool.make("orchestrator_capabilities", {
+  parameters: retryWrite.parametersSchema,
+  success: retryWrite.successSchema,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+});
+const retryRead = Tool.make("retry_read", {
+  parameters: retryWrite.parametersSchema,
+  success: retryWrite.successSchema,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+}).annotate(Tool.Readonly, true);
+
+it.effect.each([
+  { name: "unkeyed idempotent write is sent once on 502", status: 502, keyed: false, read: false },
+  { name: "keyed idempotent write retries on 502", status: 502, keyed: true, read: false },
+  {
+    name: "unkeyed write is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: false,
+  },
+  { name: "read is resent on 404 with the renewed session", status: 404, keyed: false, read: true },
+  {
+    name: "thread read is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: "thread" as const,
+  },
+  { name: "thread read retries on 502", status: 502, keyed: false, read: "thread" as const },
+  {
+    name: "unannotated capabilities read is resent on 404 with the renewed session",
+    status: 404,
+    keyed: false,
+    read: "capabilities" as const,
+  },
+  {
+    name: "unannotated capabilities read retries on 502",
+    status: 502,
+    keyed: false,
+    read: "capabilities" as const,
+  },
+])("$name", ({ status, keyed, read }) =>
+  Effect.gen(function* () {
+    const local = EnvironmentId.make("retry-local");
+    const remote = descriptorOf("retry-remote", "Remote");
+    const callerId = ThreadId.make("retry-caller");
+    const scope: McpInvocationContext.McpInvocationScope = {
+      environmentId: local,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+      requestNamespace: "retry-fixture",
+      client: undefined,
+      linkedEnvironments: true,
+      thread: {
+        threadId: callerId,
+        providerSessionId: "fixture",
+        providerInstanceId: ProviderInstanceId.make("pi"),
+      },
+    };
+    const link: PeerLink = {
+      environmentId: remote.environmentId,
+      label: remote.label,
+      urls: ["https://peer.example"],
+      access: "full-access",
+      linkedAt: DateTime.makeUnsafe(0),
+      expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+      lastReachedAt: null,
+      lastError: null,
+    };
+    const success =
+      read === "thread"
+        ? {
+            thread: {
+              threadId: callerId,
+              projectId: ProjectId.make("project:retry"),
+              title: "Remote thread",
+              createdBy: "user",
+              creationSource: "web",
+              status: "idle",
+              latestRunId: null,
+              activeRunId: null,
+              providerInstanceId: ProviderInstanceId.make("pi"),
+              model: "fixture",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              linkedPullRequest: null,
+              titleRegeneration: null,
+              branch: null,
+              worktreePath: null,
+              parentThreadId: null,
+              relationshipToParent: null,
+              runCount: 0,
+              itemCount: 0,
+              pendingRequestCount: 0,
+              archived: false,
+              settled: false,
+              settledAt: null,
+              snoozed: false,
+              snoozedUntil: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+            recentRuns: [],
+            items: [],
+            nextPosition: null,
+            hasMore: false,
+          }
+        : { ok: true };
+    const requests: Array<{
+      method: string;
+      session: string | undefined;
+      responseSession: string | undefined;
+    }> = [];
+    const outcomes: Array<string | null> = [];
+    const arrived = yield* Queue.unbounded<void>();
+    let calls = 0;
+    let initializations = 0;
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        expect(request.body._tag).toBe("Uint8Array");
+        if (request.body._tag !== "Uint8Array") throw new Error("Expected JSON body");
+        const { method } = decodeRetryRequest(new TextDecoder().decode(request.body.body));
+        const responseSession =
+          method === "initialize" ? (initializations++ === 0 ? "old" : "renewed") : undefined;
+        requests.push({ method, session: request.headers["mcp-session-id"], responseSession });
+        const toolCall = method === "tools/call";
+        if (toolCall) {
+          calls++;
+          yield* Queue.offer(arrived, undefined);
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            toolCall
+              ? JSON.stringify({
+                  result: { content: [{ type: "text", text: JSON.stringify(success) }] },
+                })
+              : "",
+            {
+              status: toolCall
+                ? calls === 1 || (status === 502 && !keyed && !read)
+                  ? status
+                  : 200
+                : method === "initialize"
+                  ? 200
+                  : 202,
+              headers: responseSession === undefined ? {} : { "mcp-session-id": responseSession },
+            },
+          ),
+        );
+      }),
+    );
+    const links = Layer.mock(PeerLinks.PeerLinks)({
+      enabled: Effect.succeed(true),
+      get: () => Effect.succeedSome(link),
+      resolve: () =>
+        Effect.succeed({
+          link,
+          url: link.urls[0]!,
+          token: "fixture",
+          capabilities: remote.capabilities,
+        }),
+      recordOutcome: (_, outcome) =>
+        Effect.sync(() => {
+          outcomes.push(outcome.error);
+        }),
+      recordExpiry: () => Effect.void,
+    });
+    const context = yield* Layer.build(
+      PeerForwarding.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            links,
+            PeerMcpClient.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  links,
+                  Layer.succeed(HttpClient.HttpClient, http),
+                  Layer.mock(ServerEnvironment.ServerEnvironment)({
+                    getDescriptor: Effect.succeed(descriptorOf("retry-local", "Local")),
+                  }),
+                ),
+              ),
+            ),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(liveThreadShell(callerId)),
+            }),
+          ),
+        ),
+      ),
+    );
+    const forwarding = Context.get(context, PeerForwarding.PeerForwarding);
+    const unsafe = !read && !keyed && status !== 404;
+    const pending = yield* forwarding
+      .call(
+        scope,
+        read === "thread"
+          ? OrchestratorToolkit.tools.t3_thread_read
+          : read === "capabilities"
+            ? retryCapabilities
+            : read
+              ? retryRead
+              : retryWrite,
+        remote.environmentId,
+        {
+          environmentId: remote.environmentId,
+          ...(keyed ? { clientRequestId: "request-1" } : {}),
+          ...(read === "thread" ? { threadId: callerId } : {}),
+        },
+      )
+      .pipe(Effect.result, Effect.forkScoped);
+    yield* Queue.take(arrived);
+    yield* TestClock.adjust("45 seconds");
+    const result = yield* Fiber.join(pending);
+    expect(calls).toBe(unsafe ? 1 : 2);
+    if (unsafe) {
+      expect(Result.isFailure(result)).toBe(true);
+      if (!Result.isFailure(result)) throw new Error("Expected a failed call");
+      expect(result.failure.code).toBe("orchestration_error");
+    } else {
+      expect(result).toEqual(Result.succeed(success));
+    }
+    if (status === 404) {
+      expect(initializations).toBe(2);
+      expect(requests).toEqual([
+        { method: "initialize", session: undefined, responseSession: "old" },
+        { method: "notifications/initialized", session: "old", responseSession: undefined },
+        { method: "tools/call", session: "old", responseSession: undefined },
+        { method: "initialize", session: undefined, responseSession: "renewed" },
+        { method: "notifications/initialized", session: "renewed", responseSession: undefined },
+        { method: "tools/call", session: "renewed", responseSession: undefined },
+      ]);
+    }
+  }),
+);
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");

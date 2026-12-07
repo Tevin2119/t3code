@@ -633,6 +633,7 @@ const fakeAgents = () => {
   }> = [];
   let threads = 0;
   let refusals = 0;
+  let stopError = new WorkflowAgentError({ reason: "the link is down" });
   const unreadable = new Set<string>();
   const unanswered = new Set<string>();
   const unstartable = new Set<string>();
@@ -687,7 +688,7 @@ const fakeAgents = () => {
           if (yield* SqlClient.SafeIntegers) {
             return yield* new WorkflowAgentError({ reason: "SafeIntegers leaked into a stop" });
           }
-          if (refusals-- > 0) return yield* new WorkflowAgentError({ reason: "the link is down" });
+          if (refusals-- > 0) return yield* stopError;
           interrupted.push(thread);
           const ended =
             thread.turnId !== undefined && turns.has(thread.turnId)
@@ -710,8 +711,12 @@ const fakeAgents = () => {
       unstartable.add(`${runId}/${key}`);
     },
     /** Turns down the next `count` stops. */
-    refuseStops: (count: number) => {
+    refuseStops: (
+      count: number,
+      error = new WorkflowAgentError({ reason: "the link is down" }),
+    ) => {
       refusals = count;
+      stopError = error;
     },
     /** The turn of `runId` with this key, once it has been started. */
     started: (runId: string, key: string) => Deferred.await(turn(`${runId}/${key}`).started),
@@ -3392,6 +3397,35 @@ it.effect("an item finds its runs past the newest 500 runs of every subject", ()
           byItem.runs.map((run) => run.runId),
           [quiet.runId],
         );
+      }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("a lost turn's unsafe stop is not retried before starting another agent", () =>
+  Effect.gen(function* () {
+    const { boot, agents } = yield* harness();
+    // As mapped by WorkflowAgentLinks when the peer cannot safely repeat a write.
+    const refusal = new WorkflowAgentError({ reason: "unsafe repeat", retryable: false });
+    agents.refuseStops(1, refusal);
+    agents.unreadableResult("first/0");
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const run = yield* workflows.start(
+          "fallback",
+          { project: "p1" },
+          { idempotencyKey: "unsafe-stop" },
+        );
+        const next = yield* Effect.raceFirst(
+          agents.started(run.runId, "first/1").pipe(Effect.as("first/1")),
+          agents.started(run.runId, "second/0").pipe(Effect.as("second/0")),
+        );
+        assert.equal(next, "second/0");
+        assert.equal(agents.interrupted.length, 0);
+        yield* agents.end(run.runId, "second/0", { output: { head: "abc" } });
+        const done = yield* workflows.waitFor(run.runId, status("completed", "paused"));
+        assert.include(done.result as string, "its turn could not be stopped");
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

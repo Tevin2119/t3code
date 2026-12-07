@@ -357,6 +357,8 @@ const make = Effect.gen(function* () {
       if (response.status === 404) {
         const renewed = yield* openSession(resolved, limitHeader);
         yield* Ref.update(sessions, (current) => new Map(current).set(sessionKey, renewed));
+        // The peer's MCP runtime refuses an unknown session at admission, before any tool runs,
+        // so even a write without a request id was never applied and is safe to send again.
         response = yield* callOnce(renewed);
       }
       if (response.status === 401) {

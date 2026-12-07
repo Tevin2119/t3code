@@ -149,7 +149,7 @@ export const settleTurn = Effect.fn("workflow.agent.settle")(function* ({
     // returns its failure says the turn may still be running.
     const stopping = agents
       .interrupt({ ...threadOf, turnId: turn.turnId })
-      .pipe(Effect.retry({ times: 2 }));
+      .pipe(Effect.retry({ times: 2, while: (error) => error.retryable !== false }));
     const stop: "stopped" | "ended" | "failed" = yield* watch.onFailure === "pause"
       ? stopping
       : stopping.pipe(Effect.orElseSucceed(() => "failed" as const));
@@ -445,7 +445,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         agents
           .interrupt({ ...threadOf(lost), turnId: lost.turnId })
           .pipe(
-            Effect.retry({ times: 2 }),
+            Effect.retry({ times: 2, while: (error) => error.retryable !== false }),
             Effect.as(true),
             onFailure === "pause" ? identity : Effect.catch(() => Effect.succeed(false)),
           ),
