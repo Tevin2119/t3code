@@ -1,7 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { createContext, useContext, type ReactNode } from "react";
 
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import type { SeatThread, SeatThreadRow } from "../../lib/taskConversation";
 import { BOARD_TASK_THREAD_PANEL_VISIBILITY } from "../../rightPanelStore";
 

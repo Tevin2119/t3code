@@ -6,7 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import type { ChatViewSlots } from "../ChatView";
 import { useThreadPanelHost } from "../chat/ThreadPanelHostContext";

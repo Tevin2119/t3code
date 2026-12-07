@@ -1,6 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
-import { parseSeatSetup, type DeliveryFlow, type SeatSetup } from "../../lib/delivery";
+import {
+  parseSeatSetup,
+  type DeliveryFlow,
+  type SeatSetup,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct } from "../../state/delivery";
 import { Badge } from "../ui/badge";

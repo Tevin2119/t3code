@@ -171,7 +171,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 });
 
 import { render } from "../../../test/render";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { BoardTaskContext } from "../delivery/BoardTaskContext";

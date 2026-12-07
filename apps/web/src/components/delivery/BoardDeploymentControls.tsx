@@ -3,9 +3,12 @@ import type { BoardDeploymentLink, EnvironmentId } from "@t3tools/contracts";
 import { LinkIcon, RocketIcon, UnlinkIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState } from "react";
-import { boardDeploymentLinkView, boardTargetDiagnostic } from "../../lib/deliveryStates";
+import {
+  boardDeploymentLinkView,
+  boardTargetDiagnostic,
+} from "@t3tools/client-runtime/delivery/delivery-states";
 import { parseDeployments, parseDeploymentCommands } from "../../lib/deployments";
-import type { DeliveryTarget } from "../../lib/delivery";
+import type { DeliveryTarget } from "@t3tools/client-runtime/delivery/delivery";
 import {
   deliveryEnvironment,
   useBoardStore,

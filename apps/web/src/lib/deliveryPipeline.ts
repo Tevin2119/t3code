@@ -3,9 +3,9 @@
  * publication, and its deployment. Nothing here asks a person to confirm a step; it only names
  * the step the engine has reached.
  */
-import { taskDeploymentStatus } from "./boardDelivery";
-import type { DeliveryCard, DeliveryPublication } from "./delivery";
-import { LANE_TITLE } from "./deliveryBoard";
+import { taskDeploymentStatus } from "@t3tools/client-runtime/delivery/board-delivery";
+import type { DeliveryCard, DeliveryPublication } from "@t3tools/client-runtime/delivery/delivery";
+import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
 
 export const TASK_PIPELINE_STAGES = [
   "Spec in",

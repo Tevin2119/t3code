@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, MergePermissionView } from "@t3tools/contracts";
 import { useState } from "react";
-import { parseMergePermission } from "../../lib/boardDelivery";
+import { parseMergePermission } from "@t3tools/client-runtime/delivery/board-delivery";
 import { deliveryEnvironment, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";

@@ -11,7 +11,10 @@ import * as Redacted from "effect/Redacted";
 import { ArrowRightLeftIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { LINKED_DIAGNOSTIC_TEXT, linkedLinkCanAct } from "../../lib/linkedBoards";
+import {
+  LINKED_DIAGNOSTIC_TEXT,
+  linkedLinkCanAct,
+} from "@t3tools/client-runtime/delivery/linked-boards";
 import {
   deliveryEnvironment,
   useDeliveryRead,

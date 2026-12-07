@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseTask } from "./delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { answerState, engineAnswer, taskQuestions } from "./deliveryQuestions";
 
 const question = (seq: number, state = "open") => ({

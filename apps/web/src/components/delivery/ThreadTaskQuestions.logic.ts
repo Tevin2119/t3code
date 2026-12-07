@@ -1,6 +1,6 @@
 import { boardTaskIsDone } from "@t3tools/client-runtime/board-task-in-play";
 
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { taskQuestions } from "../../lib/deliveryQuestions";
 import { replyDraftKey, type ReplyDraft } from "../../state/deliveryReplyDrafts";
 

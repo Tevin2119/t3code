@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseSeatSettings, type SeatSettings, type SeatSettingValues } from "./delivery";
+import {
+  parseSeatSettings,
+  type SeatSettings,
+  type SeatSettingValues,
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   describeSeatValues,
   modelsForSeat,

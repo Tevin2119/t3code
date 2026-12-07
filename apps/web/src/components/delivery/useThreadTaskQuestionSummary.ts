@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef } from "react";
-import { parseTask, type DeliveryCard } from "../../lib/delivery";
+import { parseTask, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deliveryEnvironment } from "../../state/delivery";
 import { useDeliveryReplyDrafts } from "../../state/deliveryReplyDrafts";

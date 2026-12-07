@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { parseTeamProfile } from "../../lib/delivery";
+import { parseTeamProfile } from "@t3tools/client-runtime/delivery/delivery";
 import { useDeliveryRead } from "../../state/delivery";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 

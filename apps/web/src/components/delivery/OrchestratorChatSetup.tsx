@@ -6,7 +6,11 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { resolveTeamChoice, rolesForHarness, selectableTeams } from "../../lib/delivery";
+import {
+  resolveTeamChoice,
+  rolesForHarness,
+  selectableTeams,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { resolveOrchestratorRoster } from "../../lib/orchestratorChat";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 

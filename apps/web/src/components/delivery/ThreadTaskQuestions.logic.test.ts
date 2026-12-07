@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { replyDraftKey } from "../../state/deliveryReplyDrafts";
 import {
   listedThreadTasks,

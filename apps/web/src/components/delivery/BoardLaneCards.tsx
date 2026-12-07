@@ -20,8 +20,8 @@ import {
   waitKindsOf,
   workSections,
   type WaitKind,
-} from "../../lib/boardLaneCards";
-import type { DeliveryCard } from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/board-lane-cards";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { useBoardControls, useBoardPreferences } from "../../state/delivery";
 import { Badge } from "../ui/badge";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";

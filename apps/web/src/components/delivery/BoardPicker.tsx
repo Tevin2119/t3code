@@ -7,7 +7,7 @@ import {
   targetLine,
   type DeliveryRepository,
   type DeliveryTarget,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { useDeliveryAct, useDeliveryRead } from "../../state/delivery";
 import { useProjects } from "../../state/entities";
 import {

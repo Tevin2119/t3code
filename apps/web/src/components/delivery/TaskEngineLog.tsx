@@ -16,8 +16,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { fullAutoAttribution, type TaskView, type TimelineEntry } from "../../lib/delivery";
-import { messageStateLabel, sectionOf } from "../../lib/deliveryBoard";
+import {
+  fullAutoAttribution,
+  type TaskView,
+  type TimelineEntry,
+} from "@t3tools/client-runtime/delivery/delivery";
+import { messageStateLabel, sectionOf } from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { useBoardStore, useDeliveryAct, usePersonName } from "../../state/delivery";
 import { Badge } from "../ui/badge";

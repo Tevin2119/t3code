@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { act } from "../../../test/act";
 import { BoardDelivery } from "./BoardDelivery";
 import { EnvironmentId } from "@t3tools/contracts";
-import { parseBoardDelivery } from "../../lib/boardDelivery";
+import { parseBoardDelivery } from "@t3tools/client-runtime/delivery/board-delivery";
 
 const mock = vi.hoisted(() => ({ allowed: true, action: vi.fn(), snapshot: {} as unknown }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => mock.allowed }));

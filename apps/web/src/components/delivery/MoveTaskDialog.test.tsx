@@ -1,8 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { parseTask } from "../../lib/delivery";
-import type { MoveBoard } from "../../lib/deliveryMove";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { MoveTaskDialog } from "./MoveTaskDialog";
 const mock = vi.hoisted(() => ({
   reading: { body: null as unknown, error: null as string | null },

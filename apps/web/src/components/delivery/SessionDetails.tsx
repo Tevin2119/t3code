@@ -2,7 +2,7 @@ import type { DeliveryThreadBinding, EnvironmentId } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useState, type ReactNode } from "react";
 
-import { deliveryFailureText, describeBinding } from "../../lib/delivery";
+import { deliveryFailureText, describeBinding } from "@t3tools/client-runtime/delivery/delivery";
 import { deliveryEnvironment, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";

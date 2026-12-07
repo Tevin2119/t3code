@@ -4,7 +4,7 @@ import { create, type ReactTestInstance, type ReactTestRenderer } from "react-te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { act } from "../../../test/act";
-import { parseRepositories } from "../../lib/delivery";
+import { parseRepositories } from "@t3tools/client-runtime/delivery/delivery";
 import { BoardDialog, type PickerItem } from "./BoardPicker";
 import {
   environmentBrowsePlatform,

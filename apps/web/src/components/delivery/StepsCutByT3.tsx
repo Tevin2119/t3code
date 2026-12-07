@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 
-import type { stepsCutByT3 } from "../../lib/delivery";
+import type { stepsCutByT3 } from "@t3tools/client-runtime/delivery/delivery";
 import { cn } from "../../lib/utils";
 
 /**

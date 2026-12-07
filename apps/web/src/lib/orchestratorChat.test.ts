@@ -7,7 +7,7 @@ import {
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../providerInstances";
-import { parseTeams } from "./delivery";
+import { parseTeams } from "@t3tools/client-runtime/delivery/delivery";
 import {
   composerOrchestratorOffer,
   decideOrchestrationForSend,

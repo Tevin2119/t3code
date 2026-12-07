@@ -18,7 +18,7 @@ import {
   type DeliveryCard,
   type TaskPriority,
   crewLine,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   activeFilters,
   hasFilters,
@@ -29,7 +29,7 @@ import {
   sidebarCandidates,
   tagChoices,
   type DeliveryBoardSearch,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import {
   useBoardStore,

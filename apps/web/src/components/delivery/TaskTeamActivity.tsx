@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 
-import type { CouncilSeat, TaskView } from "../../lib/delivery";
+import type { CouncilSeat, TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { TASK_PIPELINE_STAGES, taskPipelineStage } from "../../lib/deliveryPipeline";
 import { driverOfHarness, entryForHarness } from "../../lib/deliverySeats";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";

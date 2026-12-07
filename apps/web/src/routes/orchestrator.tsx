@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { isTaskId } from "../lib/deliveryBoard";
+import { isTaskId } from "@t3tools/client-runtime/delivery/delivery-board";
 
 // Keep links to existing tasks; a bare orchestration link starts a native conversation.
 export const Route = createFileRoute("/orchestrator")({

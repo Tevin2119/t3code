@@ -4,7 +4,7 @@ import {
   resolveDraftTeam,
   selectableTeams,
   teamListStatus,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   deliveryEnvironment,
   awaitPendingLineupMutation,

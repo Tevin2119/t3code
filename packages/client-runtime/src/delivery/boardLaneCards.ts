@@ -1,6 +1,6 @@
-import { msg, type Msg } from "gt-react";
+import { msg, type Msg } from "gt-i18n";
 
-import type { DeliveryCard } from "./delivery";
+import type { DeliveryCard } from "./delivery.ts";
 
 /**
  * What the lanes of the revamped board say about a card (BOARD-REVAMP-UI-SPEC section 5): the

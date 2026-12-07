@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { createContext, useContext, type ReactNode } from "react";
 
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { taskPanelRef, useRightPanelStore } from "../../rightPanelStore";
 import { useDeliveryRead, useStaleReading } from "../../state/delivery";
 import type { BoardTask } from "./BoardTaskContext";

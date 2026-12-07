@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { SquareKanbanIcon, SquarePlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { taskFromConversation } from "../../lib/deliveryBoard";
+import { taskFromConversation } from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { fileThreadTaskDialogAtom, openFileThreadTaskDialog } from "./fileThreadTaskDialogState";

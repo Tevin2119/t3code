@@ -1,7 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 
-import { ATTENTION_BOARD_PATH, boardAttentionCount } from "../lib/deliveryBoard";
+import {
+  ATTENTION_BOARD_PATH,
+  boardAttentionCount,
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { useDeliveryRead } from "../state/delivery";
 
 const POLL_MS = 15_000;

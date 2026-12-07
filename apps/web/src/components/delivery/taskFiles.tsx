@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
-import { parseTaskFile, type TaskFile } from "../../lib/delivery";
+import { parseTaskFile, type TaskFile } from "@t3tools/client-runtime/delivery/delivery";
 import {
   fileKindOf,
   formatBytes,
@@ -18,7 +18,7 @@ import {
   piecesOf,
   TASK_FILE_LIMIT_BYTES,
   type FileKind,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct, useDeliveryFetch } from "../../state/delivery";
 import { Button } from "../ui/button";

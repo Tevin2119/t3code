@@ -2,7 +2,7 @@ import { act, create, type ReactTestInstance } from "react-test-renderer";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { parseCard, type DeliveryCard } from "../../lib/delivery";
+import { parseCard, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { TaskDeploymentsPanel } from "./TaskDeploymentStatus";
 
 const mock = vi.hoisted(() => ({ openPr: vi.fn(), openLink: vi.fn(async () => {}) }));

@@ -10,7 +10,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { useState } from "react";
-import { type DeliveryTeam, selectableTeams } from "../../lib/delivery";
+import { type DeliveryTeam, selectableTeams } from "@t3tools/client-runtime/delivery/delivery";
 import { resolveOrchestratorRoster } from "../../lib/orchestratorChat";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {

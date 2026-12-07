@@ -54,7 +54,7 @@ vi.mock("../state/relay", () => ({ relayEnvironmentDiscovery: {} }));
 // Only useDeliveryEnabled reads settings, and the hook is told whether delivery is on.
 vi.mock("./useSettings", () => ({ useEnvironmentSettings: () => false }));
 
-import { ATTENTION_BOARD_PATH } from "../lib/deliveryBoard";
+import { ATTENTION_BOARD_PATH } from "@t3tools/client-runtime/delivery/delivery-board";
 import { useBoardAttention } from "./useBoardAttention";
 
 const local = EnvironmentId.make("local");

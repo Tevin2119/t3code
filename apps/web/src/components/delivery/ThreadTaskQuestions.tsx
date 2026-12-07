@@ -10,7 +10,7 @@ import {
   parseTask,
   type DeliveryCard,
   type TaskView,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { answerState, engineAnswer, taskQuestions } from "../../lib/deliveryQuestions";
 import {
   deliveryEnvironment,

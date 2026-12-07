@@ -3,7 +3,7 @@ import { GTProvider } from "gt-react";
 import { act, useLayoutEffect } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { DeliveryCard } from "../../lib/delivery";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { useTaskActions } from "./taskActions";
 
 const mock = vi.hoisted(() => ({

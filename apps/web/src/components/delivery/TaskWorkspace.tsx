@@ -4,8 +4,8 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
-import { parseTask } from "../../lib/delivery";
-import { deliveryReadDiagnostic } from "../../lib/deliveryStates";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import { deliveryReadDiagnostic } from "@t3tools/client-runtime/delivery/delivery-states";
 import { useDeliveryAct, usePersonName } from "../../state/delivery";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";

@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { parseCard } from "../../lib/delivery";
+import { parseCard } from "@t3tools/client-runtime/delivery/delivery";
 import { switcherGroups } from "./BoardSidebarPanel.logic";
 import { BoardSwitcherRows } from "./BoardSwitcher";
 

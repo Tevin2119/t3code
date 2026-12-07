@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { boardDeliveryRequest } from "../../lib/boardDelivery";
+import { boardDeliveryRequest } from "@t3tools/client-runtime/delivery/board-delivery";
 import {
   deliveryEnvironment,
   useBoardStore,

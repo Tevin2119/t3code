@@ -15,21 +15,26 @@ import { useMessages } from "gt-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { isElectron } from "../../env";
-import { queuePlaces } from "../../lib/boardLaneCards";
-import { BOARD_LANE, boardLaneOf, boardLaneTitle, regroupLanes } from "../../lib/boardLanes";
+import { queuePlaces } from "@t3tools/client-runtime/delivery/board-lane-cards";
+import {
+  BOARD_LANE,
+  boardLaneOf,
+  boardLaneTitle,
+  regroupLanes,
+} from "@t3tools/client-runtime/delivery/board-lanes";
 import {
   deliveryEnvironmentChoice,
   parseBoard,
   type DeliveryCard,
   type DeliveryLane,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   boardSetOf,
   dropTargetLane,
   filterLanes,
   hasFilters,
   type DeliveryBoardSearch,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import {
   useBoardStore,
@@ -73,7 +78,7 @@ import { MergePermissionControls, MergePermissionSummary } from "./MergePermissi
 import { BoardExecutionControls } from "./BoardExecutionControls";
 import { DeploymentSnapshotStale } from "./TaskDeploymentStatus";
 import { DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
-import { deliveryReadDiagnostic } from "../../lib/deliveryStates";
+import { deliveryReadDiagnostic } from "@t3tools/client-runtime/delivery/delivery-states";
 import { TaskDisclosure } from "./TaskDisclosure";
 import { Button } from "../ui/button";
 

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo } from "react";
 
-import { parseTrackRecord } from "../../lib/delivery";
+import { parseTrackRecord } from "@t3tools/client-runtime/delivery/delivery";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { useDeliveryRead } from "../../state/delivery";
 

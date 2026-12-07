@@ -13,7 +13,7 @@ import {
   type TaskDeploymentPublication,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { parseTarget } from "../../lib/delivery";
+import { parseTarget } from "@t3tools/client-runtime/delivery/delivery";
 import * as Schema from "effect/Schema";
 
 const decodeCompare = Schema.decodeUnknownOption(DeploymentCompare);

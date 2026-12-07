@@ -13,7 +13,7 @@ import {
   seatIsOn,
   seatSettingsToSend,
   teamTaskBlock,
-} from "./delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 
 const flow = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,

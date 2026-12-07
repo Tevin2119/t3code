@@ -2,7 +2,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { parseSeatSettings, type SeatSettings } from "../../lib/delivery";
+import { parseSeatSettings, type SeatSettings } from "@t3tools/client-runtime/delivery/delivery";
 import { SeatSettingsPanel } from "./SeatSettingsPanel";
 
 type Props = Record<string, unknown>;

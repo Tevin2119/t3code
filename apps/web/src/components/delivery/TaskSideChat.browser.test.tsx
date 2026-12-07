@@ -22,7 +22,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { TaskMenu } from "./TaskMenu";
 import { useTaskSideChat } from "./useTaskSideChat";

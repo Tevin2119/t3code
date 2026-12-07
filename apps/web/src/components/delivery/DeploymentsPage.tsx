@@ -7,7 +7,10 @@ import {
 import { GitCommitHorizontalIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 import { isElectron } from "../../env";
-import { type DeliveryRepository, environmentForBranch } from "../../lib/delivery";
+import {
+  type DeliveryRepository,
+  environmentForBranch,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { parseDeployments, parseDeploymentCommands } from "../../lib/deployments";
 import {
   deliveryEnvironment,

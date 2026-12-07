@@ -1,4 +1,4 @@
-import { parseTarget } from "./delivery";
+import { parseTarget } from "@t3tools/client-runtime/delivery/delivery";
 
 export function boardPlacementChoices(body: unknown) {
   return (Array.isArray(body) ? body : []).flatMap((item: unknown) =>

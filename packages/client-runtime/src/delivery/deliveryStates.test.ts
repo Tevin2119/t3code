@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseCard, parseTarget, type DeliveryCard } from "./delivery";
+import { parseCard, parseTarget, type DeliveryCard } from "./delivery.ts";
 import {
   boardDeploymentLinkView,
   boardTargetDiagnostic,
@@ -8,7 +8,7 @@ import {
   cardMergePermissionFact,
   cardPublicationFact,
   deliveryReadDiagnostic,
-} from "./deliveryStates";
+} from "./deliveryStates.ts";
 
 const project = {
   id: "deploy-app-staging",

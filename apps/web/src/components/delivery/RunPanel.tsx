@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 
-import { repeatKeys, type TaskView } from "../../lib/delivery";
+import { repeatKeys, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
 import ChatMarkdown from "../ChatMarkdown";

@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import type { DeliveryCard } from "../../lib/delivery";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { useTaskActions } from "./taskActions";
 
 const act = vi.hoisted(() => vi.fn());

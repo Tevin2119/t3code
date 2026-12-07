@@ -17,8 +17,12 @@ import {
 import * as Option from "effect/Option";
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import * as Schema from "effect/Schema";
-import { parseSuggestedBoard, type SuggestedBoard } from "./deliveryMove";
-import { parseBoardDeployment, parseMergePermission, parseTaskDeployment } from "./boardDelivery";
+import { parseSuggestedBoard, type SuggestedBoard } from "./deliveryMove.ts";
+import {
+  parseBoardDeployment,
+  parseMergePermission,
+  parseTaskDeployment,
+} from "./boardDelivery.ts";
 
 type Json = Record<string, unknown>;
 const decodeLinkedArrival = Schema.decodeUnknownOption(LinkedArrival);

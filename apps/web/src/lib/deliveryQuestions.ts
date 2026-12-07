@@ -1,4 +1,8 @@
-import { fullAutoAttribution, type TaskView, type TimelineEntry } from "./delivery";
+import {
+  fullAutoAttribution,
+  type TaskView,
+  type TimelineEntry,
+} from "@t3tools/client-runtime/delivery/delivery";
 
 /** The engine record owns both history and reply eligibility, including sibling closures. */
 export function taskQuestions(task: TaskView) {

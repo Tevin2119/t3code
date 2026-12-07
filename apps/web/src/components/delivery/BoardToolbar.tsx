@@ -2,7 +2,11 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { FilterIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { TASK_PRIORITIES, type DeliveryCard, type TaskPriority } from "../../lib/delivery";
+import {
+  TASK_PRIORITIES,
+  type DeliveryCard,
+  type TaskPriority,
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   BOARD_GROUPINGS,
   GROUPING_LABEL,
@@ -12,7 +16,7 @@ import {
   tagChoices,
   type BoardFilters,
   type BoardGrouping,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";

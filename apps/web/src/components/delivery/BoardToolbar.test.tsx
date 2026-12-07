@@ -10,9 +10,9 @@ import { EngineAttentionBar, EnginePanel } from "./EnginePanel";
 import { BoardToolbar, type BoardToolbarProps } from "./BoardToolbar";
 import { BoardEngineNotice, BoardNotice } from "./BoardEngineNotice";
 import { EnvironmentPicker } from "./EnvironmentPicker";
-import { parseCard } from "../../lib/delivery";
+import { parseCard } from "@t3tools/client-runtime/delivery/delivery";
 import { BoardPicker } from "./BoardPicker";
-import { NO_FILTERS } from "../../lib/deliveryBoard";
+import { NO_FILTERS } from "@t3tools/client-runtime/delivery/delivery-board";
 
 vi.mock("./BoardPicker.browse", () => ({ RepositoryBrowse: () => null }));
 vi.mock("./BoardPicker.branches", () => ({ BaseBranchPicker: () => null }));

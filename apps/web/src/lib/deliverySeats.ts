@@ -10,7 +10,7 @@ import {
   type SeatChoice,
   type SeatSettings,
   type SeatSettingValues,
-} from "./delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 
 const DRIVER_BY_HARNESS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(DELIVERY_HARNESS_BY_DRIVER).map(([driver, harness]) => [harness, driver]),

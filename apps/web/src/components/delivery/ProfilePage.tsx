@@ -25,7 +25,7 @@ import {
   type ProfileSeat,
   type ProfileSummary,
   type ProfileView,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { addReference } from "../../lib/deliveryReferences";
 import { entryForHarness, harnessLabel, harnessOfDriver } from "../../lib/deliverySeats";
 import { cn } from "../../lib/utils";

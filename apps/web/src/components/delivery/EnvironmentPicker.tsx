@@ -8,7 +8,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { PlugIcon, SettingsIcon, UserRoundIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { LINKED_DIAGNOSTIC_TEXT, linkedMachineChoices } from "../../lib/linkedBoards";
+import {
+  LINKED_DIAGNOSTIC_TEXT,
+  linkedMachineChoices,
+} from "@t3tools/client-runtime/delivery/linked-boards";
 import { useDeliveryEnabled } from "../../state/delivery";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { BOARD_LANE, BOARD_LANES, boardLaneOf, engineLanesOf, regroupLanes } from "./boardLanes";
-import { parseCard, type DeliveryLane } from "./delivery";
-import { boardMoveIntent, dropTargetLane, filterLanes, NO_FILTERS } from "./deliveryBoard";
+import { BOARD_LANE, BOARD_LANES, boardLaneOf, engineLanesOf, regroupLanes } from "./boardLanes.ts";
+import { parseCard, type DeliveryLane } from "./delivery.ts";
+import { boardMoveIntent, dropTargetLane, filterLanes, NO_FILTERS } from "./deliveryBoard.ts";
 
 /** The engine's lane ids today, in its own order (LANES in the engine's views.mjs). */
 const ENGINE_LANES = [

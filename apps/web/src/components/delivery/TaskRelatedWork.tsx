@@ -2,9 +2,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { ChevronDownIcon, ListTreeIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { boardLaneOf } from "../../lib/boardLanes";
-import type { TaskBrief } from "../../lib/delivery";
-import { LANE_TITLE } from "../../lib/deliveryBoard";
+import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import type { TaskBrief } from "@t3tools/client-runtime/delivery/delivery";
+import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { SourceThreadRow } from "../chat/ThreadRelationshipsControl";

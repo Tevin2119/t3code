@@ -4,8 +4,8 @@
  * sent. Where a card may go is the engine's to decide; `moveIntent` says
  * what a move would come to, for the drag, the column choice and the step.
  */
-import { boardLaneOf, engineLanesOf } from "./boardLanes";
-import { parseBoard, type DeliveryCard, type DeliveryLane, type TaskPriority } from "./delivery";
+import { boardLaneOf, engineLanesOf } from "./boardLanes.ts";
+import { parseBoard, type DeliveryCard, type DeliveryLane, type TaskPriority } from "./delivery.ts";
 
 export interface DeliveryBoardSearch {
   readonly environment?: string;
