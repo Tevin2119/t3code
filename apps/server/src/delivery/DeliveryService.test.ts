@@ -1356,6 +1356,131 @@ const peerThreads = (ids: ReadonlyArray<ThreadId>) => ({
     ),
 });
 
+it.effect.each(["disabled", "outage", "restart"] as const)(
+  "keeps an engine-only Private tie refused through %s with delivery off",
+  (scenario) => {
+    const fake = engine();
+    const tied = threadId("private-engine-only-thread");
+    const plain = threadId("ordinary-thread");
+    const rows = [tied, plain];
+    const path = "/api/task-threads";
+    fake.generation = 1;
+    fake.replies = {
+      [path]: { threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: false }] },
+    };
+    const visible = Effect.gen(function* () {
+      const delivery = yield* DeliveryService.DeliveryService;
+      return yield* filterPeerThreadRows(
+        linkedScope("read-only"),
+        rows,
+        (id) => id,
+        peerThreads(rows),
+        delivery,
+      ).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("read-only")),
+      );
+    });
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const { delivery: original } = yield* settings.getSettings;
+      expect(yield* visible).toEqual([plain]);
+      expect(fake.requests.map(({ path }) => path)).toEqual([path]);
+      if (scenario === "outage") {
+        yield* TestClock.adjust("3 seconds");
+        fake.down = true;
+        expect(yield* visible.pipe(Effect.flip)).toMatchObject({
+          code: "peer_visibility_unavailable",
+        });
+        fake.down = false;
+      }
+      yield* settings.updateSettings({ delivery: { ...original, enabled: false } });
+      yield* TestClock.adjust("3 seconds");
+      if (scenario === "restart") {
+        const config = yield* ServerConfig.ServerConfig;
+        const restarted = engine();
+        expect(
+          yield* visible.pipe(
+            Effect.provide(layer(restarted, { config, enabled: false, prefix: "unused-" })),
+          ),
+        ).toEqual([plain]);
+        expect(restarted.requests).toEqual([]);
+      } else {
+        expect(yield* visible).toEqual([plain]);
+      }
+      expect(fake.requests.map(({ path }) => path)).toEqual([path]);
+      if (scenario === "disabled") {
+        yield* settings.updateSettings({ delivery: original });
+        fake.generation = 2;
+        fake.replies = {
+          [path]: {
+            threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: true }],
+          },
+        };
+        expect(yield* visible).toEqual(rows);
+        expect(fake.requests.map(({ path }) => path)).toEqual([path, path]);
+      }
+    }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-standing-" })));
+  },
+);
+
+it.effect.each(["malformed", "invalid-id", "unreadable"] as const)(
+  "uses the local fence when the saved owner ties are %s",
+  (problem) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(config.stateDir, "delivery-owner-ties.json");
+      if (problem === "unreadable") {
+        yield* fs.makeDirectory(file);
+      } else {
+        yield* fs.writeFileString(
+          file,
+          problem === "malformed"
+            ? "{"
+            : JSON.stringify({
+                engineUrl: "http://127.0.0.1:4320",
+                ties: { "": { ordinary: false } },
+              }),
+        );
+      }
+      const fake = engine();
+      yield* Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(new Map());
+        expect(fake.requests).toEqual([]);
+      }).pipe(Effect.provide(layer(fake, { config, enabled: false, prefix: "unused-" })));
+    }).pipe(Effect.provide(layer(engine(), { prefix: "linked-owner-damaged-" }))),
+);
+
+it.effect("drops the remembered ties when the engine URL changes", () => {
+  const fake = engine();
+  const tied = threadId("private-engine-only-thread");
+  fake.generation = 1;
+  fake.replies = {
+    "/api/task-threads": {
+      threads: [{ environmentId: linkedEnvironmentId, threadId: tied, linked: false }],
+    },
+  };
+  return Effect.gen(function* () {
+    const delivery = yield* DeliveryService.DeliveryService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const { delivery: original } = yield* settings.getSettings;
+    expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(
+      new Map([[tied, false]]),
+    );
+    yield* settings.updateSettings({
+      delivery: {
+        ...original,
+        enabled: false,
+        engineUrl: "http://127.0.0.1:4322",
+      },
+    });
+    expect((yield* delivery.ownerTiedThreads(linkedEnvironmentId)).ties).toEqual(new Map());
+    expect(fake.requests).toHaveLength(1);
+  }).pipe(Effect.provide(layer(fake, { prefix: "linked-owner-new-engine-" })));
+});
+
 it.effect("reuses an owner index only while the store generation holds", () => {
   const fake = engine();
   const path = "/api/task-threads";

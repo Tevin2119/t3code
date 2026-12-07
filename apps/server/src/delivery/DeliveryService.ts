@@ -23,7 +23,7 @@ import {
   type DeploymentAgentWriteResult,
   type DeliveryThreadState,
   ThreadId,
-  type EnvironmentId,
+  EnvironmentId,
   LinkedDeliveryRead,
   LinkedHandoffPeerId,
   LINKED_HANDOFF_BUNDLE_MAX_BYTES,
@@ -104,6 +104,15 @@ const BindingsFile = Schema.fromJsonString(
 );
 const decodeBindings = Schema.decodeUnknownEffect(BindingsFile);
 const encodeBindings = Schema.encodeEffect(BindingsFile);
+
+const OwnerTiesFile = Schema.fromJsonString(
+  Schema.Struct({
+    engineUrl: Schema.String,
+    ties: Schema.Record(EnvironmentId, Schema.Record(ThreadId, Schema.Boolean)),
+  }),
+);
+const decodeOwnerTies = Schema.decodeUnknownEffect(OwnerTiesFile);
+const encodeOwnerTies = Schema.encodeEffect(OwnerTiesFile);
 
 // Board tasks' lineups, in a file of their own: a build that predates them never reads it, and
 // the board can always give them again. Null is a board task's thread with no team to show.
@@ -365,7 +374,10 @@ const ownerThreadIndex = (
   expiresAt: number,
 ) => ({ ties, generation, expiresAt }) as OwnerThreadIndexSnapshot;
 
-/** With delivery off there is no engine and so no ties: only the local fence applies. */
+/**
+ * With delivery off the engine cannot be asked. Its last ties stand in a separate persisted
+ * store; only threads that index never named fall to the local fence.
+ */
 const NO_ENGINE_GENERATION = -1;
 
 /** Test fixtures only: a snapshot as the owner index read makes one. */
@@ -640,6 +652,59 @@ const make = Effect.fn("DeliveryService.make")(function* (
   );
   const boardKeyWrites = yield* Semaphore.make(1);
 
+  const ownerTiesPath = path.join(config.stateDir, "delivery-owner-ties.json");
+  const standingOwnerTies = new Map<EnvironmentId, ReadonlyMap<ThreadId, boolean>>();
+  let standingOwnerTiesEngineUrl: string | null = null;
+  let lastWrittenOwnerTies: string | undefined;
+  const ownerTiesWrites = yield* Semaphore.make(1);
+  const loadedOwnerTies = yield* fileSystem.readFileString(ownerTiesPath).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.undefined,
+    ),
+    Effect.flatMap((contents) =>
+      contents === undefined ? Effect.undefined : decodeOwnerTies(contents),
+    ),
+    Effect.result,
+  );
+  if (loadedOwnerTies._tag === "Failure") {
+    yield* Effect.logWarning("Could not read or understand delivery owner ties");
+  } else if (loadedOwnerTies.success !== undefined) {
+    standingOwnerTiesEngineUrl = loadedOwnerTies.success.engineUrl;
+    for (const [environmentId, ties] of Object.entries(loadedOwnerTies.success.ties)) {
+      standingOwnerTies.set(
+        EnvironmentId.make(environmentId),
+        new Map(Object.entries(ties).map(([id, linked]) => [ThreadId.make(id), linked])),
+      );
+    }
+  }
+  const persistOwnerTies = ownerTiesWrites.withPermit(
+    Effect.suspend(() =>
+      encodeOwnerTies({
+        engineUrl: standingOwnerTiesEngineUrl ?? "",
+        ties: Object.fromEntries(
+          Array.from(standingOwnerTies, ([id, ties]) => [id, Object.fromEntries(ties)]),
+        ),
+      }),
+    ).pipe(
+      Effect.flatMap((contents) =>
+        contents === lastWrittenOwnerTies
+          ? Effect.void
+          : writeFileStringAtomically({ filePath: ownerTiesPath, contents }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  lastWrittenOwnerTies = contents;
+                }),
+              ),
+            ),
+      ),
+      Effect.tapError((cause) => Effect.logError("Could not save delivery owner ties", { cause })),
+      Effect.ignore,
+    ),
+  );
+
   const bindingsPath = path.join(config.stateDir, "delivery-threads.json");
   const bindings = new Map<string, DeliveryThreadBinding>();
   const pending = new Map<string, DeliveryThreadPending>();
@@ -831,6 +896,8 @@ const make = Effect.fn("DeliveryService.make")(function* (
         ownerIndexConfiguration.enabled !== enabled ||
         ownerIndexConfiguration.engineUrl !== engineUrl
       ) {
+        if (engineUrl !== standingOwnerTiesEngineUrl) standingOwnerTies.clear();
+        standingOwnerTiesEngineUrl = engineUrl;
         ownerIndexConfiguration = { revision, enabled, engineUrl };
         ownerThreadFailures.clear();
         lastGoodOwnerThreadIndex.clear();
@@ -2763,7 +2830,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
         const settings = yield* readOwnerIndexConfiguration();
         const now = yield* Clock.currentTimeMillis;
         if (!settings.enabled || settings.engineUrl.trim() === "")
-          return ownerThreadIndex(new Map(), NO_ENGINE_GENERATION, now + OWNER_GENERATION_REUSE_MS);
+          return ownerThreadIndex(
+            standingOwnerTies.get(environmentId) ?? new Map(),
+            NO_ENGINE_GENERATION,
+            now + OWNER_GENERATION_REUSE_MS,
+          );
         const failed = ownerThreadFailures.get(environmentId);
         if (failed !== undefined && now < failed.until) return yield* failed.error;
         const read = Effect.gen(function* () {
@@ -2857,7 +2928,14 @@ const make = Effect.fn("DeliveryService.make")(function* (
             );
             // Kept for a later generation match, but an answer a second old decides nothing now.
             lastGoodOwnerThreadIndex.set(environmentId, snapshot);
-            if (receivedAt > snapshot.expiresAt) return yield* tooSlowToTrust();
+            standingOwnerTies.set(environmentId, ties);
+            yield* persistOwnerTies;
+            // Disk work yields: recheck configuration, writes and freshness before deciding.
+            if ((yield* readOwnerIndexConfiguration()) !== settings)
+              return yield* linkedRefusal(404);
+            if (ownerWrites !== 0 || generation !== ownerIndexGeneration) continue;
+            if ((yield* Clock.currentTimeMillis) > snapshot.expiresAt)
+              return yield* tooSlowToTrust();
             ownerGenerationSeen = { at: requestedAt, generation: storeGeneration };
             return snapshot;
           }
