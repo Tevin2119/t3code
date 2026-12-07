@@ -8,8 +8,8 @@ import {
   waitKindsOf,
   workSections,
   workStageOf,
-} from "./boardLaneCards";
-import { parseCard } from "./delivery";
+} from "./boardLaneCards.ts";
+import { parseCard } from "./delivery.ts";
 
 const card = (extra: Record<string, unknown> = {}) =>
   parseCard({ id: "t", number: 1, title: "t", lane: "implementation", ...extra });

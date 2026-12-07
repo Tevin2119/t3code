@@ -12,7 +12,7 @@ import {
   seatOfferFor,
   type SeatChoice,
   type SeatSettings,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   entriesForSeat,
   entryForHarness,

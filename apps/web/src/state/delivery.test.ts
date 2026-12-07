@@ -595,7 +595,7 @@ describe("how the board is looked at", () => {
   it("lays the kept tags over filters that are otherwise off, and keeps the layout", async () => {
     keepBoard({ filters: { tags: ["a", "b"] }, view: "x", laneFolds: { intake: true } });
     const board = await boardAfterLoad();
-    const { NO_FILTERS } = await import("../lib/deliveryBoard");
+    const { NO_FILTERS } = await import("@t3tools/client-runtime/delivery/delivery-board");
     expect(board.filters).toEqual({ ...NO_FILTERS, tags: ["a", "b"] });
     expect(board.view).toBe("x");
     expect(board.laneFolds).toEqual({ intake: true });
@@ -664,7 +664,7 @@ describe("how the board is looked at", () => {
 
   it("takes one tag away through its chip and leaves the rest of the filters", async () => {
     const store = await load();
-    const { activeFilters } = await import("../lib/deliveryBoard");
+    const { activeFilters } = await import("@t3tools/client-runtime/delivery/delivery-board");
     const { boardPreferencesOf } = await import("./deliveryBoard");
     const filters = () => boardPreferencesOf(store.useBoardStore.getState(), ENV).filters;
     setFilters(store, { tags: ["a", "b"], q: "zzz", lanes: ["ready"] });
@@ -675,7 +675,7 @@ describe("how the board is looked at", () => {
 
   it("has no tag chosen after the filters are cleared, and after a reload", async () => {
     const first = await load();
-    const { NO_FILTERS } = await import("../lib/deliveryBoard");
+    const { NO_FILTERS } = await import("@t3tools/client-runtime/delivery/delivery-board");
     setFilters(first, { tags: ["a", "b"] });
     first.useBoardStore.getState().updateBoard(ENV, () => ({ filters: NO_FILTERS }));
     expect((await boardAfterLoad()).filters.tags).toEqual([]);

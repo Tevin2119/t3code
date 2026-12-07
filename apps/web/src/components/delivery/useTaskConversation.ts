@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useContext, useEffect, useEffectEvent } from "react";
 
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { openLinkedThreadRead, openSideThread } from "../../lib/sideChatPane";
 import {
   conversationState,

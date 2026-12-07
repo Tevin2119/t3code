@@ -1,4 +1,4 @@
-import type { TaskBrief, TaskView } from "../../lib/delivery";
+import type { TaskBrief, TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import type { BoardTask } from "./BoardTaskContext";
 
 export function relatedTaskGroups(tasks: ReadonlyArray<TaskBrief>) {

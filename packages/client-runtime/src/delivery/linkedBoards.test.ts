@@ -10,7 +10,7 @@ import {
   linkedMachineChoices,
   type LinkedBoardsAnswer,
   type LinkedBoardsLink,
-} from "./linkedBoards";
+} from "./linkedBoards.ts";
 
 const board = (id: string, title: string) => ({
   id,

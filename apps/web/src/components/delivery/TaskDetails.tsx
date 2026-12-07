@@ -3,9 +3,18 @@ import { msg, useGT, useMessages } from "gt-react";
 import { ClipboardListIcon, MessagesSquareIcon, PencilIcon, RocketIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { BOARD_LANE, boardLaneOf, boardLaneTitle } from "../../lib/boardLanes";
-import { reworkOf, waitKindsOf, WORK_STAGE_TITLE, workStageOf } from "../../lib/boardLaneCards";
-import { taskDeploymentStatus } from "../../lib/boardDelivery";
+import {
+  BOARD_LANE,
+  boardLaneOf,
+  boardLaneTitle,
+} from "@t3tools/client-runtime/delivery/board-lanes";
+import {
+  reworkOf,
+  waitKindsOf,
+  WORK_STAGE_TITLE,
+  workStageOf,
+} from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { taskDeploymentStatus } from "@t3tools/client-runtime/delivery/board-delivery";
 import {
   parseTarget,
   repeatKeys,
@@ -18,9 +27,13 @@ import {
   type TaskPriority,
   type TaskView,
   waitingWords,
-} from "../../lib/delivery";
-import { LANE_TITLE, PRIORITY_LABEL, tagsFromText } from "../../lib/deliveryBoard";
-import type { MoveBoard } from "../../lib/deliveryMove";
+} from "@t3tools/client-runtime/delivery/delivery";
+import {
+  LANE_TITLE,
+  PRIORITY_LABEL,
+  tagsFromText,
+} from "@t3tools/client-runtime/delivery/delivery-board";
+import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { harnessLabel, seatsChangedForTask } from "../../lib/deliverySeats";
 import { taskConversation } from "../../lib/taskConversation";
 import { cn } from "../../lib/utils";

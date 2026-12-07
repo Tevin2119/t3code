@@ -772,6 +772,42 @@
       "types": "./src/deliveryModelLock.ts",
       "default": "./src/deliveryModelLock.ts"
     },
+    "./delivery/delivery": {
+      "types": "./src/delivery/delivery.ts",
+      "default": "./src/delivery/delivery.ts"
+    },
+    "./delivery/delivery-board": {
+      "types": "./src/delivery/deliveryBoard.ts",
+      "default": "./src/delivery/deliveryBoard.ts"
+    },
+    "./delivery/board-lanes": {
+      "types": "./src/delivery/boardLanes.ts",
+      "default": "./src/delivery/boardLanes.ts"
+    },
+    "./delivery/board-lane-cards": {
+      "types": "./src/delivery/boardLaneCards.ts",
+      "default": "./src/delivery/boardLaneCards.ts"
+    },
+    "./delivery/delivery-states": {
+      "types": "./src/delivery/deliveryStates.ts",
+      "default": "./src/delivery/deliveryStates.ts"
+    },
+    "./delivery/board-delivery": {
+      "types": "./src/delivery/boardDelivery.ts",
+      "default": "./src/delivery/boardDelivery.ts"
+    },
+    "./delivery/delivery-move": {
+      "types": "./src/delivery/deliveryMove.ts",
+      "default": "./src/delivery/deliveryMove.ts"
+    },
+    "./delivery/linked-boards": {
+      "types": "./src/delivery/linkedBoards.ts",
+      "default": "./src/delivery/linkedBoards.ts"
+    },
+    "./delivery/shared-poll": {
+      "types": "./src/delivery/sharedPoll.ts",
+      "default": "./src/delivery/sharedPoll.ts"
+    },
     "./pull-request-reviewers": {
       "types": "./src/pullRequestReviewers.ts",
       "default": "./src/pullRequestReviewers.ts"

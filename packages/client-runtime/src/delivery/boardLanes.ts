@@ -1,6 +1,6 @@
-import { msg, type Msg } from "gt-react";
+import { msg, type Msg } from "gt-i18n";
 
-import type { DeliveryCard, DeliveryLane } from "./delivery";
+import type { DeliveryCard, DeliveryLane } from "./delivery.ts";
 
 /**
  * The board's 11 lanes (BOARD-REVAMP-UI-SPEC section 5) and the table that puts the engine's
@@ -123,9 +123,9 @@ export function regroupLanes(lanes: ReadonlyArray<DeliveryLane>): ReadonlyArray<
       title: sources[0]!.title,
       cards:
         id === BOARD_LANE.queue
-          ? cards.toSorted(inLineOrder)
+          ? cards.sort(inLineOrder)
           : sources.length > 1
-            ? cards.toSorted((a, b) => a.rank - b.rank)
+            ? cards.sort((a, b) => a.rank - b.rank)
             : cards,
     };
   });

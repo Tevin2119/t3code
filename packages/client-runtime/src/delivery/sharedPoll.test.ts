@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createSharedPoll } from "./deliveryPoll";
+import { createSharedPoll } from "./sharedPoll.ts";
 
 describe("createSharedPoll", () => {
   let visible = true;

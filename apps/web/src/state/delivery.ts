@@ -1,4 +1,5 @@
 import { createDeliveryEnvironmentAtoms } from "@t3tools/client-runtime/state/delivery";
+import { createSharedPoll } from "@t3tools/client-runtime/delivery/shared-poll";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -28,11 +29,15 @@ import {
   isStaleReading,
   readsRefreshedBy,
   type SeatChoice,
-} from "../lib/delivery";
-import { linkedBoardsLinks } from "../lib/linkedBoards";
+} from "@t3tools/client-runtime/delivery/delivery";
+import { linkedBoardsLinks } from "@t3tools/client-runtime/delivery/linked-boards";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { NO_FILTERS, type BoardFilters, type BoardGrouping } from "../lib/deliveryBoard";
-import { deliveryEnvironmentChoice } from "../lib/delivery";
+import {
+  NO_FILTERS,
+  type BoardFilters,
+  type BoardGrouping,
+} from "@t3tools/client-runtime/delivery/delivery-board";
+import { deliveryEnvironmentChoice } from "@t3tools/client-runtime/delivery/delivery";
 import type {
   OrchestratorAccess,
   OrchestratorCritique,
@@ -41,7 +46,6 @@ import type {
   OrchestratorParticipantChoice,
 } from "../lib/orchestratorChat";
 import { boardPreferencesOf, useBoardStore } from "./deliveryBoard";
-import { pollDeliveryRead } from "./deliveryPoll";
 import { useEnvironments, usePrimaryEnvironmentId } from "./environments";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
@@ -56,6 +60,10 @@ export const deliveryEnvironment = createDeliveryEnvironmentAtoms(connectionAtom
   settingsAtom: serverEnvironment.settingsValueAtom,
   providersAtom: serverEnvironment.providersValueAtom,
 });
+
+const pollDeliveryRead = createSharedPoll(
+  () => typeof document === "undefined" || document.visibilityState === "visible",
+);
 
 /** Whether this environment has a delivery engine turned on. */
 export function useDeliveryEnabled(environmentId: EnvironmentId | null): boolean {

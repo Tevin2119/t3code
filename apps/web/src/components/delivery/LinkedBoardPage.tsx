@@ -6,17 +6,24 @@ import { EnvironmentId, type LinkedDeliveryDiagnostic } from "@t3tools/contracts
 import { useState } from "react";
 
 import { isElectron } from "../../env";
-import { queuePlaces } from "../../lib/boardLaneCards";
-import { BOARD_LANE, regroupLanes } from "../../lib/boardLanes";
-import { parseCard, type DeliveryCard, type DeliveryLane } from "../../lib/delivery";
-import { NO_FILTERS, type DeliveryBoardSearch } from "../../lib/deliveryBoard";
+import { queuePlaces } from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { BOARD_LANE, regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
+import {
+  parseCard,
+  type DeliveryCard,
+  type DeliveryLane,
+} from "@t3tools/client-runtime/delivery/delivery";
+import {
+  NO_FILTERS,
+  type DeliveryBoardSearch,
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import {
   LINKED_DIAGNOSTIC_TEXT,
   linkedBoardsState,
   linkedDiagnosticLeavesBoard,
   type LinkedBoardsState,
   type LinkedBoardChoice,
-} from "../../lib/linkedBoards";
+} from "@t3tools/client-runtime/delivery/linked-boards";
 import { useDebouncedValue } from "../../state/queries";
 import {
   useLinkedBoard,

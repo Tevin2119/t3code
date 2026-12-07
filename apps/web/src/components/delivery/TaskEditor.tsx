@@ -29,7 +29,7 @@ import {
   type TaskFile,
   type TaskPriority,
   type TaskView,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   taskFromConversation,
   whatStartDoes,
@@ -37,7 +37,7 @@ import {
   PRIORITY_LABEL,
   queryValue,
   tagsFromText,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import {
   useBoardStore,

@@ -5,10 +5,14 @@ import { ArrowLeftIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "../../env";
-import { boardLaneOf, boardLaneTitle } from "../../lib/boardLanes";
-import { parseCard, parseTimeline, type DeliveryCard } from "../../lib/delivery";
-import { LANE_TITLE, messageStateLabel } from "../../lib/deliveryBoard";
-import { LINKED_DIAGNOSTIC_TEXT } from "../../lib/linkedBoards";
+import { boardLaneOf, boardLaneTitle } from "@t3tools/client-runtime/delivery/board-lanes";
+import {
+  parseCard,
+  parseTimeline,
+  type DeliveryCard,
+} from "@t3tools/client-runtime/delivery/delivery";
+import { LANE_TITLE, messageStateLabel } from "@t3tools/client-runtime/delivery/delivery-board";
+import { LINKED_DIAGNOSTIC_TEXT } from "@t3tools/client-runtime/delivery/linked-boards";
 import {
   useLinkedTask,
   useLinkedTaskCommands,

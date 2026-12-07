@@ -15,7 +15,12 @@ import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { ChevronDownIcon, ChevronUpIcon, SquareKanbanIcon } from "lucide-react";
 import { SessionStatusFooter } from "./chat/SessionStatusFooter";
-import { resolveDraftTeam, selectableTeams, stepsCutByT3, teamListStatus } from "../lib/delivery";
+import {
+  resolveDraftTeam,
+  selectableTeams,
+  stepsCutByT3,
+  teamListStatus,
+} from "@t3tools/client-runtime/delivery/delivery";
 import {
   deliveryEnvironment,
   useDeliveryDraftStore,

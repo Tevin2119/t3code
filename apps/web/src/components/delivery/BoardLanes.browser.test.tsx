@@ -4,8 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { regroupLanes } from "../../lib/boardLanes";
-import { parseCard, type DeliveryLane } from "../../lib/delivery";
+import { regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
+import { parseCard, type DeliveryLane } from "@t3tools/client-runtime/delivery/delivery";
 import { Lane } from "./BoardLaneView";
 
 vi.mock("../../state/delivery", async (importOriginal) => ({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseRepositories, type DeliveryTarget } from "./delivery";
+import { parseRepositories, type DeliveryTarget } from "./delivery.ts";
 import {
   boardChoiceKind,
   deliveryRemoteOf,
@@ -7,7 +7,7 @@ import {
   moveOutcomeLine,
   parseSuggestedBoard,
   relocateBody,
-} from "./deliveryMove";
+} from "./deliveryMove.ts";
 
 const target = (repository: string | null): DeliveryTarget => ({
   repository,

@@ -10,7 +10,7 @@ import {
   describeUnavailableProviderInstance,
   type ProviderInstanceEntry,
 } from "../providerInstances";
-import type { DeliveryTeam } from "./delivery";
+import type { DeliveryTeam } from "@t3tools/client-runtime/delivery/delivery";
 import type { ProviderProblem } from "./providerProblem";
 import { REASONING_OPTION_BY_DRIVER } from "./deliverySeats";
 

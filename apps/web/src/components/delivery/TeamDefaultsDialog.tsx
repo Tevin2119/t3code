@@ -8,7 +8,7 @@ import {
   withFallbacks,
   type SeatChoice,
   type SeatFallback,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { describeSeatValues, seatValues, sharePercentages } from "../../lib/deliverySeats";
 import {
   useDeliveryAct,

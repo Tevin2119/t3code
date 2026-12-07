@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import type { CouncilSeat } from "../../lib/delivery";
+import type { CouncilSeat } from "@t3tools/client-runtime/delivery/delivery";
 import { SeatThreadRow } from "./TaskTeamActivity";
 
 vi.mock("../ThreadHoverCard", async (importOriginal) => ({

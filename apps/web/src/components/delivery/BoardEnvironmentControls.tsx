@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { DeliveryBoardSearch } from "../../lib/deliveryBoard";
+import type { DeliveryBoardSearch } from "@t3tools/client-runtime/delivery/delivery-board";
 import { useBoardStore, useDeliveryEnvironmentId } from "../../state/delivery";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { EnginePanel } from "./EnginePanel";

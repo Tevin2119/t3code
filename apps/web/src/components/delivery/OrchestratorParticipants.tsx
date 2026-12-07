@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import type { DeliveryTeam } from "../../lib/delivery";
+import type { DeliveryTeam } from "@t3tools/client-runtime/delivery/delivery";
 import type {
   OrchestratorAccess,
   OrchestratorCritique,

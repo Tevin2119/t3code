@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { BoardTaskContext, type BoardTask } from "./BoardTaskContext";
 import { TaskDetailsItem } from "./TaskDetails";
 import { TaskLineage } from "./TaskLineage";

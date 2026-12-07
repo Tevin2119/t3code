@@ -19,9 +19,13 @@ import {
   type DeliveryCard,
   type TaskPriority,
   type TaskView,
-} from "../../lib/delivery";
-import { cardActivityOf } from "../../lib/boardLaneCards";
-import { ageLabel, initialsOf, PRIORITY_LABEL } from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery";
+import { cardActivityOf } from "@t3tools/client-runtime/delivery/board-lane-cards";
+import {
+  ageLabel,
+  initialsOf,
+  PRIORITY_LABEL,
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";

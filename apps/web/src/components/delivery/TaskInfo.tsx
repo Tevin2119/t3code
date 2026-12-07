@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import type { TaskView } from "../../lib/delivery";
-import { ageLabel } from "../../lib/deliveryBoard";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import { ageLabel } from "@t3tools/client-runtime/delivery/delivery-board";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { useMinuteClock } from "../../state/delivery";
 import { QaVotes, Row } from "./taskParts";

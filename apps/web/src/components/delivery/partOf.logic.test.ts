@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseCard } from "../../lib/delivery";
+import { parseCard } from "@t3tools/client-runtime/delivery/delivery";
 import { reviewedAsPart, wholeName } from "./partOf.logic";
 import { actionHelp, actionLabel } from "./taskActions";
 

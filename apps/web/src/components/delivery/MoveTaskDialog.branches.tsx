@@ -2,7 +2,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { type Ref, useDeferredValue, useEffect, useRef, useState } from "react";
 
-import { eligibleMoveBases } from "../../lib/deliveryMove";
+import { eligibleMoveBases } from "@t3tools/client-runtime/delivery/delivery-move";
 import { shouldLoadNextBranchPageAfterScroll } from "./branchScroll";
 import { usePaginatedBranches } from "../../state/queries";
 import { Button } from "../ui/button";

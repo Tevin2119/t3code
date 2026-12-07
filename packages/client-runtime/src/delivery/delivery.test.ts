@@ -44,7 +44,7 @@ import {
   teamListStatus,
   teamTaskBlock,
   withFallbacks,
-} from "./delivery";
+} from "./delivery.ts";
 
 const seat = (overrides: Record<string, unknown>) => ({
   seat: "developer",

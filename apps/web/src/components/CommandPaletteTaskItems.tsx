@@ -2,8 +2,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { SquareKanbanIcon } from "lucide-react";
 
-import { parseCards } from "../lib/delivery";
-import { boardSetOf } from "../lib/deliveryBoard";
+import { parseCards } from "@t3tools/client-runtime/delivery/delivery";
+import { boardSetOf } from "@t3tools/client-runtime/delivery/delivery-board";
 import {
   useBoardPreferences,
   useDeliveryEnabled,

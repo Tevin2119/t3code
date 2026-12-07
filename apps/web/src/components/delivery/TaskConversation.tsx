@@ -4,7 +4,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { queueWait, type ConversationState } from "../../lib/taskConversation";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ThreadPanelHostContext } from "../chat/ThreadPanelHostContext";

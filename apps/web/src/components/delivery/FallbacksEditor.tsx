@@ -2,7 +2,11 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useId } from "react";
 
-import { MOST_FALLBACKS, type SeatFallback, type SeatSettings } from "../../lib/delivery";
+import {
+  MOST_FALLBACKS,
+  type SeatFallback,
+  type SeatSettings,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { entryForHarness, harnessLabel } from "../../lib/deliverySeats";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";

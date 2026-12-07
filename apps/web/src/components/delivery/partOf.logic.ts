@@ -1,4 +1,4 @@
-import type { DeliveryCard } from "../../lib/delivery";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 
 type PartOf = NonNullable<DeliveryCard["partOf"]>;
 

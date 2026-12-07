@@ -15,7 +15,7 @@ import {
   seatThreadRows,
   taskConversation,
 } from "./taskConversation";
-import { parseBoardThread, parseCard, parseTask } from "./delivery";
+import { parseBoardThread, parseCard, parseTask } from "@t3tools/client-runtime/delivery/delivery";
 
 const SRC = NodePath.resolve(import.meta.dirname, "..");
 const sourceFiles = (directory: string): ReadonlyArray<string> =>

@@ -2,7 +2,11 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { parseCard, type CouncilSeat, type TaskView } from "../../lib/delivery";
+import {
+  parseCard,
+  type CouncilSeat,
+  type TaskView,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { SeatThreadRow, TaskPipelineStrip } from "./TaskTeamActivity";
 
 const mock = vi.hoisted(() => ({ tooltips: [] as Array<Record<string, unknown>> }));

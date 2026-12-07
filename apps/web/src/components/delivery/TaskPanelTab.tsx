@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { useBoardTask, type BoardTask } from "./BoardTaskContext";
 import { BoardDelivery } from "./BoardDelivery";
 import { CardDeliveryStatus } from "./CardDeliveryStatus";

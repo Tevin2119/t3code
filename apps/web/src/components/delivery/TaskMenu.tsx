@@ -2,10 +2,10 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { EllipsisIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { parseTarget, type TaskView } from "../../lib/delivery";
-import { BOARD_LANES, boardLaneOf } from "../../lib/boardLanes";
-import { boardMoveIntent, LANE_TITLE } from "../../lib/deliveryBoard";
-import { boardChoiceKind, type MoveBoard } from "../../lib/deliveryMove";
+import { parseTarget, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import { BOARD_LANES, boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import { boardMoveIntent, LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
+import { boardChoiceKind, type MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
 import { Button } from "../ui/button";

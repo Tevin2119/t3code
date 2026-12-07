@@ -1,14 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 
-import { parseRepositories, type TaskView } from "../../lib/delivery";
+import { parseRepositories, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import {
   deliveryRemoteOf,
   eligibleMoveBases,
   moveOutcomeLine,
   relocateBody,
   type MoveBoard,
-} from "../../lib/deliveryMove";
+} from "@t3tools/client-runtime/delivery/delivery-move";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
 import { Button } from "../ui/button";
 import {

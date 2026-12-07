@@ -4,15 +4,19 @@ import { ChevronsLeftRightIcon, EllipsisIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { memo } from "react";
 
-import { laneWaitCounts, reworkOf, waitKindsOf } from "../../lib/boardLaneCards";
-import { BOARD_LANE, boardLaneTitle } from "../../lib/boardLanes";
-import { type DeliveryCard, type DeliveryLane } from "../../lib/delivery";
+import {
+  laneWaitCounts,
+  reworkOf,
+  waitKindsOf,
+} from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { BOARD_LANE, boardLaneTitle } from "@t3tools/client-runtime/delivery/board-lanes";
+import { type DeliveryCard, type DeliveryLane } from "@t3tools/client-runtime/delivery/delivery";
 import {
   boardMoveIntent,
   FLOW_LABEL,
   groupCards,
   type BoardGrouping,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { CardDeliveryStatus } from "./CardDeliveryStatus";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";

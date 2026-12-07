@@ -1,7 +1,7 @@
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { parseCard, type DeliveryCard } from "../../lib/delivery";
+import { parseCard, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { CardDeliveryStatus } from "./CardDeliveryStatus";
 import { BOARD_DIAGNOSTICS, DeliveryDiagnosticNotice } from "./DeliveryDiagnosticNotice";
 

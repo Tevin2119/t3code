@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseCard } from "./delivery";
+import { parseCard } from "@t3tools/client-runtime/delivery/delivery";
 import { taskPipelineStage, type TaskPipelineInput } from "./deliveryPipeline";
 
 const publication = (extra: Record<string, unknown> = {}) => ({

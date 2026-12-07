@@ -1,9 +1,13 @@
 import { boardTaskIsDone, boardTaskOwesPerson } from "@t3tools/client-runtime/board-task-in-play";
 
-import { waitKindsOf } from "../../lib/boardLaneCards";
-import { BOARD_LANE, boardLaneOf } from "../../lib/boardLanes";
-import { seatsAtWork, type DeliveryCard, type TaskBrief } from "../../lib/delivery";
-import { matchesCard, type BoardFilters } from "../../lib/deliveryBoard";
+import { waitKindsOf } from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { BOARD_LANE, boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import {
+  seatsAtWork,
+  type DeliveryCard,
+  type TaskBrief,
+} from "@t3tools/client-runtime/delivery/delivery";
+import { matchesCard, type BoardFilters } from "@t3tools/client-runtime/delivery/delivery-board";
 import type { SeatThread } from "../../lib/taskConversation";
 
 /** The column's groups, in the order they show. */

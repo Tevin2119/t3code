@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { parseTask } from "../../lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { TaskMenu } from "./TaskMenu";
 
 vi.mock(import("../../state/delivery"), async (importOriginal) => ({

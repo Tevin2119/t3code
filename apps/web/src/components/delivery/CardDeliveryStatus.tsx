@@ -10,8 +10,8 @@ import {
   type CardMergeExecutionFact,
   type CardMergePermissionFact,
   type CardPublicationFact,
-} from "../../lib/deliveryStates";
-import type { DeliveryCard } from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery-states";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { cn } from "../../lib/utils";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";

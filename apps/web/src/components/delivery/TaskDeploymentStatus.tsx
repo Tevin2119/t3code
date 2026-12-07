@@ -2,8 +2,11 @@ import type { TaskDeploymentPublication } from "@t3tools/contracts";
 import { ArrowUpRightIcon, RocketIcon } from "lucide-react";
 import { createContext, useContext, type MouseEvent } from "react";
 import { useOpenLink } from "../../browser/useOpenLink";
-import { taskDeploymentLabel, taskDeploymentStatus } from "../../lib/boardDelivery";
-import type { DeliveryCard } from "../../lib/delivery";
+import {
+  taskDeploymentLabel,
+  taskDeploymentStatus,
+} from "@t3tools/client-runtime/delivery/board-delivery";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { RelativeTime } from "../RelativeTime";
 import { Badge } from "../ui/badge";

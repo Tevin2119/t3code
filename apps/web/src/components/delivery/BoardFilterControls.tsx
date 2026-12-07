@@ -6,7 +6,7 @@ import {
   tagFilterLabel,
   tagsMatching,
   type BoardFilters,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";

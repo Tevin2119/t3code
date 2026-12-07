@@ -2,8 +2,8 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { minutesLeft, parseDeliveryEngineHealth } from "../../lib/deliveryEngineControl";
-import type { DeliveryCard } from "../../lib/delivery";
-import { boardLaneOf } from "../../lib/boardLanes";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
+import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
 import {
   ACTION_LABEL,
   CLOSE_REASON_LIMIT,
@@ -11,7 +11,7 @@ import {
   isCloseReasonRefusal,
   LANE_TITLE,
   moveIntent,
-} from "../../lib/deliveryBoard";
+} from "@t3tools/client-runtime/delivery/delivery-board";
 
 import {
   useBoardStore,

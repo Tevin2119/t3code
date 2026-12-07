@@ -1,7 +1,11 @@
 import { create, type StateCreator } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { NO_FILTERS, type BoardFilters, type BoardGrouping } from "../lib/deliveryBoard";
+import {
+  NO_FILTERS,
+  type BoardFilters,
+  type BoardGrouping,
+} from "@t3tools/client-runtime/delivery/delivery-board";
 
 export interface BoardPreferences {
   readonly boardSet: string;

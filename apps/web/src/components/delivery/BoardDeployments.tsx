@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { DeploymentProject, EnvironmentId } from "@t3tools/contracts";
 import { PlusIcon, RefreshCwIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
-import type { DeliveryTarget } from "../../lib/delivery";
+import type { DeliveryTarget } from "@t3tools/client-runtime/delivery/delivery";
 import { parseDeployments } from "../../lib/deployments";
 import { deliveryEnvironment, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import { Button } from "../ui/button";

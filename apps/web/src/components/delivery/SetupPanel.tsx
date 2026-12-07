@@ -7,7 +7,7 @@ import {
   type SeatChoice,
   type SeatSetup,
   type ToolState,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { harnessLabel } from "../../lib/deliverySeats";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct } from "../../state/delivery";

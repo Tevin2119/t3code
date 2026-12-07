@@ -1,8 +1,8 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseCard, type TaskBrief } from "../../lib/delivery";
-import { NO_FILTERS } from "../../lib/deliveryBoard";
+import { parseCard, type TaskBrief } from "@t3tools/client-runtime/delivery/delivery";
+import { NO_FILTERS } from "@t3tools/client-runtime/delivery/delivery-board";
 import {
   panelCards,
   panelGroups,

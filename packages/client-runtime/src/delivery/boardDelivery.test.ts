@@ -1,4 +1,4 @@
-import { loadDeliveryCaptures } from "../../../server/src/delivery/deliveryCapture.testkit.ts";
+import { loadDeliveryCaptures } from "../../../../apps/server/src/delivery/deliveryCapture.testkit.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   boardDeliveryRequest,
@@ -9,8 +9,8 @@ import {
   parseTaskDeployment,
   taskDeploymentLabel,
   taskDeploymentStatus,
-} from "./boardDelivery";
-import { parseBoard, parseCard } from "./delivery";
+} from "./boardDelivery.ts";
+import { parseBoard, parseCard } from "./delivery.ts";
 
 const project = {
   id: "deploy-app-staging",
@@ -183,7 +183,7 @@ describe("board delivery contract", () => {
   });
 });
 
-import { deliveryProgress, deliveryTaskRequest, parseBoardDelivery } from "./boardDelivery";
+import { deliveryProgress, deliveryTaskRequest, parseBoardDelivery } from "./boardDelivery.ts";
 
 it("keeps a retry tied to the same task and originating environment", () => {
   const task = { id: "task-a", origin: "thread:host-a/chat-a" };

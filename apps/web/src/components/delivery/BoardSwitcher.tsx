@@ -3,9 +3,13 @@ import { useGT, useMessages } from "gt-react";
 import { CornerDownRightIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
-import { BOARD_LANE, boardLaneOf, boardLaneTitle } from "../../lib/boardLanes";
-import { WORK_STAGE_TITLE, workStageOf } from "../../lib/boardLaneCards";
-import { LANE_TITLE } from "../../lib/deliveryBoard";
+import {
+  BOARD_LANE,
+  boardLaneOf,
+  boardLaneTitle,
+} from "@t3tools/client-runtime/delivery/board-lanes";
+import { WORK_STAGE_TITLE, workStageOf } from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
 import type { SeatThread } from "../../lib/taskConversation";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { SidebarRowShell } from "../sidebar/SidebarThreadRow";

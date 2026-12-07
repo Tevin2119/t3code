@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - React effects mount and unmount polls, outside an Effect runtime.
 interface SharedPoll {
   refresh: () => void;
   readonly wants: Array<number>;
@@ -7,9 +8,9 @@ interface SharedPoll {
 
 /**
  * One timer for each read, however many mounted components poll it: the fastest of them sets
- * the pace, and nothing is read while the page is hidden.
+ * the pace, and nothing is read while `active` says no (a hidden page, a backgrounded app).
  */
-export function createSharedPoll(visible: () => boolean) {
+export function createSharedPoll(active: () => boolean) {
   const polls = new Map<unknown, SharedPoll>();
 
   const schedule = (poll: SharedPoll) => {
@@ -18,7 +19,7 @@ export function createSharedPoll(visible: () => boolean) {
     if (poll.timer !== null) clearInterval(poll.timer);
     poll.everyMs = everyMs;
     poll.timer = setInterval(() => {
-      if (visible()) poll.refresh();
+      if (active()) poll.refresh();
     }, everyMs);
   };
 
@@ -40,7 +41,3 @@ export function createSharedPoll(visible: () => boolean) {
     };
   };
 }
-
-export const pollDeliveryRead = createSharedPoll(
-  () => typeof document === "undefined" || document.visibilityState === "visible",
-);

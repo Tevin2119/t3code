@@ -4,7 +4,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
-import type { DeliveryRepository } from "../../lib/delivery";
+import type { DeliveryRepository } from "@t3tools/client-runtime/delivery/delivery";
 import { useDeliveryAct } from "../../state/delivery";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";

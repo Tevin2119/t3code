@@ -3,7 +3,11 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { useGT } from "gt-react";
 
 import { isWebUrl } from "../../browser/webUrl";
-import { repeatKeys, type TaskQaReceipt, type TaskSeatHandoff } from "../../lib/delivery";
+import {
+  repeatKeys,
+  type TaskQaReceipt,
+  type TaskSeatHandoff,
+} from "@t3tools/client-runtime/delivery/delivery";
 import { Badge } from "../ui/badge";
 import { Row } from "./taskParts";
 

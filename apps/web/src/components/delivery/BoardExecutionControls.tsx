@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react";
 import type { DeliveryBoardExecutionMode, EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 
-import { parseBoardExecutionMode } from "../../lib/boardDelivery";
+import { parseBoardExecutionMode } from "@t3tools/client-runtime/delivery/board-delivery";
 import {
   useBoardStore,
   useDeliveryRead,

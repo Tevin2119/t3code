@@ -1,9 +1,12 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
-import { type DeliveryCard, parseCards } from "../../lib/delivery";
-import { LANE_TITLE, queryValue } from "../../lib/deliveryBoard";
+import { type DeliveryCard, parseCards } from "@t3tools/client-runtime/delivery/delivery";
+import { LANE_TITLE, queryValue } from "@t3tools/client-runtime/delivery/delivery-board";
 import { useDeliveryEnabled, useDeliveryRead, useStaleReading } from "../../state/delivery";
-import { deliveryProgress, parseBoardDelivery } from "../../lib/boardDelivery";
+import {
+  deliveryProgress,
+  parseBoardDelivery,
+} from "@t3tools/client-runtime/delivery/board-delivery";
 
 export function useThreadDeliveryProgress(
   environmentId: EnvironmentId | null,

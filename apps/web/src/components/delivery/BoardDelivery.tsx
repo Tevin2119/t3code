@@ -6,7 +6,7 @@ import {
   deliveryTaskRequest,
   parseBoardDelivery,
   validBoardDeliveryRoutes,
-} from "../../lib/boardDelivery";
+} from "@t3tools/client-runtime/delivery/board-delivery";
 import {
   deliveryEnvironment,
   useDeliveryAct,

@@ -1,4 +1,4 @@
-import type { TaskView } from "../../lib/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { Button } from "../ui/button";
 import { actionHelp, actionLabel } from "./taskActions";
 import { MobileHelp } from "./taskParts";

@@ -8,8 +8,8 @@ import {
   type DeliveryFailure,
 } from "@t3tools/shared/deliveryDiagnostics";
 
-import { taskDeploymentStatus } from "./boardDelivery";
-import type { DeliveryCard, DeliveryTarget } from "./delivery";
+import { taskDeploymentStatus } from "./boardDelivery.ts";
+import type { DeliveryCard, DeliveryTarget } from "./delivery.ts";
 
 /**
  * What became of a card's approved change, as the engine reports it. Every field is copied

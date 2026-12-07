@@ -5,8 +5,12 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
-import { BOARD_LANE, boardLaneOf } from "./boardLanes";
-import type { CouncilSeat, DeliveryCard, TaskView } from "./delivery";
+import { BOARD_LANE, boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import type {
+  CouncilSeat,
+  DeliveryCard,
+  TaskView,
+} from "@t3tools/client-runtime/delivery/delivery";
 
 /**
  * The one place that says which conversation is a task's: the thread the engine links it to

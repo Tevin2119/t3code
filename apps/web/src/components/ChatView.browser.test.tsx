@@ -1,7 +1,7 @@
 import { ThreadInspectionContext } from "./chat/ThreadInspectionContext";
 import { ThreadPanelHostContext } from "./chat/ThreadPanelHostContext";
 import { BoardTaskContext } from "./delivery/BoardTaskContext";
-import { parseTask } from "~/lib/delivery";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {

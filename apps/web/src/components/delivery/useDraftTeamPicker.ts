@@ -7,7 +7,7 @@ import {
   rolesForHarness,
   selectableTeams,
   teamListStatus,
-} from "../../lib/delivery";
+} from "@t3tools/client-runtime/delivery/delivery";
 import { seatForThread, seatKey, takeOverFor, type SeatForThread } from "../../lib/deliverySeats";
 import {
   SEAT_TAKEOVER_OVER,
