@@ -62,23 +62,23 @@ const input = {
   thread: undefined,
 };
 
+const lostSend = new OrchestratorMcpFailure({
+  code: "orchestration_error",
+  message: "The linked environment answered HTTP 502.",
+});
+
 it.effect.each(["t3_project_create", "t3_thread_interrupt"])(
-  "does not retry an unkeyed %s after session renewal",
+  "does not repeat an unkeyed %s whose send may have been applied",
   (tool) =>
     Effect.gen(function* () {
-      const refusal = new OrchestratorMcpFailure({
-        code: "orchestration_error",
-        message:
-          "The peer session was lost and renewed. The call was not resent because a repeat is unsafe without a client request id. Whether the first send was applied is unknown.",
-      });
       const there = peer({
         t3_project_list: [
           { projects: [], nextCursor: null },
           { projects: [], nextCursor: null },
         ],
-        t3_project_create: [refusal, { id: "p-new" }],
+        t3_project_create: [lostSend, { id: "p-new" }],
         t3_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
-        t3_thread_interrupt: [refusal, { status: "interrupt_requested" }],
+        t3_thread_interrupt: [lostSend, { status: "interrupt_requested" }],
       });
       const fiber = yield* Effect.gen(function* () {
         const links = yield* WorkflowAgentLinks.make;
@@ -86,23 +86,19 @@ it.effect.each(["t3_project_create", "t3_thread_interrupt"])(
           ? yield* Effect.flip(
               links.start(input, "env-b", "workflow:k", EnvironmentId.make("env-a")),
             )
-          : yield* Effect.flip(links.interrupt("thread-1", "env-b", "turn-1"));
+          : yield* Effect.flip(links.interrupt("thread-1", "env-b"));
       }).pipe(Effect.provide(there.layer), Effect.forkScoped);
       yield* TestClock.adjust("30 seconds");
       const failure = yield* Fiber.join(fiber);
       assert.equal(there.calls.filter((call) => call.tool === tool).length, 1);
-      assert.include(failure.reason, refusal.message);
+      assert.include(failure.reason, lostSend.message);
+      assert.isFalse(failure.retryable);
     }),
 );
 
-it.effect("a timed-out linked turn does not repeat an unsafe stop", () => {
-  const refusal = new OrchestratorMcpFailure({
-    code: "orchestration_error",
-    message:
-      "The peer session was lost and renewed. The call was not resent because a repeat is unsafe without a client request id. Whether the first send was applied is unknown.",
-  });
+it.effect("a timed-out linked turn retries a stop of its own run under one request id", () => {
   const there = peer({
-    t3_thread_interrupt: [refusal, { status: "interrupt_requested" }],
+    t3_thread_interrupt: [lostSend, { status: "interrupt_requested" }],
   });
   return Effect.gen(function* () {
     const links = yield* WorkflowAgentLinks.make;
@@ -121,18 +117,21 @@ it.effect("a timed-out linked turn does not repeat an unsafe stop", () => {
         WorkflowAgents.of({
           start: () => Effect.die("unused"),
           result: () => Effect.never,
-          interrupt: (target) =>
-            links.interrupt(target.threadId, target.environment!, target.turnId),
+          interrupt: (target, options) =>
+            links.interrupt(target.threadId, target.environment!, target.turnId, options),
         }),
       ),
       Effect.forkScoped,
     );
     yield* TestClock.adjust("30 seconds");
     const result = yield* Fiber.join(fiber);
-    assert.equal(there.calls.length, 1);
-    assert.equal(there.calls[0]?.arguments.clientRequestId, undefined);
-    assert.isTrue("lost" in result);
-    if ("lost" in result) assert.include(result.lost, refusal.message);
+    assert.deepStrictEqual(
+      there.calls.map((call) => call.arguments.clientRequestId),
+      ["workflow-interrupt:turn-1", "workflow-interrupt:turn-1"],
+    );
+    assert.isTrue("result" in result);
+    if ("result" in result) assert.equal(result.result.ending, "stopped");
+    if ("result" in result) assert.notInclude(result.result.detail, "could not be stopped");
   }).pipe(Effect.provide(there.layer));
 });
 
@@ -498,7 +497,7 @@ it.effect("a cancellation stop asks once and distinguishes missing turns from li
         t3_thread_interrupt: [new OrchestratorMcpFailure({ code, message: code })],
       });
       const stop = Effect.flatMap(WorkflowAgentLinks.make, (links) =>
-        links.interrupt("thread-1", "env-b", "turn-1"),
+        links.interrupt("thread-1", "env-b", "turn-1", { once: true }),
       ).pipe(Effect.provide(there.layer));
       if (ended) {
         assert.strictEqual(yield* stop, "ended");

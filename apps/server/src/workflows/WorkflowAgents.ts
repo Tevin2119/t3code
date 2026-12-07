@@ -116,11 +116,14 @@ export class WorkflowAgents extends Context.Service<
      * Stop whatever the thread is doing, when its run is cancelled. `ended` when there was nothing
      * to stop: the turn had already ended.
      */
-    readonly interrupt: (thread: {
-      readonly threadId: string;
-      readonly environment?: string | undefined;
-      /** The step's own turn. With it, a turn of someone else's on the same thread is left alone. */
-      readonly turnId?: string | undefined;
-    }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
+    readonly interrupt: (
+      thread: {
+        readonly threadId: string;
+        readonly environment?: string | undefined;
+        /** The step's own turn. With it, a turn of someone else's on the same thread is left alone. */
+        readonly turnId?: string | undefined;
+      },
+      options?: { readonly once?: boolean },
+    ) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
   }
 >()("t3/workflows/WorkflowAgents") {}

@@ -390,14 +390,24 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  // An interrupt carries no request id, so it is sent once: a repeat could stop a later turn.
-  const interrupt = (threadId: string, environment: string, runId?: string) => {
+  const interrupt = (
+    threadId: string,
+    environment: string,
+    runId?: string,
+    options?: Parameters<Service["interrupt"]>[1],
+  ) => {
     const tool = "t3_thread_interrupt";
-    return callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, {
+    // Only an interrupt of a named run is safe to repeat: a bare one could stop a later turn.
+    const args = {
       threadId,
-      ...(runId === undefined ? {} : { runId }),
+      ...(runId === undefined ? {} : { runId, clientRequestId: `workflow-interrupt:${runId}` }),
       reason: "Its workflow run was cancelled",
-    }).pipe(
+    };
+    const request = callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, args);
+    const retryable = (error: OrchestratorMcpFailure) => repeatable(args, false) && !isFinal(error);
+    return (
+      options?.once ? request : request.pipe(Effect.retry({ ...retried, while: retryable }))
+    ).pipe(
       Effect.map((stopped): "stopped" | "ended" =>
         stopped.status === "interrupt_requested" ? "stopped" : "ended",
       ),
@@ -408,7 +418,7 @@ export const make = Effect.gen(function* () {
               new WorkflowAgentError({
                 reason: refused(environment, tool, error),
                 final: isFinal(error),
-                retryable: false,
+                retryable: retryable(error),
               }),
             ),
       ),
