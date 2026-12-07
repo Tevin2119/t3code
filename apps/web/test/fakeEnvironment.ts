@@ -2,20 +2,17 @@
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
 import {
-  type AssetCreateUrlResult,
   AuthStandardClientScopes,
   EnvironmentId,
   EventId,
   ExecutionEnvironmentDescriptor,
   MessageId,
-  NodeId,
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
   ProviderInstanceId,
   RunId,
-  RuntimeRequestId,
   ServerConfig,
   ThreadId,
   TurnItemId,
@@ -59,6 +56,8 @@ export const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+// After the last visit, so the wake is unseen.
+const WOKE_AT = DateTime.makeUnsafe("2026-03-17T20:12:28.000Z");
 
 const descriptor = {
   environmentId: ENVIRONMENT_ID,
@@ -112,6 +111,7 @@ const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
   settings: Record<string, unknown> = {},
+  scratchWorkspaceRoot?: string,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
@@ -120,6 +120,7 @@ const makeServerConfig = (
     },
     auth,
     cwd: "/workspace/render",
+    ...(scratchWorkspaceRoot !== undefined ? { scratchWorkspaceRoot } : {}),
     keybindingsConfigPath: "/workspace/.t3/keybindings.json",
     keybindings: [],
     issues: [],
@@ -244,6 +245,10 @@ export interface FakeThread {
   /** Archives it: out of the shell and of every family, so only a read by id finds it. */
   readonly archived?: true;
   readonly tags?: ReadonlyArray<string>;
+  /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
+  readonly woke?: true;
+  /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
+  readonly deleted?: true;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to the one project; one the environment does not have leaves the thread without. */
@@ -256,6 +261,9 @@ export interface FakeThread {
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
+  /** Makes this a thread a linked environment's agent started, delegated from that thread. */
+  readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
+  readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
@@ -288,47 +296,6 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-/** A one-turn thread whose agent waits on an answer to one question. */
-export function threadWithQuestion(name: string, question: string): FakeThread {
-  const thread = threadWithHistory(name, 1);
-  const requestId = RuntimeRequestId.make(`${name}-request`);
-  return {
-    ...thread,
-    items: [
-      ...thread.items,
-      {
-        ...base(thread.id, RunId.make(`${name}-run-0`), `${name}-question`, 2),
-        type: "user_input_request",
-        requestId,
-        responseMode: "message",
-        questions: [
-          {
-            id: "choice",
-            header: "Choice",
-            question,
-            required: true,
-            allowCustomAnswer: false,
-            options: [{ label: "Continue", value: "continue", description: "Resume work" }],
-          },
-        ],
-      },
-    ],
-    runtimeRequests: [
-      {
-        id: requestId,
-        nodeId: NodeId.make(`${name}-node`),
-        providerTurnId: null,
-        nativeRequestRef: null,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "message" },
-        createdAt: AT,
-        resolvedAt: null,
-      },
-    ],
-  };
-}
-
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
@@ -348,6 +315,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.tags === undefined ? {} : { tags: thread.tags }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
+    ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
+    ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
@@ -375,6 +344,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     settledAt: thread.olderSettled ? AT : null,
     lastVisitedAt: AT,
     deletedAt: null,
+    ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
   };
 }
 
@@ -403,6 +373,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,
+      ...(shell.linkOrigin === undefined ? {} : { linkOrigin: shell.linkOrigin }),
+      ...(shell.delegatedFrom === undefined ? {} : { delegatedFrom: shell.delegatedFrom }),
       createdBy: shell.createdBy,
       creationSource: shell.creationSource,
       createdAt: AT,
@@ -412,7 +384,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
-      deletedAt: null,
+      deletedAt: thread.deleted ? AT : null,
     },
     runs: [...thread.runs],
     attempts: [],
@@ -450,12 +422,20 @@ let pendingDispatches: Array<{
   readonly command: OrchestrationV2Command;
   readonly reply: Deferred.Deferred<never, OrchestrationV2DispatchCommandError>;
 }> = [];
-let pendingAssetUrls: Array<Deferred.Deferred<AssetCreateUrlResult>> = [];
 let sequence = 1;
-let configGate: Deferred.Deferred<void> | null = null;
-const awaitConfig = Effect.suspend(() =>
-  configGate === null ? Effect.void : Deferred.await(configGate),
-);
+const configSnapshot = () => ({
+  version: 1 as const,
+  type: "snapshot" as const,
+  config: serverConfig(),
+});
+let configSubscriber: Queue.Queue<ReturnType<typeof configSnapshot>> | null = null;
+const subscribeConfig = () =>
+  subscribe([configSnapshot()], (queue) => {
+    configSubscriber = queue;
+    return () => {
+      if (configSubscriber === queue) configSubscriber = null;
+    };
+  });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
@@ -470,33 +450,6 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
       return Stream.fromQueue(queue);
     }),
   );
-
-type ConfigSnapshot = {
-  readonly version: 1;
-  readonly type: "snapshot";
-  readonly config: ServerConfig;
-};
-const configSnapshot = (): ConfigSnapshot => ({
-  version: 1,
-  type: "snapshot",
-  config: serverConfig(),
-});
-const configSubscribers = new Set<Queue.Queue<ConfigSnapshot>>();
-const subscribeConfig = () =>
-  Stream.unwrap(
-    awaitConfig.pipe(
-      Effect.map(() =>
-        subscribe<ConfigSnapshot>([configSnapshot()], (queue) => {
-          configSubscribers.add(queue);
-          return () => configSubscribers.delete(queue);
-        }),
-      ),
-    ),
-  );
-/** The connection outlives a test, so a scenario with its own settings sends them to it. */
-const pushConfig = () => {
-  for (const queue of configSubscribers) Effect.runSync(Queue.offer(queue, configSnapshot()));
-};
 
 const handlers: Record<string, (input: never) => unknown> = {
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
@@ -527,13 +480,6 @@ const handlers: Record<string, (input: never) => unknown> = {
       pendingDispatches.push({ command, reply });
       return Deferred.await(reply);
     }),
-  // Held like any other unanswered call, until `answerAssetUrls`.
-  [WS_METHODS.assetsCreateUrl]: () =>
-    Effect.suspend(() => {
-      const reply = Deferred.makeUnsafe<AssetCreateUrlResult>();
-      pendingAssetUrls.push(reply);
-      return Deferred.await(reply);
-    }),
   [WS_METHODS.subscribeTerminalMetadata]: () =>
     subscribe<TerminalMetadataStreamEvent>([{ type: "snapshot", terminals: [] }], (queue) => {
       terminalMetadataSubscriber = queue;
@@ -551,7 +497,10 @@ const handlers: Record<string, (input: never) => unknown> = {
             snapshotSequence: sequence,
             projects,
             threads: threads
-              .filter((thread) => !thread.olderSettled && !thread.offShell && !thread.archived)
+              .filter(
+                (thread) =>
+                  !thread.olderSettled && !thread.offShell && !thread.archived && !thread.deleted,
+              )
               .map(shellOf),
             archivedThreads: [],
           },
@@ -617,9 +566,9 @@ const client = new Proxy(handlers, {
 
 const session: EnvironmentConnectionLease["session"] = {
   client: client as unknown as WsRpcProtocolClient,
-  initialConfig: awaitConfig.pipe(Effect.map(serverConfig)),
+  initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
-  ready: awaitConfig,
+  ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
   awaitingReply: Effect.succeed(false),
@@ -678,11 +627,10 @@ export function installFakeEnvironment(
     /** Turns the tag filter on, hiding threads that carry one of these tags. */
     readonly hiddenThreadTags?: ReadonlyArray<string>;
     readonly settings?: Record<string, unknown>;
-    readonly holdConfig?: boolean;
+    readonly scratchWorkspaceRoot?: string;
   },
 ): Disposable {
   threads = fixtures;
-  configGate = options?.holdConfig === true ? Deferred.makeUnsafe<void>() : null;
   baseServerConfig = {
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
@@ -694,9 +642,13 @@ export function installFakeEnvironment(
             ...options.settings,
           }
         : options?.settings,
+      options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
+  if (configSubscriber !== null) {
+    Effect.runSync(Queue.offer(configSubscriber, configSnapshot()));
+  }
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [
@@ -708,8 +660,6 @@ export function installFakeEnvironment(
     })),
   ];
   holdCommand = options?.holdCommand ?? (() => false);
-  const ownSettings = (options?.hiddenThreadTags?.length ?? 0) > 0;
-  if (ownSettings) pushConfig();
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.origin !== window.location.origin) return realFetch(input, init);
@@ -737,19 +687,9 @@ export function installFakeEnvironment(
       acceptCommands = false;
       projects = [project];
       holdCommand = () => false;
-      configGate = null;
       pendingDispatches = [];
-      pendingAssetUrls = [];
-      if (ownSettings) pushConfig();
     },
   };
-}
-
-export async function releaseConfig(): Promise<void> {
-  const gate = configGate;
-  if (gate === null) throw new Error("No held config");
-  configGate = null;
-  await Effect.runPromise(Deferred.succeed(gate, undefined));
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */
@@ -766,21 +706,6 @@ export async function rejectPendingCommand(message: string): Promise<void> {
       }),
     ),
   );
-}
-
-export function hasPendingAssetUrl(): boolean {
-  return pendingAssetUrls.length > 0;
-}
-
-/** Answers every held asset URL request, as a server that still has the file. */
-export async function answerAssetUrls(): Promise<void> {
-  const replies = pendingAssetUrls;
-  pendingAssetUrls = [];
-  for (const reply of replies) {
-    await Effect.runPromise(
-      Deferred.succeed(reply, { relativeUrl: "/api/assets/fake", expiresAt: 4_102_444_800_000 }),
-    );
-  }
 }
 
 /** Commands the app dispatched to the environment, oldest first. */

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 
 export const ProviderOptionDescriptorType = Schema.Literals(["select", "boolean"]);
@@ -105,8 +105,16 @@ function canonicalSelectionsToLegacyObject(
 
 export const ModelCapabilities = Schema.Struct({
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
+  /** Sent in place of `optionDescriptors` to clients that ask for `modelCapabilityProfiles`. */
+  optionProfileId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ModelCapabilities = typeof ModelCapabilities.Type;
+
+export const ModelCapabilityProfiles = Schema.Record(
+  TrimmedNonEmptyString,
+  ForwardCompatibleArray(ProviderOptionDescriptor),
+);
+export type ModelCapabilityProfiles = typeof ModelCapabilityProfiles.Type;
 
 export const CustomModelEntry = Schema.Struct({
   slug: TrimmedNonEmptyString,
@@ -141,7 +149,7 @@ export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   "gpt-5.6-terra",
 ];
 export const DEFAULT_TEXT_GENERATION_MODEL = "gpt-6-luna";
-/** Keep the official Antigravity session's current model. Never send this ID to ACP. */
+/** The model an Antigravity instance advertises as its default. Never send this ID to ACP. */
 export const ANTIGRAVITY_DEFAULT_MODEL = "antigravity-default";
 export const DEFAULT_TEXT_GENERATION_REASONING_EFFORT = "low";
 
@@ -183,7 +191,7 @@ export const DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER: Partial<
   [CODEX_DRIVER_KIND]: DEFAULT_TEXT_GENERATION_MODEL,
   [ProviderDriverKind.make("antigravity")]: ANTIGRAVITY_DEFAULT_MODEL,
   [CLAUDE_DRIVER_KIND]: "claude-haiku-5-5",
-  [CURSOR_DRIVER_KIND]: "composer-2",
+  [CURSOR_DRIVER_KIND]: "composer-2.5",
   [OPENCODE_DRIVER_KIND]: "opencode/big-pickle",
   [HERMES_DRIVER_KIND]: HERMES_DEFAULT_MODEL,
   [DEEPSEEK_DRIVER_KIND]: "deepseek-v4-flash",
@@ -202,7 +210,7 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
   },
   [CLAUDE_DRIVER_KIND]: {},
   [CURSOR_DRIVER_KIND]: {
-    composer: "composer-2",
+    composer: "composer-2.5",
     "composer-1.5": "composer-1.5",
     "composer-1": "composer-1.5",
     "opus-4.6-thinking": "claude-opus-4-6",

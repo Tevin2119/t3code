@@ -26,7 +26,7 @@ type DraftThreadRouteState = {
   promotedTo?: ScopedThreadRef | null;
 };
 
-export type ThreadRouteRenderState = "loading" | "ready" | "missing" | "unreachable";
+export type ThreadRouteRenderState = "loading" | "ready" | "missing" | "unreachable" | "failed";
 
 export function isThreadRouteSnapshotAuthoritative(
   status: EnvironmentShellStatus | null | undefined,
@@ -58,7 +58,7 @@ export function resolveThreadRouteRenderState(input: {
   // Shell membership can lag a new thread; its detail decides.
   const projection = Option.getOrNull(input.unlistedThreadDetail.data);
   if (projection === null) {
-    return "loading";
+    return Option.isSome(input.unlistedThreadDetail.error) ? "failed" : "loading";
   }
   if (projection.thread.deletedAt !== null) return "missing";
   // An archived thread is restored from the archive before it opens. Server-owned work is in no

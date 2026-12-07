@@ -44,7 +44,10 @@ vi.mock("@t3tools/client-runtime/state/delivery", () => ({
     },
   }),
 }));
-vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("../connection/runtime", () => ({
+  connectionAtomRuntime: {},
+  WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS: {},
+}));
 // The environment catalog is built from the runtime at load; nothing here reads it.
 vi.mock("../connection/catalog", () => ({ environmentCatalog: {} }));
 vi.mock("../state/relay", () => ({ relayEnvironmentDiscovery: {} }));
