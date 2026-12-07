@@ -1,4 +1,8 @@
-import { type BoardAgentTaskToolInput, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type BoardAgentTaskToolInput,
+  type ObjectivesAgentToolInput,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -13,6 +17,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as BoardAgentTools from "../../../delivery/BoardAgentTools.ts";
+import * as Objectives from "../../../objectives/ObjectivesService.ts";
 import * as DeliveryAgentAccess from "../../../delivery/deliveryAgentAccess.ts";
 import * as BoardThreadTasks from "../../../delivery/BoardThreadTasks.ts";
 import * as NativeBuildExecution from "../../../delivery/NativeBuildExecution.ts";
@@ -68,7 +73,60 @@ const boardWrite = <P, A, R = never>(
     { linkedCallers: "allowed" },
   );
 
+const objectivesFailure = (error: { readonly reason: string; readonly message: string }) =>
+  new OrchestratorMcpFailure({
+    code: error.reason === "not-found" ? "invalid_request" : "orchestration_error",
+    message: error.message,
+  });
+
+const objectiveRequired = new OrchestratorMcpFailure({
+  code: "invalid_request",
+  message: "Name the objective's id in `objective`; `list` shows them.",
+});
+
 const handlers = {
+  objectives: McpToolAccess.either(
+    (input) => input.action !== "update",
+    McpToolAccess.reads((input: ObjectivesAgentToolInput) =>
+      Effect.gen(function* () {
+        const service = yield* Objectives.optional;
+        if (input.action === "list")
+          return yield* service.list(input.product === undefined ? {} : { product: input.product });
+        if (input.objective === undefined) return yield* objectiveRequired;
+        return { objectives: [yield* service.get(input.objective)] };
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ObjectivesError" ? objectivesFailure(error) : error,
+        ),
+      ),
+    ),
+    McpToolAccess.writes((input: ObjectivesAgentToolInput) =>
+      Effect.gen(function* () {
+        const { objective, status, progress } = input;
+        if (objective === undefined) return yield* objectiveRequired;
+        if (status === undefined && progress === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "An update needs `status`, `progress`, or both.",
+          });
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* Objectives.optional;
+        const updated = yield* service.update(
+          {
+            id: objective,
+            ...(status === undefined ? {} : { status }),
+            ...(progress === undefined ? {} : { progress }),
+          },
+          scope.thread === undefined ? "agent" : `agent:${scope.thread.threadId}`,
+        );
+        return { objectives: [updated] };
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ObjectivesError" ? objectivesFailure(error) : error,
+        ),
+      ),
+    ),
+  ),
   delivery_engine_lifecycle: boardWrite("maintain", (service, scope, input) =>
     Effect.gen(function* () {
       const { action } = input;

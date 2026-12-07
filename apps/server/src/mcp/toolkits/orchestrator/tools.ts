@@ -1,5 +1,7 @@
 import {
   EnvironmentId,
+  ObjectivesAgentToolInput,
+  ObjectivesAgentToolResult,
   BoardAgentBoardToolInput,
   BoardAgentBoardToolResult,
   BoardAgentTaskToolResult,
@@ -560,6 +562,18 @@ const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, hiddenWhileDeliveryDisabled);
 
+const ObjectivesTool = Tool.make("objectives", {
+  description:
+    "Product goals above board tasks. `list` (optional product) or `get` an objective; `update` its status (not_started, in_progress, done) or progress (0-100). Optional: use only to report progress on a goal.",
+  parameters: ObjectivesAgentToolInput,
+  success: ObjectivesAgentToolResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Read or update objectives")
+  .annotate(Tool.Destructive, false);
+
 export const OrchestratorToolkit = Toolkit.make(
   EngineLifecycleTool,
   DeploymentsTool,
@@ -569,6 +583,7 @@ export const OrchestratorToolkit = Toolkit.make(
   BoardTool,
   TaskTool,
   TasksTool,
+  ObjectivesTool,
   QaReceiptTool,
   SeatHandoffTool,
   OrchestratorCapabilitiesTool,

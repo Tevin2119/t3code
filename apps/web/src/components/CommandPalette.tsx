@@ -87,6 +87,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UsersIcon,
+  GoalIcon,
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
@@ -1904,6 +1905,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:objectives",
+    searchTerms: ["objectives", "goals", "progress", "roadmap"],
+    title: "Open objectives",
+    icon: <GoalIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/objectives" });
     },
   });
 

@@ -13,6 +13,7 @@ import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as OrchestratorRouteImport } from './routes/orchestrator'
+import { Route as ObjectivesRouteImport } from './routes/objectives'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as DeploymentsRouteImport } from './routes/deployments'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -78,6 +79,11 @@ const PairRoute = PairRouteImport.update({
 const OrchestratorRoute = OrchestratorRouteImport.update({
   id: '/orchestrator',
   path: '/orchestrator',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ObjectivesRoute = ObjectivesRouteImport.update({
+  id: '/objectives',
+  path: '/objectives',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestRoute = GuestRouteImport.update({
@@ -327,6 +333,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/deployments': typeof DeploymentsRoute
   '/guest': typeof GuestRoute
+  '/objectives': typeof ObjectivesRoute
   '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/profiles': typeof ProfilesRoute
@@ -377,6 +384,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/deployments': typeof DeploymentsRoute
   '/guest': typeof GuestRoute
+  '/objectives': typeof ObjectivesRoute
   '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/profiles': typeof ProfilesRoute
@@ -430,6 +438,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/deployments': typeof DeploymentsRoute
   '/guest': typeof GuestRoute
+  '/objectives': typeof ObjectivesRoute
   '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/profiles': typeof ProfilesRoute
@@ -484,6 +493,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/deployments'
     | '/guest'
+    | '/objectives'
     | '/orchestrator'
     | '/pair'
     | '/profiles'
@@ -534,6 +544,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/deployments'
     | '/guest'
+    | '/objectives'
     | '/orchestrator'
     | '/pair'
     | '/profiles'
@@ -586,6 +597,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/deployments'
     | '/guest'
+    | '/objectives'
     | '/orchestrator'
     | '/pair'
     | '/profiles'
@@ -639,6 +651,7 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   DeploymentsRoute: typeof DeploymentsRoute
   GuestRoute: typeof GuestRoute
+  ObjectivesRoute: typeof ObjectivesRoute
   OrchestratorRoute: typeof OrchestratorRoute
   PairRoute: typeof PairRoute
   ProfilesRoute: typeof ProfilesRoute
@@ -675,6 +688,13 @@ declare module '@tanstack/react-router' {
       path: '/orchestrator'
       fullPath: '/orchestrator'
       preLoaderRoute: typeof OrchestratorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/objectives': {
+      id: '/objectives'
+      path: '/objectives'
+      fullPath: '/objectives'
+      preLoaderRoute: typeof ObjectivesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest': {
@@ -1103,6 +1123,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   DeploymentsRoute: DeploymentsRoute,
   GuestRoute: GuestRoute,
+  ObjectivesRoute: ObjectivesRoute,
   OrchestratorRoute: OrchestratorRoute,
   PairRoute: PairRoute,
   ProfilesRoute: ProfilesRoute,

@@ -278,6 +278,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as BoardAgentTools from "./delivery/BoardAgentTools.ts";
+import * as Objectives from "./objectives/ObjectivesService.ts";
 import * as ServeUpdates from "./delivery/ServeUpdates.ts";
 import { missingDeliveryScope } from "./delivery/deliveryAgentAccess.ts";
 import * as BoardThreadTasks from "./delivery/BoardThreadTasks.ts";
@@ -4042,6 +4043,7 @@ const layerForkWsRpc = (
       const delivery = yield* DeliveryService.DeliveryService;
       const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
       const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
+      const objectives = yield* Objectives.optional;
       const serveUpdates = yield* ServeUpdates.ServeUpdates;
       const limitedSeatSwap = yield* Effect.serviceOption(LimitedSeatSwap.LimitedSeatSwap);
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -4203,6 +4205,10 @@ const layerForkWsRpc = (
               ),
             onSome: (swaps) => swaps.swap(input),
           }),
+        [WS_METHODS.objectivesList]: (input) => objectives.list(input),
+        [WS_METHODS.objectivesCreate]: (input) => objectives.create(input, "person"),
+        [WS_METHODS.objectivesUpdate]: (input) => objectives.update(input, "person"),
+        [WS_METHODS.objectivesRemove]: (input) => objectives.remove(input.id),
       });
     }),
   );
@@ -4223,6 +4229,7 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const boardThreadTasks = yield* BoardThreadTasks.BoardThreadTasks;
     const boardAgentTools = yield* BoardAgentTools.BoardAgentTools;
+    const objectives = yield* Objectives.optional;
     const serveUpdates = yield* ServeUpdates.ServeUpdates;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -4342,6 +4349,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
                   Layer.succeed(BoardThreadTasks.BoardThreadTasks, boardThreadTasks),
                   Layer.succeed(BoardAgentTools.BoardAgentTools, boardAgentTools),
+                  Layer.succeed(Objectives.ObjectivesService, objectives),
                   Layer.succeed(ServeUpdates.ServeUpdates, serveUpdates),
                 ),
               ),
