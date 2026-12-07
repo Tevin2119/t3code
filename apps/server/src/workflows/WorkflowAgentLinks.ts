@@ -52,6 +52,10 @@ const retried = {
   while: (error: OrchestratorMcpFailure) => !isFinal(error),
 };
 
+/** A write repeats only under its client request id, which the peer deduplicates. */
+const repeatable = (args: Record<string, unknown>, idempotent: boolean) =>
+  idempotent || typeof args.clientRequestId === "string";
+
 type Service = WorkflowAgents["Service"];
 
 export const make = Effect.gen(function* () {
@@ -63,11 +67,13 @@ export const make = Effect.gen(function* () {
     tool: string,
     success: S,
     args: Record<string, unknown>,
+    idempotent = false,
   ) =>
     peers.call({
       environmentId: environment as EnvironmentId,
       tool,
       arguments: args,
+      idempotent,
       limits: LIMITS,
       success,
     });
@@ -80,11 +86,20 @@ export const make = Effect.gen(function* () {
     tool: string,
     success: S,
     args: Record<string, unknown>,
+    idempotent = false,
   ) =>
-    callPeer(environment, tool, success, args).pipe(
-      Effect.retry(retried),
+    callPeer(environment, tool, success, args, idempotent).pipe(
+      Effect.retry({
+        ...retried,
+        // An outer retry must preserve the peer client's protection against repeating writes.
+        while: (error) => repeatable(args, idempotent) && !isFinal(error),
+      }),
       Effect.mapError(
-        (error) => new WorkflowAgentError({ reason: refused(environment, tool, error) }),
+        (error) =>
+          new WorkflowAgentError({
+            reason: refused(environment, tool, error),
+            retryable: repeatable(args, idempotent) && !isFinal(error),
+          }),
       ),
     );
 
@@ -101,6 +116,7 @@ export const make = Effect.gen(function* () {
           "t3_project_list",
           ProjectToolkit.tools.t3_project_list.successSchema,
           { cursor, limit: 100 },
+          true,
         );
       const found = page.projects.find(
         (project) => normalizeProjectPathForComparison(project.workspaceRoot) === target,
@@ -143,12 +159,18 @@ export const make = Effect.gen(function* () {
     let last: OrchestratorMcpThreadReadResult["items"][number] | undefined;
     let cursor: { beforePosition?: number; afterPosition?: number } = {};
     while (true) {
-      const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        view: "messages",
-        limit: 100,
-        ...cursor,
-      });
+      const read = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          view: "messages",
+          limit: 100,
+          ...cursor,
+        },
+        true,
+      );
       last =
         read.items.findLast(
           (item) => item.type === "assistant_message" && item.runId === turn.turnId,
@@ -173,13 +195,19 @@ export const make = Effect.gen(function* () {
     let text = last.text ?? "";
     let textOffset = last.textTruncated ? (last.nextTextOffset ?? null) : null;
     while (textOffset !== null) {
-      const rest = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        itemId: last.itemId,
-        textOffset,
-        maxCharsPerItem: 50_000,
-        runLimit: 1,
-      });
+      const rest = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          itemId: last.itemId,
+          textOffset,
+          maxCharsPerItem: 50_000,
+          runLimit: 1,
+        },
+        true,
+      );
       const part = rest.items[0];
       if (part === undefined) break;
       text += part.text ?? "";
@@ -274,22 +302,34 @@ export const make = Effect.gen(function* () {
       let counted = turnId;
       while (true) {
         const piece = Math.min(left, Duration.toMillis(WAIT_PIECE));
-        const waited = yield* call(environment, "t3_thread_wait", OrchestratorMcpThreadWaitResult, {
-          threadId: turn.threadId,
-          runId: turnId,
-          untilOutput: true,
-          timeoutMs: piece,
-        });
+        const waited = yield* call(
+          environment,
+          "t3_thread_wait",
+          OrchestratorMcpThreadWaitResult,
+          {
+            threadId: turn.threadId,
+            runId: turnId,
+            untilOutput: true,
+            timeoutMs: piece,
+          },
+          true,
+        );
         if (waited.output !== undefined) return Option.some(waited.output);
         // An environment that does not know `untilOutput` answers at once: nothing to wait on.
         if (!waited.timedOut) return Option.none<Schema.Json>();
         left -= piece;
         if (left > 0) continue;
-        const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-          threadId: turn.threadId,
-          limit: 1,
-          runLimit: 1,
-        });
+        const read = yield* call(
+          environment,
+          "t3_thread_read",
+          OrchestratorMcpThreadReadResult,
+          {
+            threadId: turn.threadId,
+            limit: 1,
+            runLimit: 1,
+          },
+          true,
+        );
         const latest = read.recentRuns[0];
         if (latest === undefined || latest.runId === counted) return Option.none<Schema.Json>();
         // Quiet is counted from the thread's last turn: one under way, or one not yet counted.
@@ -298,19 +338,31 @@ export const make = Effect.gen(function* () {
       }
     });
     while (true) {
-      const waited = yield* call(environment, "t3_thread_wait", OrchestratorMcpThreadWaitResult, {
-        threadId: turn.threadId,
-        runId: turn.turnId,
-        timeoutMs: Duration.toMillis(WAIT_PIECE),
-      });
+      const waited = yield* call(
+        environment,
+        "t3_thread_wait",
+        OrchestratorMcpThreadWaitResult,
+        {
+          threadId: turn.threadId,
+          runId: turn.turnId,
+          timeoutMs: Duration.toMillis(WAIT_PIECE),
+        },
+        true,
+      );
       if (waited.timedOut) continue;
       // The wait follows restart continuations, so the run it names may be a later one.
       const turnId = waited.runId ?? turn.turnId;
-      const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        limit: 1,
-        runLimit: 50,
-      });
+      const read = yield* call(
+        environment,
+        "t3_thread_read",
+        OrchestratorMcpThreadReadResult,
+        {
+          threadId: turn.threadId,
+          limit: 1,
+          runLimit: 50,
+        },
+        true,
+      );
       // The read lists only the newest runs; an older turn's status is the one the wait gave.
       const status = read.recentRuns.find((run) => run.runId === turnId)?.status ?? waited.status;
       if (status === "completed") {
@@ -338,19 +390,14 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const interrupt = (
-    threadId: string,
-    environment: string,
-    runId?: string,
-    options?: Parameters<Service["interrupt"]>[1],
-  ) => {
+  // An interrupt carries no request id, so it is sent once: a repeat could stop a later turn.
+  const interrupt = (threadId: string, environment: string, runId?: string) => {
     const tool = "t3_thread_interrupt";
-    const request = callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, {
+    return callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, {
       threadId,
       ...(runId === undefined ? {} : { runId }),
       reason: "Its workflow run was cancelled",
-    });
-    return (options?.once ? request : request.pipe(Effect.retry(retried))).pipe(
+    }).pipe(
       Effect.map((stopped): "stopped" | "ended" =>
         stopped.status === "interrupt_requested" ? "stopped" : "ended",
       ),
@@ -361,6 +408,7 @@ export const make = Effect.gen(function* () {
               new WorkflowAgentError({
                 reason: refused(environment, tool, error),
                 final: isFinal(error),
+                retryable: false,
               }),
             ),
       ),

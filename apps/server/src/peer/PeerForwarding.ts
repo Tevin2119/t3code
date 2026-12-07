@@ -576,6 +576,7 @@ const make = Effect.gen(function* () {
               limits: { runtimeMode: "full-access", interactionMode: "default" },
               success: LinkedArrivalProofResult,
               maxResponseBytes: 4096,
+              idempotent: true,
             })
             .pipe(Effect.timeout("15 seconds"));
           return answer.environmentId === link.environmentId &&
@@ -915,8 +916,12 @@ const make = Effect.gen(function* () {
         tool.successSchema,
         environmentId,
         args,
-        Context.get(tool.annotations, Tool.Readonly) ||
-          Context.get(tool.annotations, Tool.Idempotent),
+        // An Idempotent annotation alone cannot protect a write the peer may have applied.
+        // Writes repeat only through the scoped clientRequestId checked by the client.
+        // Internal read proxies can omit Readonly; thread reads only acknowledge delivery.
+        tool.name === "t3_thread_read" ||
+          tool.name === "orchestrator_capabilities" ||
+          Context.get(tool.annotations, Tool.Readonly),
       );
     const newest = newestPage(tool.name, params);
     const forwarded: Effect.Effect<

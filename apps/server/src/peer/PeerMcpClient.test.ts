@@ -427,6 +427,7 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
           arguments: {},
           limits: { runtimeMode: "approval-required", interactionMode: "plan" },
           success: Result,
+          idempotent: true,
         }),
       ).toEqual({ modes: "approval-required/plan" });
     }
