@@ -804,6 +804,10 @@
       "types": "./src/delivery/linkedBoards.ts",
       "default": "./src/delivery/linkedBoards.ts"
     },
+    "./delivery/shared-poll": {
+      "types": "./src/delivery/sharedPoll.ts",
+      "default": "./src/delivery/sharedPoll.ts"
+    },
     "./pull-request-reviewers": {
       "types": "./src/pullRequestReviewers.ts",
       "default": "./src/pullRequestReviewers.ts"

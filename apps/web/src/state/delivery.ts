@@ -1,4 +1,5 @@
 import { createDeliveryEnvironmentAtoms } from "@t3tools/client-runtime/state/delivery";
+import { createSharedPoll } from "@t3tools/client-runtime/delivery/shared-poll";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -45,7 +46,6 @@ import type {
   OrchestratorParticipantChoice,
 } from "../lib/orchestratorChat";
 import { boardPreferencesOf, useBoardStore } from "./deliveryBoard";
-import { pollDeliveryRead } from "./deliveryPoll";
 import { useEnvironments, usePrimaryEnvironmentId } from "./environments";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
@@ -60,6 +60,10 @@ export const deliveryEnvironment = createDeliveryEnvironmentAtoms(connectionAtom
   settingsAtom: serverEnvironment.settingsValueAtom,
   providersAtom: serverEnvironment.providersValueAtom,
 });
+
+const pollDeliveryRead = createSharedPoll(
+  () => typeof document === "undefined" || document.visibilityState === "visible",
+);
 
 /** Whether this environment has a delivery engine turned on. */
 export function useDeliveryEnabled(environmentId: EnvironmentId | null): boolean {
