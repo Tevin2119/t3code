@@ -160,6 +160,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { LimitedSeatNotices, useLimitedLeadHandedOn } from "./LimitedSeatNoticeCard.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -403,6 +404,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     void stopThread(threadRef, runId);
   };
   const missingWorkspace = useMissingWorkspace(shell);
+  const handedOn = useLimitedLeadHandedOn(environmentId, threadId);
   const resume = async () => {
     if (missingWorkspace !== null) return;
     await resumeThreadRun(
@@ -1488,7 +1490,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             <Composer
               threadRef={threadRef}
               bottomInset={insets.bottom}
-              workspaceMissing={missingWorkspace !== null}
+              // The server refuses messages to a handed-on thread; its notice links where work continues.
+              workspaceMissing={missingWorkspace !== null || handedOn}
               run={{
                 controls: runControls,
                 approvals: userInput === null ? (requests?.approvals ?? []) : [],
@@ -1506,6 +1509,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       key={shell.latestRun?.runId}
                       thread={shell}
                       environmentId={environmentId}
+                    />
+                  ) : null}
+                  {shell ? (
+                    <LimitedSeatNotices
+                      thread={shell}
+                      environmentId={environmentId}
+                      canOperateThread={canOperate}
                     />
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />

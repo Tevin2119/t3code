@@ -21,6 +21,7 @@ import { threadEnvironment } from "../../state/threads.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { useLimitedLeadHandedOn } from "./LimitedSeatNoticeCard.tsx";
 
 const formatResetDate = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -46,7 +47,10 @@ export function UsageLimitRecoveryCard(props: {
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const resetAt = thread.runtime?.usageLimitResetAt ?? null;
+  // A run handed on to a linked thread must not resume here as well.
+  const handedOn = useLimitedLeadHandedOn(environmentId, thread.id);
   const canSchedule =
+    !handedOn &&
     thread.settledOverride !== "settled" &&
     resetAt !== null &&
     Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);

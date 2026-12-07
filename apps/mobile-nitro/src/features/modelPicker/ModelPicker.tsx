@@ -65,6 +65,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { alert } from "../../ui/uikit.ts";
 import { SwitchGlyph } from "../settings/controls.tsx";
 import {
   buildModelOptions,
@@ -75,6 +76,12 @@ import {
   withOption,
 } from "./modelOptions.ts";
 import { ProviderIcon } from "./ProviderIcon.tsx";
+import {
+  deliveryBindingQuery,
+  deliveryPickRefusal,
+  useDeliveryModelBinding,
+  withDeliveryModelLock,
+} from "./deliveryModelLock.ts";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 export type DraftModelPickerTarget = {
@@ -138,7 +145,8 @@ export function useThreadPicks(ref: ThreadRef | null) {
     settings.modelSelection ??
     shell?.modelSelection ??
     (draftProjectId ? defaultNewThreadModel(config, draftProject) : null);
-  const options = buildModelOptions(config, selection, projectId);
+  const binding = useDeliveryModelBinding(shell === null ? null : ref);
+  const options = withDeliveryModelLock(buildModelOptions(config, selection, projectId), binding);
   const current = findModelOption(config, options, selection);
   return {
     config,
@@ -182,6 +190,7 @@ type RailRowMap = {
     readonly id: Rail;
     readonly driver: string | null;
     readonly selected: boolean;
+    readonly locked: boolean;
   };
 };
 
@@ -257,7 +266,11 @@ function RailItemView(props: RailRowMap["rail"]) {
             color={props.selected ? theme.foreground : theme.secondary}
           />
         ) : (
-          <ProviderIcon driver={props.driver} size={24} opacity={props.selected ? 1 : 0.72} />
+          <ProviderIcon
+            driver={props.driver}
+            size={24}
+            opacity={props.locked ? 0.3 : props.selected ? 1 : 0.72}
+          />
         )}
       </Pressable>
     </View>
@@ -311,6 +324,7 @@ function ModelRowView(props: MainRowMap["model"]) {
           background: props.selected ? theme.groupedCard : theme.screenClear,
           cornerRadius: 12,
           cornerCurve: "continuous",
+          opacity: props.option.disabledReason === undefined ? 1 : 0.4,
         }}
       >
         {props.showProvider ? <ProviderIcon driver={props.option.driver} size={20} /> : null}
@@ -620,6 +634,10 @@ function ModelPickerContent() {
   const threadTarget = isDraftTarget(target) ? null : target;
   const draftTarget = isDraftTarget(target) ? target : null;
   const threadPicks = useThreadPicks(threadTarget);
+  const threadShell = useAtomValue(
+    threadTarget ? environmentThreadShells.threadShellAtom(threadTarget) : NO_SHELL,
+  );
+  const bindingQuery = deliveryBindingQuery(threadShell === null ? null : threadTarget);
   const draftConfig = useAtomValue(
     serverEnvironment.configValueAtom(draftTarget?.environmentId ?? null),
   );
@@ -704,6 +722,19 @@ function ModelPickerContent() {
       selectRail: (id) => appAtomRegistry.set(railAtom, id),
       selectModel: (option) => {
         if (target === null) return;
+        const refusal =
+          isDraftTarget(target) || bindingQuery === null
+            ? null
+            : deliveryPickRefusal(
+                appAtomRegistry.get(bindingQuery),
+                target.threadId,
+                option.driver,
+                mNow,
+              );
+        if (refusal !== null) {
+          alert(mNow(msg("Model unavailable")), refusal);
+          return;
+        }
         const nextSelection =
           option.key === current?.key && selection ? selection : option.selection;
         if (isDraftTarget(target)) {
@@ -766,7 +797,8 @@ function ModelPickerContent() {
         rail: (left, right) =>
           left.data.id === right.data.id &&
           left.data.driver === right.data.driver &&
-          left.data.selected === right.data.selected,
+          left.data.selected === right.data.selected &&
+          left.data.locked === right.data.locked,
       },
     }),
   );
@@ -783,6 +815,7 @@ function ModelPickerContent() {
           left.data.option.label === right.data.option.label &&
           left.data.option.isDefault === right.data.option.isDefault &&
           left.data.option.isLegacy === right.data.option.isLegacy &&
+          left.data.option.disabledReason === right.data.option.disabledReason &&
           left.data.selected === right.data.selected &&
           left.data.favorite === right.data.favorite &&
           left.data.showProvider === right.data.showProvider,
@@ -825,7 +858,12 @@ function ModelPickerContent() {
     {
       type: "rail" as const,
       key: "favorites",
-      data: { id: "favorites" as Rail, driver: null, selected: rail === "favorites" },
+      data: {
+        id: "favorites" as Rail,
+        driver: null,
+        selected: rail === "favorites",
+        locked: false,
+      },
     },
     ...groups.map((group) => ({
       type: "rail" as const,
@@ -834,6 +872,7 @@ function ModelPickerContent() {
         id: group.providerKey as Rail,
         driver: group.driver as string | null,
         selected: rail === group.providerKey,
+        locked: group.models.every((option) => option.disabledReason !== undefined),
       },
     })),
   ];
