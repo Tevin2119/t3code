@@ -75,6 +75,37 @@ export function prunedClearedQuestions(
   return kept;
 }
 
+type ListedVersion = Pick<
+  DeliveryCard,
+  "id" | "updated" | "questions" | "unanswered" | "state" | "revision" | "run"
+>;
+
+/**
+ * web's summary effect: the asking tasks whose records are read again because the polled list
+ * says they changed since its last reading. A task seen for the first time is read fresh anyway.
+ */
+export function questionRecordsToRefresh(
+  previous: ReadonlyMap<string, string>,
+  cards: ReadonlyArray<ListedVersion>,
+): { readonly versions: ReadonlyMap<string, string>; readonly refresh: ReadonlyArray<string> } {
+  const versions = new Map<string, string>();
+  const refresh: string[] = [];
+  for (const card of cards) {
+    const version = JSON.stringify([
+      card.updated,
+      card.questions,
+      card.unanswered,
+      card.state,
+      card.revision,
+      card.run?.state ?? null,
+    ]);
+    const before = previous.get(card.id);
+    if (card.questions > 0 && before !== undefined && before !== version) refresh.push(card.id);
+    versions.set(card.id, version);
+  }
+  return { versions, refresh };
+}
+
 /** The panel's one-line summary: the newest task or how many, and the questions waiting. */
 export function threadTasksSummary(
   cards: ReadonlyArray<Pick<DeliveryCard, "number">>,

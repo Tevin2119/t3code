@@ -31,6 +31,7 @@ import { questionTagWords } from "./taskActions.logic.ts";
 import {
   panelQuestions,
   prunedClearedQuestions,
+  questionRecordsToRefresh,
   threadTasksSummary,
   threadTaskTag,
   waitingQuestionCount,
@@ -110,6 +111,16 @@ function ThreadTasks(props: {
   const cleared = useAtomValue(clearedQuestionsAtom);
   const asking = cards.filter((card) => card.questions > 0).map((card) => card.id);
   const records = useAtomValue(questionRecords(JSON.stringify([environmentId, asking])));
+  const versions = useRef<ReadonlyMap<string, string>>(new Map());
+  // As web, asking tasks' records are read again when the polled list says they changed, folded or not.
+  useEffect(() => {
+    const next = questionRecordsToRefresh(versions.current, cards);
+    versions.current = next.versions;
+    for (const id of next.refresh)
+      appAtomRegistry.refresh(
+        deliveryEnvironment.read({ environmentId, input: { path: taskPath(id) } }),
+      );
+  }, [cards, environmentId]);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
   if (cards.length === 0) return null;
@@ -226,14 +237,6 @@ function TaskRow(props: {
     m,
   });
   const { refresh } = read;
-  const version = JSON.stringify([card.updated, card.questions, card.state, card.revision]);
-  const seen = useRef(version);
-  // As web, a task's record is read again only when the polled list says it changed
-  useEffect(() => {
-    if (seen.current === version) return;
-    seen.current = version;
-    refresh();
-  }, [version, refresh]);
   const task = useMemo(() => parseTask(read.body), [read.body]);
   const rows = task === null ? [] : panelQuestions(environmentId, task, props.cleared);
   const [folded, setFolded] = useState(false);
