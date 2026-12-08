@@ -24,11 +24,17 @@ import { deliveryEnvironment } from "../../state/delivery.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { workspaceConnections } from "../../state/threadList.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { confirmAlert, prompt, promptSecrets, showToast } from "../../ui/uikit.ts";
 import { boardLanesPath, chosenBoardSet } from "./board.logic.ts";
 import { type ActResult, createTaskActions, type TaskActionsUi } from "./taskActionsController.ts";
-import { taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
+import {
+  liveTaskGate,
+  taskActionKey,
+  taskActionStateAtom,
+  type TaskActionView,
+} from "./taskActionState.ts";
 
 const DONE_TOAST_MS = 3_000;
 // Failures are shown on the task in the engine's words; a passphrase request is never logged.
@@ -106,11 +112,17 @@ export function useTaskActions(input: {
   const allowed = useAtomValue(permissionAtom);
   const stateKey = taskActionKey(environmentId, task.id);
   const { busy, problem } = useAtomValue(taskActionStateAtom(stateKey));
-  const paused = useRef(input.paused);
-  // The gate reads pause when it sends, after prompts the render that offered the action never sees.
+  const view = useRef<TaskActionView>({ mounted: true, paused: input.paused });
+  // The gate reads these when it sends, after prompts the render that offered the action never sees.
   useEffect(() => {
-    paused.current = input.paused;
+    view.current.paused = input.paused;
   }, [input.paused]);
+  useEffect(() => {
+    view.current.mounted = true;
+    return () => {
+      view.current.mounted = false;
+    };
+  }, []);
 
   const act = async (request: {
     readonly path: string;
@@ -137,7 +149,13 @@ export function useTaskActions(input: {
     registry: appAtomRegistry,
     stateKey,
     task,
-    gate: () => ({ allowed: appAtomRegistry.get(permissionAtom), paused: paused.current }),
+    gate: () =>
+      liveTaskGate(appAtomRegistry, {
+        environmentId,
+        permission: permissionAtom,
+        connections: workspaceConnections.environmentsAtom,
+        view: view.current,
+      }),
     m,
     ui: NATIVE_UI,
     person: {

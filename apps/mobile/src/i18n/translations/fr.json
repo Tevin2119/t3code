@@ -14206,7 +14206,6 @@
   "ca1cc099b90a53a2": "Toutes les tâches de cette conversation sont terminées.",
   "9de6c0049be57492": "Toutes les tâches du tableau",
   "c5298103ed1dca72": "Questions indisponibles.",
-  "7c5fa7e56ec32fb5": "Actualisation impossible ; réponses en pause.",
   "1b578b2fc305d261": "Validation",
   "6179a6eb36a6d849": "Sous-tâches",
   "51a7a9e3f6e80e6e": "En pause",
@@ -14320,5 +14319,6 @@
   "cd6eb4bfd5858ba7": "Aucun dossier de dépôt accessible n'est configuré.",
   "9e059241085e8c9f": "Ce tableau n'indique aucune branche de base. Choisissez-en une en le déplaçant depuis T3 Code sur le web ou le bureau.",
   "fa09e02bd6d5fe93": "Ce dossier n'est pas un dépôt git.",
-  "001c6aeaeadec14e": ["La branche de base « ", ["base"], " » du tableau est absente de ce dépôt."]
+  "001c6aeaeadec14e": ["La branche de base « ", ["base"], " » du tableau est absente de ce dépôt."],
+  "21d455a847fc33e8": "Actualisation impossible ; dernière lecture affichée."
 }

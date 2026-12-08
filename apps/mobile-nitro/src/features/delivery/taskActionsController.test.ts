@@ -27,6 +27,8 @@ function harness(input: {
   const registry = AtomRegistry.make();
   const gate = { allowed: true, paused: false };
   const sent: Array<DeliveryRequest> = [];
+  const busyWhileOut: Array<boolean> = [];
+  let refreshed = 0;
   const asked: Array<ReadonlyArray<string>> = [];
   const done: Array<string> = [];
   const prompts = [...(input.prompts ?? [])];
@@ -60,15 +62,28 @@ function harness(input: {
     person: { saved: () => "Sam", save: async () => {} },
     act: async (request) => {
       sent.push(request);
+      busyWhileOut.push(registry.get(taskActionStateAtom(input.key)).busy);
       return answers.shift() ?? { ok: true };
     },
     readHealth: async () => input.health ?? null,
     moveBase: async () => input.base ?? { base: "main" },
-    afterSend: () => {},
+    afterSend: () => {
+      refreshed += 1;
+    },
     onDiscarded: () => {},
   });
   const state = () => registry.get(taskActionStateAtom(input.key));
-  return { actions, gate, sent, asked, done, state, confirmed };
+  return {
+    actions,
+    gate,
+    sent,
+    busyWhileOut,
+    refreshed: () => refreshed,
+    asked,
+    done,
+    state,
+    confirmed,
+  };
 }
 
 const refused = (status: number, detail: string): ActResult => ({
@@ -88,6 +103,23 @@ describe("useTaskActions' flow", () => {
     await h.actions.run("pause");
     expect(h.sent.map((request) => request.path)).toEqual(["/api/tasks/t1/control"]);
     expect(h.done).toEqual(["Pause: sent."]);
+  });
+  it("holds the task busy while a request is out, and reads it again after every answer", async () => {
+    const h = harness({ key: "busy", answers: [{ ok: true }, refused(409, "task is closed")] });
+    await h.actions.run("pause");
+    await h.actions.run("resume");
+    expect(h.busyWhileOut).toEqual([true, true]);
+    expect(h.state().busy).toBe(false);
+    expect(h.refreshed()).toBe(2);
+    releaseTaskAction("busy");
+  });
+  it("drops a second press while the first request is out", async () => {
+    const h = harness({ key: "twice" });
+    const first = h.actions.run("pause");
+    const second = h.actions.run("pause");
+    await Promise.all([first, second]);
+    expect(h.sent).toHaveLength(1);
+    releaseTaskAction("twice");
   });
   it("sends nothing once permission is gone, even from an action offered before", async () => {
     let asked = false;

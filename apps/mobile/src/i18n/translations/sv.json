@@ -14004,7 +14004,6 @@
   "ca1cc099b90a53a2": "Alla uppgifter från den här konversationen är klara.",
   "9de6c0049be57492": "Alla uppgifter på tavlan",
   "c5298103ed1dca72": "Frågorna är inte tillgängliga.",
-  "7c5fa7e56ec32fb5": "Kunde inte uppdatera; svar pausade.",
   "1b578b2fc305d261": "Godkännande",
   "6179a6eb36a6d849": "Deluppgifter",
   "51a7a9e3f6e80e6e": "Pausad",
@@ -14118,5 +14117,6 @@
   "cd6eb4bfd5858ba7": "Ingen åtkomlig repository-mapp är konfigurerad.",
   "9e059241085e8c9f": "Den tavlan anger ingen basgren. Välj en genom att flytta uppgiften i T3 Code på webben eller datorn.",
   "fa09e02bd6d5fe93": "Den här mappen är inte ett git-repository.",
-  "001c6aeaeadec14e": ["Tavlans basgren \"", ["base"], "\" saknas i det här repositoryt."]
+  "001c6aeaeadec14e": ["Tavlans basgren \"", ["base"], "\" saknas i det här repositoryt."],
+  "21d455a847fc33e8": "Kunde inte uppdatera; visar senaste läsningen."
 }

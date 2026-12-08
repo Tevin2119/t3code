@@ -14161,7 +14161,6 @@
   "ca1cc099b90a53a2": "Todas las tareas de esta conversación están hechas.",
   "9de6c0049be57492": "Todas las tareas del tablero",
   "c5298103ed1dca72": "Preguntas no disponibles.",
-  "7c5fa7e56ec32fb5": "No se pudo actualizar; respuestas en pausa.",
   "1b578b2fc305d261": "Visto bueno",
   "6179a6eb36a6d849": "Subtareas",
   "51a7a9e3f6e80e6e": "En pausa",
@@ -14275,5 +14274,6 @@
   "cd6eb4bfd5858ba7": "No hay ninguna carpeta de repositorio accesible configurada.",
   "9e059241085e8c9f": "Ese tablero no indica una rama base. Elige una moviéndolo desde T3 Code en la web o el escritorio.",
   "fa09e02bd6d5fe93": "Esta carpeta no es un repositorio git.",
-  "001c6aeaeadec14e": ["Falta en este repositorio la rama base «", ["base"], "» del tablero."]
+  "001c6aeaeadec14e": ["Falta en este repositorio la rama base «", ["base"], "» del tablero."],
+  "21d455a847fc33e8": "No se pudo actualizar; se muestra la última lectura."
 }

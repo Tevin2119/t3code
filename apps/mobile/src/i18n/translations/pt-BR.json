@@ -14146,7 +14146,6 @@
   "ca1cc099b90a53a2": "Todas as tarefas desta conversa estão concluídas.",
   "9de6c0049be57492": "Todas as tarefas do quadro",
   "c5298103ed1dca72": "Perguntas indisponíveis.",
-  "7c5fa7e56ec32fb5": "Não foi possível atualizar; respostas pausadas.",
   "1b578b2fc305d261": "Aprovação final",
   "6179a6eb36a6d849": "Subtarefas",
   "51a7a9e3f6e80e6e": "Pausada",
@@ -14260,5 +14259,6 @@
   "cd6eb4bfd5858ba7": "Nenhuma pasta de repositório acessível está configurada.",
   "9e059241085e8c9f": "Aquele quadro não indica uma branch base. Escolha uma movendo-o pelo T3 Code na web ou no desktop.",
   "fa09e02bd6d5fe93": "Esta pasta não é um repositório git.",
-  "001c6aeaeadec14e": ["A branch base \"", ["base"], "\" do quadro não existe neste repositório."]
+  "001c6aeaeadec14e": ["A branch base \"", ["base"], "\" do quadro não existe neste repositório."],
+  "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura."
 }
