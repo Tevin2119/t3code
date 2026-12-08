@@ -50,11 +50,32 @@ export function parseLinkedMenuId(
   return { peerEnvironmentId: peer, boardId: board ? board : null };
 }
 
+/** The picker row that reads the linked machines again after their read failed. */
+export const LINKED_RETRY_ID = ["linked-retry"].join(SEPARATOR);
+
 /**
  * The board picker's linked machines, each under its own name: its shared boards, or one row
- * saying why none can be read, which opens the machine to say so in full.
+ * saying why none can be read, which opens the machine to say so in full. A failed read of the
+ * machines themselves is one row that tries again.
  */
 export function linkedMenuItems(
+  links: ReadonlyArray<LinkedBoardsLink> | null,
+  failed: boolean,
+  m: MessageResolver,
+): ReadonlyArray<{ readonly id: string; readonly title: string; readonly group: string }> {
+  const retry = failed
+    ? [
+        {
+          id: LINKED_RETRY_ID,
+          title: m(msg("Linked machines could not be read. Try again")),
+          group: m(msg({ context: "menu section, linked machines' boards" })`Linked machines`),
+        },
+      ]
+    : [];
+  return [...machineItems(links, m), ...retry];
+}
+
+function machineItems(
   links: ReadonlyArray<LinkedBoardsLink> | null,
   m: MessageResolver,
 ): ReadonlyArray<{ readonly id: string; readonly title: string; readonly group: string }> {

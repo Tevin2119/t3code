@@ -4,6 +4,7 @@ import {
   boardChoiceKind,
   deliveryRemoteOf,
   eligibleMoveBases,
+  findMoveBase,
   moveBaseSource,
   moveOutcomeLine,
   parseSuggestedBoard,
@@ -144,6 +145,38 @@ describe("eligible move bases", () => {
       "feature/new",
     ]);
     expect(eligibleMoveBases([...refs, ...remoteRefs], null)).toEqual(["main", "feature/demo"]);
+  });
+});
+
+describe("findMoveBase", () => {
+  const local = (name: string) => ({ name, current: false, isDefault: false, worktreePath: null });
+  it("reads page after page until the base shows, and says missing once the refs run out", async () => {
+    const cursors: Array<number | undefined> = [];
+    const pages = [
+      { refs: [local("a")], nextCursor: 1 },
+      { refs: [local("release")], nextCursor: 2 },
+      { refs: [local("b")], nextCursor: null },
+    ];
+    const page = async (cursor: number | undefined) => {
+      cursors.push(cursor);
+      return { ok: true as const, isRepo: true, ...pages[cursor ?? 0]! };
+    };
+    expect(await findMoveBase("release", null, page)).toBe("found");
+    expect(cursors).toEqual([undefined, 1]);
+    expect(await findMoveBase("gone", null, page)).toBe("missing");
+  });
+  it("stops at a folder that is not a repository, or a failed read", async () => {
+    expect(
+      await findMoveBase("main", null, async () => ({
+        ok: true,
+        isRepo: false,
+        refs: [],
+        nextCursor: null,
+      })),
+    ).toBe("not-repo");
+    expect(await findMoveBase("main", null, async () => ({ ok: false, problem: "down" }))).toEqual({
+      problem: "down",
+    });
   });
 });
 

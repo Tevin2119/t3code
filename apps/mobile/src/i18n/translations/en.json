@@ -14049,5 +14049,7 @@
     ["base"],
     "\" is missing from this repository."
   ],
-  "21d455a847fc33e8": "Could not refresh; showing the last reading."
+  "21d455a847fc33e8": "Could not refresh; showing the last reading.",
+  "15d73d7b988e6486": "Linked machines could not be read. Try again",
+  "99777c148dfc01de": "Linked machines"
 }

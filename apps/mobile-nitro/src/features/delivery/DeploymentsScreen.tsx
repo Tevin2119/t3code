@@ -1,3 +1,4 @@
+import { isStaleReading } from "@t3tools/client-runtime/delivery/delivery";
 import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
 import { msg } from "gt-i18n";
 import { useMemo } from "react";
@@ -43,9 +44,13 @@ export function DeploymentsScreen() {
     m,
   });
   const snapshot = useMemo(() => parseDeployments(read.body), [read.body]);
+  // As web: a failed, stale or problem-reporting reading says runtime status is unavailable. The
+  // minute clock makes a stale reading show within a minute rather than web's five seconds.
+  const unavailable =
+    read.error !== null || isStaleReading(read.readAt, now) || !!snapshot?.problem;
   const projects = useMemo(
-    () => (snapshot === null ? [] : deploymentProjects(snapshot, read.error !== null)),
-    [snapshot, read.error],
+    () => (snapshot === null ? [] : deploymentProjects(snapshot, unavailable)),
+    [snapshot, unavailable],
   );
 
   const body = (() => {

@@ -14318,5 +14318,7 @@
   "9e059241085e8c9f": "Dieses Board nennt keinen Basis-Branch. Wähle einen, indem du es in T3 Code im Web oder auf dem Desktop verschiebst.",
   "fa09e02bd6d5fe93": "Dieser Ordner ist kein Git-Repository.",
   "001c6aeaeadec14e": ["Der Basis-Branch „", ["base"], "“ des Boards fehlt in diesem Repository."],
-  "21d455a847fc33e8": "Aktualisieren fehlgeschlagen; zeigt den letzten Stand."
+  "21d455a847fc33e8": "Aktualisieren fehlgeschlagen; zeigt den letzten Stand.",
+  "15d73d7b988e6486": "Verknüpfte Rechner konnten nicht gelesen werden. Erneut versuchen",
+  "99777c148dfc01de": "Verknüpfte Rechner"
 }

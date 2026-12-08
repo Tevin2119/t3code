@@ -61,8 +61,11 @@ export function useDeliveryRead(
   }, [atom, path, pollMs, polling, refresh]);
   const failure =
     result._tag === "Failure" ? Option.getOrNull(Cause.findErrorOption(result.cause)) : null;
+  const value = AsyncResult.getOrElse(result, () => null);
   return {
-    body: AsyncResult.getOrElse(result, () => null)?.body ?? null,
+    body: value?.body ?? null,
+    /** When the server read the engine: what web's stale check compares against. */
+    readAt: value?.readAt ?? null,
     error: result._tag === "Failure" ? formatQueryError(result.cause, options.m) : null,
     /** web's split: the engine is down, or the read was refused for another reason. */
     unreachable: result._tag === "Failure" && deliveryReadDiagnostic(failure) === "unreachable",

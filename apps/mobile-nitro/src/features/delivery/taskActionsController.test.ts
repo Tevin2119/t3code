@@ -203,6 +203,18 @@ describe("useTaskActions' flow", () => {
         },
       ]);
     });
+    it("sends nothing when the move is cancelled at its confirmation", async () => {
+      const h = harness({
+        key: "cancelled",
+        card: { set: "here" },
+        task: inRepoA,
+        confirm: () => false,
+      });
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(h.confirmed).toHaveLength(1);
+      expect(h.sent).toEqual([]);
+      expect(h.state()).toEqual({ busy: false, problem: null });
+    });
     it("says why it cannot move when the base branch is missing, and sends nothing", async () => {
       const h = harness({
         key: "missing",

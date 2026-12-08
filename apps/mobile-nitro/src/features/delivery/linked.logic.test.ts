@@ -2,6 +2,7 @@ import type { LinkedBoardsLink } from "@t3tools/client-runtime/delivery/linked-b
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  LINKED_RETRY_ID,
   linkedBoardCounts,
   linkedMenuId,
   linkedMenuItems,
@@ -26,17 +27,30 @@ const board = (id: string) => ({
 
 describe("the board picker's linked machines", () => {
   it("lists each machine's shared boards under its name", () => {
-    expect(linkedMenuItems([link({ boards: [board("web"), board("api")] })], mFallback)).toEqual([
+    expect(
+      linkedMenuItems([link({ boards: [board("web"), board("api")] })], false, mFallback),
+    ).toEqual([
       { id: linkedMenuId("peer", "web"), title: "WEB", group: "On Studio Mac" },
       { id: linkedMenuId("peer", "api"), title: "API", group: "On Studio Mac" },
     ]);
   });
   it("says why a machine can't be read, in one row that opens the machine", () => {
-    const [row] = linkedMenuItems([link({ diagnostic: "offline" })], mFallback);
+    const [row] = linkedMenuItems([link({ diagnostic: "offline" })], false, mFallback);
     expect(row?.title).toBe("Not answering right now.");
     expect(parseLinkedMenuId(row?.id ?? "")).toEqual({ peerEnvironmentId: "peer", boardId: null });
-    expect(linkedMenuItems([link({})], mFallback)[0]?.title).toBe("Shares no boards");
-    expect(linkedMenuItems(null, mFallback)).toEqual([]);
+    expect(linkedMenuItems([link({})], false, mFallback)[0]?.title).toBe("Shares no boards");
+    expect(linkedMenuItems(null, false, mFallback)).toEqual([]);
+  });
+  it("offers to read the machines again when their read failed, apart from any board id", () => {
+    expect(linkedMenuItems(null, true, mFallback)).toEqual([
+      {
+        id: LINKED_RETRY_ID,
+        title: "Linked machines could not be read. Try again",
+        group: "Linked machines",
+      },
+    ]);
+    expect(linkedMenuItems([link({ boards: [board("web")] })], true, mFallback)).toHaveLength(2);
+    expect(parseLinkedMenuId(LINKED_RETRY_ID)).toBeNull();
   });
   it("tells a linked board's id from a local board's", () => {
     expect(parseLinkedMenuId(linkedMenuId("peer", "web"))).toEqual({

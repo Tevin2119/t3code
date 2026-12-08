@@ -14118,5 +14118,7 @@
   "9e059241085e8c9f": "Den tavlan anger ingen basgren. Välj en genom att flytta uppgiften i T3 Code på webben eller datorn.",
   "fa09e02bd6d5fe93": "Den här mappen är inte ett git-repository.",
   "001c6aeaeadec14e": ["Tavlans basgren \"", ["base"], "\" saknas i det här repositoryt."],
-  "21d455a847fc33e8": "Kunde inte uppdatera; visar senaste läsningen."
+  "21d455a847fc33e8": "Kunde inte uppdatera; visar senaste läsningen.",
+  "15d73d7b988e6486": "De länkade datorerna kunde inte läsas. Försök igen",
+  "99777c148dfc01de": "Länkade datorer"
 }

@@ -37,7 +37,7 @@ import {
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
-import { linkedMenuItems, parseLinkedMenuId } from "./linked.logic.ts";
+import { LINKED_RETRY_ID, linkedMenuItems, parseLinkedMenuId } from "./linked.logic.ts";
 import { useLinkedBoards } from "./useLinkedDelivery.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
@@ -164,7 +164,7 @@ export function BoardScreen() {
   const chosen = listed?.find((item) => item.id === set);
   // Linked machines' shared boards join the picker under each machine's name, as on web.
   const linked = useLinkedBoards(connected && enabled ? environmentId : null, m);
-  const linkedItems = linkedMenuItems(linked.links, m);
+  const linkedItems = linkedMenuItems(linked.links, linked.error !== null, m);
   const menuItems =
     linkedItems.length === 0
       ? boardMenuItems(listed, set)
@@ -204,6 +204,7 @@ export function BoardScreen() {
                   ...linkedItems.map((item) => ({ ...item, on: false })),
                 ],
                 onSelect: (id: string) => {
+                  if (id === LINKED_RETRY_ID) return linked.refresh();
                   const linkedBoard = parseLinkedMenuId(id);
                   if (linkedBoard === null) return chooseBoard(id);
                   const machine = linkedItems.find((item) => item.id === id);

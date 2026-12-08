@@ -14260,5 +14260,7 @@
   "9e059241085e8c9f": "Aquele quadro não indica uma branch base. Escolha uma movendo-o pelo T3 Code na web ou no desktop.",
   "fa09e02bd6d5fe93": "Esta pasta não é um repositório git.",
   "001c6aeaeadec14e": ["A branch base \"", ["base"], "\" do quadro não existe neste repositório."],
-  "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura."
+  "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura.",
+  "15d73d7b988e6486": "Não foi possível ler as máquinas vinculadas. Tentar novamente",
+  "99777c148dfc01de": "Máquinas vinculadas"
 }

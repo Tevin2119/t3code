@@ -5,7 +5,7 @@ import {
   type TaskView,
 } from "@t3tools/client-runtime/delivery/delivery";
 import {
-  eligibleMoveBases,
+  findMoveBase,
   moveBaseSource,
   type MoveBoard,
 } from "@t3tools/client-runtime/delivery/delivery-move";
@@ -83,16 +83,24 @@ async function boardMoveBase(
       ),
     };
   }
-  const refs = await executeAtomQuery(
-    appAtomRegistry,
-    vcsEnvironment.listRefs({ environmentId, input: { cwd, query: base, limit: 100 } }),
-    QUIET,
-  );
-  if (refs._tag !== "Success") return { problem: formatQueryError(refs.cause, m) };
-  if (!refs.value.isRepo) return { problem: m(msg("This folder is not a git repository.")) };
-  return eligibleMoveBases(refs.value.refs, remote).includes(base)
-    ? { base }
-    : { problem: m(msg`The board's base branch "${{ base }}" is missing from this repository.`) };
+  const found = await findMoveBase(base, remote, async (cursor) => {
+    const refs = await executeAtomQuery(
+      appAtomRegistry,
+      vcsEnvironment.listRefs({ environmentId, input: { cwd, query: base, cursor, limit: 100 } }),
+      QUIET,
+    );
+    return refs._tag === "Success"
+      ? { ok: true, ...refs.value }
+      : { ok: false, problem: formatQueryError(refs.cause, m) };
+  });
+  if (found === "found") return { base };
+  if (found === "not-repo") return { problem: m(msg("This folder is not a git repository.")) };
+  if (found === "missing") {
+    return {
+      problem: m(msg`The board's base branch "${{ base }}" is missing from this repository.`),
+    };
+  }
+  return found;
 }
 
 const NATIVE_UI: TaskActionsUi = { confirmAlert, prompt, promptSecrets, done: showDone };

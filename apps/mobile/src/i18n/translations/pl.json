@@ -15384,5 +15384,7 @@
   "9e059241085e8c9f": "Ta tablica nie podaje gałęzi bazowej. Wybierz ją, przenosząc zadanie w T3 Code w przeglądarce lub na komputerze.",
   "fa09e02bd6d5fe93": "Ten folder nie jest repozytorium git.",
   "001c6aeaeadec14e": ["W tym repozytorium brakuje gałęzi bazowej tablicy „", ["base"], "”."],
-  "21d455a847fc33e8": "Nie udało się odświeżyć; pokazano ostatni odczyt."
+  "21d455a847fc33e8": "Nie udało się odświeżyć; pokazano ostatni odczyt.",
+  "15d73d7b988e6486": "Nie udało się odczytać połączonych maszyn. Spróbuj ponownie",
+  "99777c148dfc01de": "Połączone maszyny"
 }

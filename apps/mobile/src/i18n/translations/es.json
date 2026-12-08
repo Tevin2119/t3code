@@ -14275,5 +14275,7 @@
   "9e059241085e8c9f": "Ese tablero no indica una rama base. Elige una moviéndolo desde T3 Code en la web o el escritorio.",
   "fa09e02bd6d5fe93": "Esta carpeta no es un repositorio git.",
   "001c6aeaeadec14e": ["Falta en este repositorio la rama base «", ["base"], "» del tablero."],
-  "21d455a847fc33e8": "No se pudo actualizar; se muestra la última lectura."
+  "21d455a847fc33e8": "No se pudo actualizar; se muestra la última lectura.",
+  "15d73d7b988e6486": "No se pudieron leer las máquinas vinculadas. Reintentar",
+  "99777c148dfc01de": "Máquinas vinculadas"
 }
