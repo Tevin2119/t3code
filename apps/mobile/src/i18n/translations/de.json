@@ -14200,5 +14200,19 @@
   "b5e90d77d3f0fe0a": ["Antwort auf F", ["seq"], " gesendet."],
   "6990d9e2663875bd": "Änderung bestätigt.",
   "82343e2ffc18e4a0": "Änderung abgelehnt.",
-  "3d44f4a56aa4bb9e": "Die Aufgabe konnte nicht aktualisiert werden, daher sind Aktionen pausiert."
+  "3d44f4a56aa4bb9e": "Die Aufgabe konnte nicht aktualisiert werden, daher sind Aktionen pausiert.",
+  "ca1cc099b90a53a2": "Jede Aufgabe aus dieser Unterhaltung ist erledigt.",
+  "9de6c0049be57492": "Alle Aufgaben auf dem Board",
+  "c5298103ed1dca72": "Fragen nicht verfügbar.",
+  "7c5fa7e56ec32fb5": "Aktualisierung fehlgeschlagen; Antworten pausiert.",
+  "1b578b2fc305d261": "Freigabe",
+  "6179a6eb36a6d849": "Unteraufgaben",
+  "51a7a9e3f6e80e6e": "Pausiert",
+  "5c07407bb0623a00": "Genehmigt",
+  "e8432ea6d142992f": "PR offen",
+  "476a84372dee5e61": "Aufgabe",
+  "cea9b49416b5f44f": ["Aufgabe #", ["number"]],
+  "3cd0c3ec69c24550": [
+    ["count", "plural", { "one": [["count"], " Aufgabe"], "other": [["count"], " Aufgaben"] }]
+  ]
 }

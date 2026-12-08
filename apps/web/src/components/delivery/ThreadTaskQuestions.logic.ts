@@ -1,21 +1,7 @@
-import { boardTaskIsDone } from "@t3tools/client-runtime/board-task-in-play";
-
 import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { taskQuestions } from "../../lib/deliveryQuestions";
+import { questionNeedsAttention } from "@t3tools/client-runtime/delivery/thread-tasks";
 import { replyDraftKey, type ReplyDraft } from "../../state/deliveryReplyDrafts";
-
-export function questionNeedsAttention(
-  row: { canReply: boolean; pending: boolean },
-  draft: ReplyDraft | undefined,
-  sending = false,
-) {
-  return Boolean(
-    row.canReply ||
-    row.pending ||
-    sending ||
-    (draft && (draft.text.length > 0 || draft.option !== null || draft.uncertain)),
-  );
-}
 
 export function taskHasReplyDraft(
   environmentId: string,
@@ -82,14 +68,4 @@ export function resolveDismissedQuestionKeys(
   return dismissed.flatMap((key) =>
     loaded.has(key) ? waitingKeys.filter((waiting) => questionTaskKey(waiting) === key) : [key],
   );
-}
-
-/** Only work in play is listed, first what needs the person; finished tasks live on the board. */
-export function listedThreadTasks<T extends { lane: string; state: string }>(
-  tasks: ReadonlyArray<T>,
-  needsAttention: (task: T) => boolean,
-) {
-  return tasks
-    .filter((task) => !boardTaskIsDone(task) || needsAttention(task))
-    .sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
 }

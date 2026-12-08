@@ -34,6 +34,20 @@ export function releaseTaskAction(key: string): void {
   holds.delete(key);
 }
 
+/**
+ * A request came back: the task is free again. A lost answer is kept for a screen opened later,
+ * since the engine may have taken it; anything else is held by the open screen, so it goes.
+ */
+export function settleTaskAction(
+  registry: AtomRegistry.AtomRegistry,
+  key: string,
+  unknown: boolean,
+): void {
+  const atom = taskActionStateAtom(key);
+  registry.set(atom, { ...registry.get(atom), busy: false });
+  if (!unknown) releaseTaskAction(key);
+}
+
 /** The task's screen closes: an idle task's state goes; a request still out keeps it. */
 export function leaveTaskAction(registry: AtomRegistry.AtomRegistry, key: string): void {
   if (!registry.get(taskActionStateAtom(key)).busy) releaseTaskAction(key);

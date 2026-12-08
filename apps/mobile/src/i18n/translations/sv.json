@@ -14000,5 +14000,19 @@
   "b5e90d77d3f0fe0a": ["Svar på F", ["seq"], " skickat."],
   "6990d9e2663875bd": "Ändringen bekräftad.",
   "82343e2ffc18e4a0": "Ändringen avvisad.",
-  "3d44f4a56aa4bb9e": "Uppgiften kunde inte uppdateras, så åtgärderna är pausade."
+  "3d44f4a56aa4bb9e": "Uppgiften kunde inte uppdateras, så åtgärderna är pausade.",
+  "ca1cc099b90a53a2": "Alla uppgifter från den här konversationen är klara.",
+  "9de6c0049be57492": "Alla uppgifter på tavlan",
+  "c5298103ed1dca72": "Frågorna är inte tillgängliga.",
+  "7c5fa7e56ec32fb5": "Kunde inte uppdatera; svar pausade.",
+  "1b578b2fc305d261": "Godkännande",
+  "6179a6eb36a6d849": "Deluppgifter",
+  "51a7a9e3f6e80e6e": "Pausad",
+  "5c07407bb0623a00": "Godkänd",
+  "e8432ea6d142992f": "PR öppen",
+  "476a84372dee5e61": "Uppgift",
+  "cea9b49416b5f44f": ["Uppgift #", ["number"]],
+  "3cd0c3ec69c24550": [
+    ["count", "plural", { "one": [["count"], " uppgift"], "other": [["count"], " uppgifter"] }]
+  ]
 }

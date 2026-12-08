@@ -1,7 +1,12 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import { type DeliveryCard, parseCards } from "@t3tools/client-runtime/delivery/delivery";
-import { LANE_TITLE, queryValue } from "@t3tools/client-runtime/delivery/delivery-board";
+import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
+import {
+  newestTasksFirst,
+  threadTaskOrigin,
+  threadTasksPath,
+} from "@t3tools/client-runtime/delivery/thread-tasks";
 import { useDeliveryEnabled, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import {
   deliveryProgress,
@@ -13,7 +18,7 @@ export function useThreadDeliveryProgress(
   threadId: ThreadId | null,
 ) {
   const enabled = useDeliveryEnabled(environmentId);
-  const origin = environmentId && threadId ? `thread:${environmentId}/${threadId}` : null;
+  const origin = environmentId && threadId ? threadTaskOrigin(environmentId, threadId) : null;
   const read = useDeliveryRead(enabled && origin ? environmentId : null, "/api/delivery", {
     pollMs: 10_000,
   });
@@ -33,18 +38,14 @@ export function useThreadTasks(
   threadId: ThreadId | null,
 ): ReadonlyArray<DeliveryCard> {
   const read = useThreadTasksRead(environmentId, threadId);
-  return [...parseCards(read.body)].sort((a, b) => b.number - a.number);
+  return newestTasksFirst(parseCards(read.body));
 }
 
 /** The engine's reading of the tasks filed from this conversation, shared by all its views. */
 export function useThreadTasksRead(environmentId: EnvironmentId | null, threadId: ThreadId | null) {
   const enabled = useDeliveryEnabled(environmentId);
-  const origin = environmentId && threadId ? `thread:${environmentId}/${threadId}` : null;
-  return useDeliveryRead(
-    enabled && origin ? environmentId : null,
-    origin ? `/api/tasks?origin=${queryValue(origin)}&set=all&limit=500` : null,
-    { pollMs: 5_000 },
-  );
+  const path = environmentId && threadId ? threadTasksPath(environmentId, threadId) : null;
+  return useDeliveryRead(enabled && path ? environmentId : null, path, { pollMs: 5_000 });
 }
 
 // Board lanes whose column names are too long for a one-word tag in a narrow row.

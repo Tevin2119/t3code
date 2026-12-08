@@ -15257,5 +15257,28 @@
   "b5e90d77d3f0fe0a": ["Wysłano odpowiedź na P", ["seq"], "."],
   "6990d9e2663875bd": "Zmiana potwierdzona.",
   "82343e2ffc18e4a0": "Zmiana odrzucona.",
-  "3d44f4a56aa4bb9e": "Nie udało się odświeżyć zadania, więc działania są wstrzymane."
+  "3d44f4a56aa4bb9e": "Nie udało się odświeżyć zadania, więc działania są wstrzymane.",
+  "ca1cc099b90a53a2": "Każde zadanie z tej rozmowy jest gotowe.",
+  "9de6c0049be57492": "Wszystkie zadania na tablicy",
+  "c5298103ed1dca72": "Pytania niedostępne.",
+  "7c5fa7e56ec32fb5": "Nie udało się odświeżyć; odpowiedzi wstrzymane.",
+  "1b578b2fc305d261": "Akceptacja",
+  "6179a6eb36a6d849": "Podzadania",
+  "51a7a9e3f6e80e6e": "Wstrzymane",
+  "5c07407bb0623a00": "Zatwierdzone",
+  "e8432ea6d142992f": "PR otwarty",
+  "476a84372dee5e61": "Zadanie",
+  "cea9b49416b5f44f": ["Zadanie #", ["number"]],
+  "3cd0c3ec69c24550": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zadanie"],
+        "few": [["count"], " zadania"],
+        "many": [["count"], " zadań"],
+        "other": [["count"], " zadania"]
+      }
+    ]
+  ]
 }

@@ -13927,5 +13927,19 @@
   "b5e90d77d3f0fe0a": ["Answer to Q", ["seq"], " sent."],
   "6990d9e2663875bd": "Change confirmed.",
   "82343e2ffc18e4a0": "Change declined.",
-  "3d44f4a56aa4bb9e": "The task could not be refreshed, so actions are paused."
+  "3d44f4a56aa4bb9e": "The task could not be refreshed, so actions are paused.",
+  "ca1cc099b90a53a2": "Every task from this conversation is done.",
+  "9de6c0049be57492": "All tasks on the board",
+  "c5298103ed1dca72": "Questions unavailable.",
+  "7c5fa7e56ec32fb5": "Could not refresh; replies paused.",
+  "1b578b2fc305d261": "Sign-off",
+  "6179a6eb36a6d849": "Child work",
+  "51a7a9e3f6e80e6e": "Paused",
+  "5c07407bb0623a00": "Approved",
+  "e8432ea6d142992f": "PR open",
+  "476a84372dee5e61": "Task",
+  "cea9b49416b5f44f": ["Task #", ["number"]],
+  "3cd0c3ec69c24550": [
+    ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
+  ]
 }

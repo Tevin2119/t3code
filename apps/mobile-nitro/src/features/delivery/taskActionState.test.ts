@@ -4,6 +4,7 @@ import {
   holdTaskAction,
   leaveTaskAction,
   releaseTaskAction,
+  settleTaskAction,
   taskActionStateAtom,
 } from "./taskActionState.ts";
 
@@ -48,5 +49,27 @@ describe("a task's action state", () => {
     flush();
     expect(r.get(atom).problem).toBeNull();
     releaseTaskAction("out");
+  });
+});
+
+describe("settling a task's request", () => {
+  it("frees the task, and lets its state go unless the answer was lost", () => {
+    const { r, flush } = registry();
+    const answered = taskActionStateAtom("answered");
+    holdTaskAction(r, "answered");
+    r.set(answered, { busy: true, problem: null });
+    settleTaskAction(r, "answered", false);
+    expect(r.get(answered).busy).toBe(false);
+    flush();
+    expect(r.get(answered)).toEqual({ busy: false, problem: null });
+
+    const lost = taskActionStateAtom("lost");
+    holdTaskAction(r, "lost");
+    r.set(lost, { busy: true, problem: null });
+    settleTaskAction(r, "lost", true);
+    r.set(lost, { ...r.get(lost), problem: "It may have taken it" });
+    flush();
+    expect(r.get(lost)).toEqual({ busy: false, problem: "It may have taken it" });
+    releaseTaskAction("lost");
   });
 });
