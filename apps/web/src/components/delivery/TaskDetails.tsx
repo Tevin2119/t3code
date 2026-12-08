@@ -3,20 +3,10 @@ import { msg, useGT, useMessages } from "gt-react";
 import { ClipboardListIcon, MessagesSquareIcon, PencilIcon, RocketIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import {
-  BOARD_LANE,
-  boardLaneOf,
-  boardLaneTitle,
-} from "@t3tools/client-runtime/delivery/board-lanes";
-import {
-  reworkOf,
-  waitKindsOf,
-  WORK_STAGE_TITLE,
-  workStageOf,
-} from "@t3tools/client-runtime/delivery/board-lane-cards";
+import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import { reworkOf, waitKindsOf } from "@t3tools/client-runtime/delivery/board-lane-cards";
 import { taskDeploymentStatus } from "@t3tools/client-runtime/delivery/board-delivery";
 import {
-  parseTarget,
   repeatKeys,
   seatSettingsToSend,
   stepsCutByT3,
@@ -33,9 +23,9 @@ import {
   PRIORITY_LABEL,
   tagsFromText,
 } from "@t3tools/client-runtime/delivery/delivery-board";
-import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { harnessLabel, seatsChangedForTask } from "../../lib/deliverySeats";
 import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversation";
+import { parseBoardList, taskStageWords } from "@t3tools/client-runtime/delivery/task-detail";
 import { cn } from "../../lib/utils";
 import {
   useBoardStore,
@@ -312,20 +302,6 @@ function Briefing(props: { readonly brief: TaskBriefing }) {
   );
 }
 
-/** The stage the engine reports: the lane, the In work stage, and whether the task is held. */
-function useStageWords(task: TaskView): string {
-  const gt = useGT();
-  const m = useMessages();
-  const lane = boardLaneOf(task.lane ?? "");
-  return [
-    boardLaneTitle(lane, m, LANE_TITLE[lane] ?? task.state),
-    lane === BOARD_LANE.inWork ? m(WORK_STAGE_TITLE[workStageOf(task.card)]) : null,
-    task.held ? gt`paused` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
-
 /** Who is doing what, as the engine reports it: the team, its running seats and their workers. */
 function TeamRows(props: { readonly task: TaskView }) {
   const gt = useGT();
@@ -385,6 +361,7 @@ export function TaskDetailsItem() {
 function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: TaskView }) {
   const { board, task } = props;
   const gt = useGT();
+  const m = useMessages();
   const { card } = task;
   const { environmentId } = board;
   const person = usePersonName();
@@ -400,7 +377,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
     if (!outcome.ok) setProblem(outcome.why);
     board.refresh();
   };
-  const stage = useStageWords(task);
+  const stage = taskStageWords(task, m);
   const [showRevisions, setShowRevisions] = useState(false);
   const [tags, setTags] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -410,23 +387,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   const rework = reworkOf(card);
   // The boards of the person's own, to name the one the task is on, and whether it is shared.
   const boardsRead = useDeliveryRead(environmentId, "/api/boards");
-  const boards: ReadonlyArray<MoveBoard & { readonly linkedVisibility: "shared" | "private" }> = (
-    Array.isArray(boardsRead.body) ? boardsRead.body : []
-  ).flatMap((item: unknown) =>
-    item && typeof item === "object" && "id" in item && "title" in item
-      ? [
-          {
-            id: String(item.id),
-            title: String(item.title),
-            target: "target" in item ? parseTarget(item.target) : null,
-            linkedVisibility:
-              "linkedVisibility" in item && item.linkedVisibility === "shared"
-                ? "shared"
-                : "private",
-          },
-        ]
-      : [],
-  );
+  const boards = parseBoardList(boardsRead.body);
   // Only a task on a shared board can be hidden from the machines linked to this one.
   const boardShared = boards.find((item) => item.id === card.set)?.linkedVisibility === "shared";
   // The board triage thinks the task belongs on. Moving it there is in the header's menu.

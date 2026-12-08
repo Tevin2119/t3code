@@ -4,7 +4,8 @@ import { createStackNavigator } from "nitro-ui-navigation";
 import type { MessageResolver } from "../../i18n/messages.ts";
 import type { BoardRoutes } from "./boardRoutes.ts";
 import { BoardScreen } from "./BoardScreen.tsx";
-import { BoardTaskSheet } from "./BoardTaskSheet.tsx";
+import { BoardsScreen } from "./BoardsScreen.tsx";
+import { TaskDetailScreen } from "./TaskDetailScreen.tsx";
 
 // Only its Screen is used, as with addProjectScreens: any stack holding BoardRoutes reads these.
 const BoardStack = createStackNavigator<BoardRoutes>();
@@ -14,6 +15,11 @@ export function boardScreens(m: MessageResolver) {
   return (
     <>
       <BoardStack.Screen
+        name="Boards"
+        component={BoardsScreen}
+        options={{ title: m(msg({ context: "screen title, delivery boards" })`Boards`) }}
+      />
+      <BoardStack.Screen
         name="Board"
         component={BoardScreen}
         getId={({ params }) => params.environmentId}
@@ -21,7 +27,7 @@ export function boardScreens(m: MessageResolver) {
       />
       <BoardStack.Screen
         name="BoardTask"
-        component={BoardTaskSheet}
+        component={TaskDetailScreen}
         options={({ route }) => ({ title: route.params.title })}
       />
     </>

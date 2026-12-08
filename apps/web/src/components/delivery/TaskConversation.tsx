@@ -311,7 +311,7 @@ function OpenConversation(props: {
 /**
  * The centre of the task view (BOARD-REVAMP-UI-SPEC section 6): the native thread view when the
  * task has one, else the native page with the task's words, or for a draft its editor. Which
- * conversation, and whether T3 can serve it, are decided by `lib/taskConversation`; this only
+ * conversation, and whether T3 can serve it, are decided by `delivery/taskConversation`; this only
  * draws each case.
  */
 export function TaskConversation(props: {

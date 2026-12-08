@@ -14,7 +14,8 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "../chat/threadDetailsPanelStyles";
 import { useBoardTask } from "./BoardTaskContext";
-import { relatedTaskGroups, taskHasRelatedTasks, taskHasRelatedWork } from "./relatedTaskGroups";
+import { relatedTaskGroups } from "@t3tools/client-runtime/delivery/task-detail";
+import { taskHasRelatedTasks, taskHasRelatedWork } from "./relatedTaskGroups";
 import { laneTone } from "./taskParts";
 
 /** A folding group in the look of the lineage's own groups. */

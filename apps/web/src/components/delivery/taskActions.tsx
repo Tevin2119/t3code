@@ -33,7 +33,8 @@ import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { ApprovalKeyInput } from "./ApprovalKeyInput";
 import { toastManager } from "../ui/toast";
-import { reviewedAsPart, wholeName } from "./partOf.logic";
+import { wholeName } from "@t3tools/client-runtime/delivery/task-detail";
+import { reviewedAsPart } from "./partOf.logic";
 
 const ACTION_HELP: Record<string, string> = {
   "accept-artifacts":

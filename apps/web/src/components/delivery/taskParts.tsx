@@ -31,7 +31,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { relatedTaskGroups } from "./relatedTaskGroups";
+import { relatedTaskGroups } from "@t3tools/client-runtime/delivery/task-detail";
 
 const PRIORITY_TONE: Record<TaskPriority, string> = {
   urgent: "bg-red-500/15 text-red-700 dark:text-red-300",

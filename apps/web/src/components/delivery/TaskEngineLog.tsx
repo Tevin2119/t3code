@@ -22,6 +22,7 @@ import {
   type TimelineEntry,
 } from "@t3tools/client-runtime/delivery/delivery";
 import { messageStateLabel, sectionOf } from "@t3tools/client-runtime/delivery/delivery-board";
+import { shownTimeline } from "@t3tools/client-runtime/delivery/task-detail";
 import { cn } from "../../lib/utils";
 import { useBoardStore, useDeliveryAct, usePersonName } from "../../state/delivery";
 import { Badge } from "../ui/badge";
@@ -264,7 +265,7 @@ export function TaskEngineLog(props: {
   const act = useDeliveryAct(props.environmentId, "task proposal");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const entries = task.timeline.filter((entry) => showDetail || !entry.detail);
+  const { entries, hidden } = shownTimeline(task.timeline, showDetail);
   const bySeq = new Map(
     task.timeline
       .filter((entry) => entry.seq !== null)
@@ -284,7 +285,6 @@ export function TaskEngineLog(props: {
     props.onChanged();
   };
 
-  const hidden = task.timeline.length - entries.length;
   return (
     <section className="flex min-w-0 flex-col gap-2" data-task-communications>
       <div className="flex justify-end">

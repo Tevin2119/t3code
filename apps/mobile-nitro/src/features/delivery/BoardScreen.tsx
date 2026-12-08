@@ -32,6 +32,7 @@ import {
   cardStateLabel,
   chosenBoardSet,
   laneLabel,
+  rememberedBoardGone,
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
@@ -163,11 +164,13 @@ export function BoardScreen() {
     setPicked(null);
     rememberBoard(environmentId, id);
   };
-  const refusedAsGone = boardRefusedAsGone(board.error, set);
-  // A board removed elsewhere is forgotten in the saved preferences, as web resets its store.
+  // A board removed elsewhere, refused by the engine or gone from its listing, is forgotten in
+  // the saved preferences, as web resets its store.
+  const forget =
+    boardRefusedAsGone(board.error, set) || rememberedBoardGone(saved, environmentId, listed);
   useEffect(() => {
-    if (refusedAsGone) rememberBoard(environmentId, boardSetOf(""));
-  }, [environmentId, refusedAsGone]);
+    if (forget) rememberBoard(environmentId, boardSetOf(""));
+  }, [environmentId, forget]);
   const openCard = useCallback(
     (card: DeliveryCard) =>
       navigation.navigate("BoardTask", { environmentId, taskId: card.id, title: card.title }),
@@ -238,7 +241,8 @@ export function BoardScreen() {
         </>
       );
     }
-    if (parsed === null) {
+    // A read without lanes shows an empty board, as on web; only no read at all is loading.
+    if (board.body === null) {
       return (
         <View layout={{ alignItems: "center", paddingTop: 96 }}>
           <ActivityIndicator layout={{ width: 24, height: 24 }} />
