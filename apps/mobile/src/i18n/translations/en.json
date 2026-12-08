@@ -13788,7 +13788,6 @@
   "fc951d8f78338a65": "No tasks in this lane.",
   "20d49aa2edfbeecd": "No description.",
   "c47f552d764e8d80": "This task's thread is on an environment this device can't open.",
-  "e77849e73d461ed8": "The task could not be read.",
   "137c3792eb3da2ad": "This task is worked on another machine, so its thread isn't opened here.",
   "3f6382548e26e197": "Other",
   "6c10e8148bb8c8fa": ["At ", ["stage"]],
@@ -13820,5 +13819,20 @@
   "b08bdbb80f130a74": "What is asked",
   "23b5f4edc5d06e7a": "Requirements",
   "200832540cbf78cf": "Acceptance criteria",
-  "3f225cccb28ff1cd": "paused"
+  "3f225cccb28ff1cd": "paused",
+  "12ba34e18b7ffaf8": ["QA follow-ups (", ["count"], ")"],
+  "5af1926abbd87698": "Completed QA follow-ups",
+  "5d11baf4b3bdbabd": "Closed QA follow-ups",
+  "75d13ef03dcae9d8": "The engine's answer is not a task.",
+  "1d6248cce88a81ca": [
+    "Publishing failed (attempt ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Nothing was merged."
+  ],
+  "8e52c5831b759fe9": "no reason given",
+  "44989c4bcbee3faa": "Merged on the repository host.",
+  "cd723514daea232d": "Closed on the repository host without a merge.",
+  "bd02d8f07802a6d1": "Open for review. Merging is done on the repository host, not by the team."
 }

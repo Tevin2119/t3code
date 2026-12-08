@@ -23329,5 +23329,15 @@
     ]
   ],
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment."
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "1d6248cce88a81ca": [
+    "Publishing failed (attempt ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Nothing was merged."
+  ],
+  "44989c4bcbee3faa": "Merged on the repository host.",
+  "cd723514daea232d": "Closed on the repository host without a merge.",
+  "bd02d8f07802a6d1": "Open for review. Merging is done on the repository host, not by the team."
 }

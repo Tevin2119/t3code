@@ -5,6 +5,7 @@ import { parseCard, parseTask, parseTimeline } from "./delivery.ts";
 import {
   latestPublication,
   parseBoardList,
+  publicationWords,
   relatedTaskGroups,
   seatModel,
   shownTimeline,
@@ -160,5 +161,32 @@ describe("seatModel", () => {
   });
   it("is unknown for a seat the task does not name", () => {
     expect(seatModel({ council: null, settings }, "qa")).toBeNull();
+  });
+});
+
+describe("publicationWords", () => {
+  const said = (state: string, error: string | null = null) =>
+    publicationWords({ state, attempts: 2, error }, mFallback);
+  it.each([
+    [
+      "an open pull request",
+      said("pr-open"),
+      "Open for review. Merging is done on the repository host, not by the team.",
+    ],
+    ["a merge", said("merged"), "Merged on the repository host."],
+    ["a close", said("closed"), "Closed on the repository host without a merge."],
+    [
+      "a failure with its reason",
+      said("failed", "no token"),
+      "Publishing failed (attempt 2): no token. Nothing was merged.",
+    ],
+    [
+      "a failure without one",
+      said("failed"),
+      "Publishing failed (attempt 2): no reason given. Nothing was merged.",
+    ],
+    ["a state web has no words for", said("pushing"), "pushing."],
+  ])("%s", (_case, words, expected) => {
+    expect(words).toBe(expected);
   });
 });

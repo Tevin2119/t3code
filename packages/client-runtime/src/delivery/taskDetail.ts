@@ -4,6 +4,7 @@ import { WORK_STAGE_TITLE, workStageOf } from "./boardLaneCards.ts";
 import { BOARD_LANE, boardLaneOf, boardLaneTitle } from "./boardLanes.ts";
 import {
   parseTarget,
+  type CouncilSeat,
   type DeliveryCard,
   type DeliveryPublication,
   type DeliveryTarget,
@@ -90,20 +91,46 @@ export const latestPublication = (
   task: Pick<TaskView, "publications">,
 ): DeliveryPublication | null => task.publications[task.publications.length - 1] ?? null;
 
-/**
- * The model a seat runs on, as best the engine says: the one the run attested, then the one it
- * reports using, then the one asked for, else the seat's setting for this task.
- */
+/** The model a running seat reports: the one attested, then the one used, then the one asked for. */
+export const councilSeatModel = (
+  seat: Pick<CouncilSeat, "attestedModel" | "actualModel" | "requestedModel">,
+): string | null => seat.attestedModel?.model ?? seat.actualModel ?? seat.requestedModel;
+
+/** The model a seat runs on: what its run reports, else the seat's setting for this task. */
 export function seatModel(
   task: Pick<TaskView, "council" | "settings">,
   seat: string,
 ): string | null {
   const running = task.council?.seats.find((item) => item.seat === seat);
   return (
-    running?.attestedModel?.model ??
-    running?.actualModel ??
-    running?.requestedModel ??
+    (running === undefined ? null : councilSeatModel(running)) ??
     task.settings.find((item) => item.seat === seat)?.effective.model ??
     null
   );
+}
+
+/**
+ * What became of a publication, in web's words: open for review, merged, closed, or a failed
+ * attempt with its reason. Never a merge for a pull request that is only open.
+ */
+export function publicationWords(
+  publication: Pick<DeliveryPublication, "state" | "attempts" | "error">,
+  m: Resolve,
+): string {
+  switch (publication.state) {
+    case "failed":
+      return m(
+        msg`Publishing failed (attempt ${{ attempts: publication.attempts }}): ${{
+          error: publication.error ?? m(msg("no reason given")),
+        }}. Nothing was merged.`,
+      );
+    case "merged":
+      return m(msg("Merged on the repository host."));
+    case "closed":
+      return m(msg("Closed on the repository host without a merge."));
+    case "pr-open":
+      return m(msg("Open for review. Merging is done on the repository host, not by the team."));
+    default:
+      return `${publication.state}.`;
+  }
 }

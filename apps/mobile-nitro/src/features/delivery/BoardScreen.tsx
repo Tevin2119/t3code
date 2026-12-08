@@ -241,8 +241,8 @@ export function BoardScreen() {
         </>
       );
     }
-    // A read without lanes shows an empty board, as on web; only no read at all is loading.
-    if (board.body === null) {
+    // A read without lanes shows an empty board, as on web; only no answer yet is loading.
+    if (board.isPending) {
       return (
         <View layout={{ alignItems: "center", paddingTop: 96 }}>
           <ActivityIndicator layout={{ width: 24, height: 24 }} />

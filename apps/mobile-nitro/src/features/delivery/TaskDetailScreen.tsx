@@ -10,7 +10,7 @@ import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversa
 import {
   latestPublication,
   parseBoardList,
-  relatedTaskGroups,
+  publicationWords,
   shownTimeline,
   taskStageWords,
 } from "@t3tools/client-runtime/delivery/task-detail";
@@ -43,9 +43,11 @@ import { cardAge } from "./board.logic.ts";
 import { StateChip } from "./BoardScreen.tsx";
 import {
   isWebUrl,
+  type RelatedSection,
   recentEntries,
   taskPullRequestTarget,
   taskReadState,
+  taskRelatedSections,
   taskSeatRows,
   taskWhole,
 } from "./taskDetail.logic.ts";
@@ -199,7 +201,14 @@ function Parts(props: {
 }) {
   const m = useMessages();
   const whole = taskWhole(props.task);
-  const parts = relatedTaskGroups(props.task.card.parts);
+  const titles = {
+    parts: (count: number) => m(msg`Parts (${{ count }})`),
+    "follow-ups": (count: number) => m(msg`QA follow-ups (${{ count }})`),
+    "completed-parts": () => m(msg("Completed parts")),
+    "completed-follow-ups": () => m(msg("Completed QA follow-ups")),
+    "previous-parts": () => m(msg("Previous parts")),
+    "closed-follow-ups": () => m(msg("Closed QA follow-ups")),
+  } satisfies Record<RelatedSection, (count: number) => string>;
   return (
     <>
       {whole === null ? null : (
@@ -209,18 +218,23 @@ function Parts(props: {
           <GroupedRow
             icon="square.stack.3d.up"
             title={whole.name ?? m(msg("A task on another machine"))}
-            chevron
-            onPress={() => props.onOpen({ id: whole.id, title: whole.name ?? "" })}
+            {...(whole.opens
+              ? {
+                  chevron: true,
+                  onPress: () => props.onOpen({ id: whole.id, title: whole.name ?? "" }),
+                }
+              : {})}
           />
         </GroupedSection>
       )}
-      <TaskRows
-        title={m(msg`Parts (${{ count: parts.current.length }})`)}
-        tasks={parts.current}
-        onOpen={props.onOpen}
-      />
-      <TaskRows title={m(msg("Completed parts"))} tasks={parts.completed} onOpen={props.onOpen} />
-      <TaskRows title={m(msg("Previous parts"))} tasks={parts.historical} onOpen={props.onOpen} />
+      {taskRelatedSections(props.task).map((item) => (
+        <TaskRows
+          key={item.section}
+          title={titles[item.section](item.tasks.length)}
+          tasks={item.tasks}
+          onOpen={props.onOpen}
+        />
+      ))}
     </>
   );
 }
@@ -248,65 +262,68 @@ function Links(props: { readonly environmentId: EnvironmentId; readonly task: Ta
       : conversation.kind === "thread" && thread === null
         ? m(msg("This task's thread is on an environment this device can't open."))
         : null;
-  if (thread === null && threadNote === null && publication === null && issues.length === 0) {
-    return null;
-  }
+  const pullRequestLink = publication?.pullRequest ?? null;
+  const hasRows = thread !== null || pullRequestLink !== null || issues.length > 0;
   return (
     <>
-      <GroupedSection
-        title={m(msg({ context: "a board task's linked thread, pull request and issues" })`Links`)}
-      >
-        {thread === null ? null : (
-          <GroupedRow
-            icon="bubble.left.and.bubble.right"
-            title={m(msg("Open thread"))}
-            chevron
-            onPress={() => openThread(thread, task.title)}
-          />
-        )}
-        {publication?.pullRequest == null ? null : (
-          <GroupedRow
-            icon="arrow.triangle.pull"
-            title={m(msg`Pull request #${{ number: publication.pullRequest.number }}`)}
-            detail={publication.state}
-            {...(pullRequest === null
-              ? {}
-              : {
-                  chevron: true,
-                  onPress: () => {
-                    if (pullRequest.kind === "web") return openUrl(pullRequest.url);
-                    navigation.push("PullRequest", {
-                      environmentId: shell?.environmentId ?? props.environmentId,
-                      projectId: pullRequest.projectId,
-                      host: pullRequest.host,
-                      repository: pullRequest.repository,
-                      number: pullRequest.number,
-                      title: `#${pullRequest.number}`,
-                    });
-                  },
-                })}
-          />
-        )}
-        {issues.map((issue) => (
-          <GroupedRow
-            key={`${issue.tracker}:${issue.scope}:${issue.key}`}
-            icon="smallcircle.filled.circle"
-            title={`${issue.displayKey} ${issue.title}`}
-            chevron
-            onPress={() =>
-              navigation.push("Issue", {
-                environmentId: shell?.environmentId ?? props.environmentId,
-                projectId: issue.projectId,
-                tracker: issue.tracker,
-                host: issue.host,
-                scope: issue.scope,
-                issueKey: issue.key,
-                title: issue.title,
-              })
-            }
-          />
-        ))}
-      </GroupedSection>
+      {hasRows ? (
+        <GroupedSection
+          title={m(
+            msg({ context: "a board task's linked thread, pull request and issues" })`Links`,
+          )}
+        >
+          {thread === null ? null : (
+            <GroupedRow
+              icon="bubble.left.and.bubble.right"
+              title={m(msg("Open thread"))}
+              chevron
+              onPress={() => openThread(thread, task.title)}
+            />
+          )}
+          {publication === null || pullRequestLink === null ? null : (
+            <GroupedRow
+              icon="arrow.triangle.pull"
+              title={m(msg`Pull request #${{ number: pullRequestLink.number }}`)}
+              subtitle={publicationWords(publication, m)}
+              {...(pullRequest === null
+                ? {}
+                : {
+                    chevron: true,
+                    onPress: () => {
+                      if (pullRequest.kind === "web") return openUrl(pullRequest.url);
+                      navigation.push("PullRequest", {
+                        environmentId: shell?.environmentId ?? props.environmentId,
+                        projectId: pullRequest.projectId,
+                        host: pullRequest.host,
+                        repository: pullRequest.repository,
+                        number: pullRequest.number,
+                        title: `#${pullRequest.number}`,
+                      });
+                    },
+                  })}
+            />
+          )}
+          {issues.map((issue) => (
+            <GroupedRow
+              key={`${issue.tracker}:${issue.scope}:${issue.key}`}
+              icon="smallcircle.filled.circle"
+              title={`${issue.displayKey} ${issue.title}`}
+              chevron
+              onPress={() =>
+                navigation.push("Issue", {
+                  environmentId: shell?.environmentId ?? props.environmentId,
+                  projectId: issue.projectId,
+                  tracker: issue.tracker,
+                  host: issue.host,
+                  scope: issue.scope,
+                  issueKey: issue.key,
+                  title: issue.title,
+                })
+              }
+            />
+          ))}
+        </GroupedSection>
+      ) : null}
       {threadNote === null ? null : (
         <Text fontSize={13} color={theme.muted} numberOfLines={0} layout={{ paddingLeft: 4 }}>
           {threadNote}
@@ -411,10 +428,10 @@ export function TaskDetailScreen() {
   });
   const task = useMemo(() => parseTask(read.body), [read.body]);
   const state = taskReadState({
-    body: read.body,
+    pending: read.isPending,
     error: read.error,
     task,
-    unreadable: m(msg("The task could not be read.")),
+    unreadable: m(msg("The engine's answer is not a task.")),
   });
   const boardTitle =
     task === null
@@ -493,7 +510,8 @@ export function TaskDetailScreen() {
                   </Text>
                 )}
               </Card>
-              {task.brief === null ? null : (
+              {/* As web's Needs you: the briefing only while the task waits on a person. */}
+              {task.brief === null || task.card.waitingOn !== "person" ? null : (
                 <Card key="brief" tone="input">
                   <Text
                     fontSize={14}

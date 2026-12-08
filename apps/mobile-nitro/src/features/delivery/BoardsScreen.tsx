@@ -57,7 +57,7 @@ export function BoardsScreen() {
               <GroupedRow
                 key={environment.environmentId}
                 icon="square.stack.3d.up"
-                title={environment.label}
+                title={environment.environmentLabel}
                 chevron
                 onPress={() =>
                   navigation.push("Board", { environmentId: environment.environmentId })

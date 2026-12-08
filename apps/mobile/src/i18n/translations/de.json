@@ -14052,7 +14052,6 @@
   "fc951d8f78338a65": "Keine Aufgaben in dieser Spalte.",
   "20d49aa2edfbeecd": "Keine Beschreibung.",
   "c47f552d764e8d80": "Der Thread dieser Aufgabe liegt in einer Umgebung, die dieses Gerät nicht öffnen kann.",
-  "e77849e73d461ed8": "Die Aufgabe konnte nicht gelesen werden.",
   "137c3792eb3da2ad": "Diese Aufgabe wird auf einem anderen Rechner bearbeitet, daher wird ihr Thread hier nicht geöffnet.",
   "3f6382548e26e197": "Sonstige",
   "6c10e8148bb8c8fa": ["Bei ", ["stage"]],
@@ -14084,5 +14083,20 @@
   "b08bdbb80f130a74": "Was verlangt wird",
   "23b5f4edc5d06e7a": "Anforderungen",
   "200832540cbf78cf": "Abnahmekriterien",
-  "3f225cccb28ff1cd": "pausiert"
+  "3f225cccb28ff1cd": "pausiert",
+  "12ba34e18b7ffaf8": ["QA-Folgeaufgaben (", ["count"], ")"],
+  "5af1926abbd87698": "Abgeschlossene QA-Folgeaufgaben",
+  "5d11baf4b3bdbabd": "Geschlossene QA-Folgeaufgaben",
+  "75d13ef03dcae9d8": "Die Antwort der Engine ist keine Aufgabe.",
+  "1d6248cce88a81ca": [
+    "Veröffentlichen fehlgeschlagen (Versuch ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Nichts wurde gemergt."
+  ],
+  "8e52c5831b759fe9": "kein Grund angegeben",
+  "44989c4bcbee3faa": "Auf dem Repository-Host gemergt.",
+  "cd723514daea232d": "Auf dem Repository-Host ohne Merge geschlossen.",
+  "bd02d8f07802a6d1": "Offen zur Prüfung. Gemergt wird auf dem Repository-Host, nicht vom Team."
 }

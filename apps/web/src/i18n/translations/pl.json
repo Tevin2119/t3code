@@ -25298,5 +25298,15 @@
     ]
   ],
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
-  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska."
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "1d6248cce88a81ca": [
+    "Publikacja nie powiodła się (próba ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Nic nie zostało scalone."
+  ],
+  "44989c4bcbee3faa": "Scalono na hoście repozytorium.",
+  "cd723514daea232d": "Zamknięto na hoście repozytorium bez scalenia.",
+  "bd02d8f07802a6d1": "Otwarte do przeglądu. Scalanie odbywa się na hoście repozytorium, nie przez zespół."
 }

@@ -6,6 +6,7 @@ import {
   recentEntries,
   taskPullRequestTarget,
   taskReadState,
+  taskRelatedSections,
   taskSeatRows,
   taskWhole,
 } from "./taskDetail.logic.ts";
@@ -22,26 +23,22 @@ const task = (body: Record<string, unknown>) =>
 describe("taskReadState", () => {
   const read = task({});
   it.each([
-    ["nothing read yet", null, null, null, { loading: true, problem: null }],
-    ["a task read", {}, null, read, { loading: false, problem: null }],
-    [
-      "a body that is not a task",
-      { nope: true },
-      null,
-      null,
-      { loading: false, problem: "unreadable" },
-    ],
-    ["a failed first read", null, "engine down", null, { loading: false, problem: "engine down" }],
+    ["nothing answered yet", true, null, null, { loading: true, problem: null }],
+    ["a task read", false, null, read, { loading: false, problem: null }],
+    ["an answer that is not a task", false, null, null, { loading: false, problem: "unreadable" }],
+    ["a failed first read", false, "engine down", null, { loading: false, problem: "engine down" }],
     // The stale case: the task read before stays, and the failed refresh still says so.
     [
       "a failed refresh over a task read before",
-      {},
+      false,
       "engine down",
       read,
       { loading: false, problem: "engine down" },
     ],
-  ])("%s", (_case, body, error, parsed, state) => {
-    expect(taskReadState({ body, error, task: parsed, unreadable: "unreadable" })).toEqual(state);
+  ])("%s", (_case, pending, error, parsed, state) => {
+    expect(taskReadState({ pending, error, task: parsed, unreadable: "unreadable" })).toEqual(
+      state,
+    );
   });
 });
 
@@ -87,17 +84,22 @@ describe("taskWhole", () => {
     [
       "a part, by the engine's partOf",
       { card: { partOf: { id: "w", number: 3, title: "Whole", here: true } } },
-      { id: "w", name: "#3 Whole" },
+      { id: "w", name: "#3 Whole", opens: true },
     ],
     [
       "a child, by its parent",
       { parent: { id: "p", number: 4, title: "Parent" } },
-      { id: "p", name: "#4 Parent" },
+      { id: "p", name: "#4 Parent", opens: true },
     ],
     [
       "a whole from another engine with no name",
       { card: { partOf: { id: "w" } } },
-      { id: "w", name: null },
+      { id: "w", name: null, opens: false },
+    ],
+    [
+      "a part whose whole is on another engine",
+      { card: { partOf: { id: "w", number: 3, title: "Whole", here: false } } },
+      { id: "w", name: "#3 Whole", opens: false },
     ],
     ["a task of its own", {}, null],
   ])("%s", (_case, body, whole) => {
@@ -149,5 +151,34 @@ describe("taskPullRequestTarget", () => {
     ["an engine's stand-in host", { number: 12, url: "file:///tmp/pr-12" }, null, null],
   ])("%s", (_case, pullRequest, thread, target) => {
     expect(taskPullRequestTarget(pullRequest, thread)).toEqual(target);
+  });
+});
+
+describe("taskRelatedSections", () => {
+  const brief = (id: string, state: string, lane: string | null) => ({
+    id,
+    number: Number(id),
+    title: id,
+    state,
+    lane,
+  });
+  it("lists current parts and QA follow-ups first, then completed, then earlier work", () => {
+    const sections = taskRelatedSections(
+      task({
+        card: {
+          parts: [brief("1", "running", "implementation"), brief("2", "merged", "completed")],
+        },
+        followUps: [brief("3", "intake", "intake"), brief("4", "rejected", null)],
+      }),
+    );
+    expect(sections.map((item) => [item.section, item.tasks.map((brief) => brief.id)])).toEqual([
+      ["parts", ["1"]],
+      ["follow-ups", ["3"]],
+      ["completed-parts", ["2"]],
+      ["closed-follow-ups", ["4"]],
+    ]);
+  });
+  it("is empty for a task with neither", () => {
+    expect(taskRelatedSections(task({}))).toEqual([]);
   });
 });

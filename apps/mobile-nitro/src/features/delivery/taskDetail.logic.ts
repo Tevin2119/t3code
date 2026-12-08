@@ -1,23 +1,30 @@
 import {
   waitingWords,
+  type TaskBrief,
   type TaskView,
   type TimelineEntry,
 } from "@t3tools/client-runtime/delivery/delivery";
-import { seatModel, wholeName } from "@t3tools/client-runtime/delivery/task-detail";
+import {
+  relatedTaskGroups,
+  seatModel,
+  wholeName,
+} from "@t3tools/client-runtime/delivery/task-detail";
 import type { ProjectId, ThreadPullRequestLink } from "@t3tools/contracts";
 import { harnessDriver } from "./board.logic.ts";
 
 /** The task's read: its parse, and the problem to show, even over a task read earlier. */
 export function taskReadState(input: {
-  readonly body: unknown;
+  readonly pending: boolean;
   readonly error: string | null;
   readonly task: TaskView | null;
   readonly unreadable: string;
 }): { readonly loading: boolean; readonly problem: string | null } {
   if (input.error !== null) return { loading: false, problem: input.error };
-  if (input.body === null) return { loading: true, problem: null };
-  // A body the engine sent that is not a task reads as a failure, not as still loading.
-  return { loading: false, problem: input.task === null ? input.unreadable : null };
+  if (input.task !== null) return { loading: false, problem: null };
+  // An answer that is not a task, an empty one included, is a failure, not still loading.
+  return input.pending
+    ? { loading: true, problem: null }
+    : { loading: false, problem: input.unreadable };
 }
 
 /** web's TeamRows on a phone: each seat on the task, its harness's driver and model, and its wait. */
@@ -36,16 +43,22 @@ export function taskSeatRows(task: Pick<TaskView, "card" | "council" | "settings
   }));
 }
 
-/** The whole this task is a part of: the engine's `partOf`, else its parent, by id and name. */
-export function taskWhole(
-  task: Pick<TaskView, "card" | "parent">,
-): { readonly id: string; readonly name: string | null } | null {
+/**
+ * The whole this task is a part of: the engine's `partOf`, else its parent, by id and name. It
+ * opens only while it is on this engine (`partOf.here`), as web reads it only then.
+ */
+export function taskWhole(task: Pick<TaskView, "card" | "parent">): {
+  readonly id: string;
+  readonly name: string | null;
+  readonly opens: boolean;
+} | null {
   const { partOf } = task.card;
-  if (partOf !== null) return { id: partOf.id, name: wholeName(partOf) };
+  if (partOf !== null) return { id: partOf.id, name: wholeName(partOf), opens: partOf.here };
   const parent = task.parent;
   if (parent === null) return null;
   return {
     id: parent.id,
+    opens: true,
     name: wholeName({
       id: parent.id,
       number: parent.number || null,
@@ -53,6 +66,34 @@ export function taskWhole(
       here: true,
     }),
   };
+}
+
+export type RelatedSection =
+  | "parts"
+  | "follow-ups"
+  | "completed-parts"
+  | "completed-follow-ups"
+  | "previous-parts"
+  | "closed-follow-ups";
+
+/** web's TaskRelatedWork: current parts and QA follow-ups, then completed, then earlier work. */
+export function taskRelatedSections(
+  task: Pick<TaskView, "card" | "followUps">,
+): ReadonlyArray<{ readonly section: RelatedSection; readonly tasks: ReadonlyArray<TaskBrief> }> {
+  const parts = relatedTaskGroups(task.card.parts);
+  const followUps = relatedTaskGroups(task.followUps);
+  const sections: ReadonlyArray<{
+    readonly section: RelatedSection;
+    readonly tasks: ReadonlyArray<TaskBrief>;
+  }> = [
+    { section: "parts", tasks: parts.current },
+    { section: "follow-ups", tasks: followUps.current },
+    { section: "completed-parts", tasks: parts.completed },
+    { section: "completed-follow-ups", tasks: followUps.completed },
+    { section: "previous-parts", tasks: parts.historical },
+    { section: "closed-follow-ups", tasks: followUps.historical },
+  ];
+  return sections.filter((item) => item.tasks.length > 0);
 }
 
 /** A phone shows the latest entries of a long log, and the rest on request. */

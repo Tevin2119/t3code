@@ -14059,7 +14059,6 @@
   "fc951d8f78338a65": "Aucune tâche dans cette colonne.",
   "20d49aa2edfbeecd": "Aucune description.",
   "c47f552d764e8d80": "Le fil de cette tâche se trouve dans un environnement que cet appareil ne peut pas ouvrir.",
-  "e77849e73d461ed8": "Impossible de lire la tâche.",
   "137c3792eb3da2ad": "Cette tâche est traitée sur une autre machine, son fil ne s’ouvre donc pas ici.",
   "3f6382548e26e197": "Autre",
   "6c10e8148bb8c8fa": ["À l’étape ", ["stage"]],
@@ -14067,7 +14066,7 @@
   "314c832bdb63bc0e": "En attente d’un nouvel essai",
   "acae89f4e9cc82cf": "En attente d’une autre tâche",
   "1dc8844dc0d82eae": "Tableaux",
-  "7f955976ef98ee6c": "livraison",
+  "7f955976ef98ee6c": "delivery",
   "993d99e95e2ae036": "tâches du tableau",
   "938bbbacbce872e7": "Aucun environnement connecté n'a la livraison activée",
   "32b540c9afd0c79a": "Activez-la dans les réglages du serveur d'un environnement pour voir son tableau.",
@@ -14091,5 +14090,20 @@
   "b08bdbb80f130a74": "Ce qui est demandé",
   "23b5f4edc5d06e7a": "Exigences",
   "200832540cbf78cf": "Critères d’acceptation",
-  "3f225cccb28ff1cd": "en pause"
+  "3f225cccb28ff1cd": "en pause",
+  "12ba34e18b7ffaf8": ["Suivis QA (", ["count"], ")"],
+  "5af1926abbd87698": "Suivis QA terminés",
+  "5d11baf4b3bdbabd": "Suivis QA fermés",
+  "75d13ef03dcae9d8": "La réponse du moteur n'est pas une tâche.",
+  "1d6248cce88a81ca": [
+    "La publication a échoué (tentative ",
+    ["attempts"],
+    ") : ",
+    ["error"],
+    ". Rien n'a été fusionné."
+  ],
+  "8e52c5831b759fe9": "aucune raison donnée",
+  "44989c4bcbee3faa": "Fusionné sur l'hébergeur du dépôt.",
+  "cd723514daea232d": "Fermé sur l'hébergeur du dépôt sans fusion.",
+  "bd02d8f07802a6d1": "Ouvert pour revue. La fusion se fait sur l'hébergeur du dépôt, pas par l'équipe."
 }

@@ -11,9 +11,9 @@ import { deliveryBoardEnabled } from "../features/delivery/board.logic.ts";
 import type { MessageResolver } from "../i18n/messages.ts";
 import { currentAppState } from "../platform/deviceSignals.ts";
 import { deliveryEnvironment } from "./delivery.ts";
-import { environmentPresentations } from "./environments.ts";
 import { formatQueryError } from "./forge.ts";
 import { serverEnvironment } from "./server.ts";
+import { workspaceConnections } from "./threadList.ts";
 
 const NO_READ = Atom.make(AsyncResult.initial<never, never>(false));
 
@@ -26,13 +26,11 @@ const pollDeliveryRead = createSharedPoll(() => currentAppState() === "active");
 
 /** The connected environments whose servers have delivery on: those with a Board to open. */
 export const deliveryEnvironmentsAtom = Atom.make((get) =>
-  [...get(environmentPresentations.presentationsAtom).values()].flatMap((presentation) => {
-    const environmentId = presentation.entry.target.environmentId;
-    return presentation.connection.phase === "connected" &&
-      deliveryBoardEnabled(get(serverEnvironment.settingsValueAtom(environmentId)))
-      ? [{ environmentId, label: presentation.entry.target.label }]
-      : [];
-  }),
+  get(workspaceConnections.environmentsAtom).filter(
+    (environment) =>
+      environment.connectionState === "connected" &&
+      deliveryBoardEnabled(get(serverEnvironment.settingsValueAtom(environment.environmentId))),
+  ),
 );
 
 /** Whether the environment's server has delivery on, as web decides before showing its Board. */
@@ -68,7 +66,8 @@ export function useDeliveryRead(
     error: result._tag === "Failure" ? formatQueryError(result.cause, options.m) : null,
     /** web's split: the engine is down, or the read was refused for another reason. */
     unreachable: result._tag === "Failure" && deliveryReadDiagnostic(failure) === "unreachable",
-    isPending: path !== null && result.waiting,
+    /** Nothing has answered yet; an answer without a body is read, not loading. */
+    isPending: path !== null && result._tag === "Initial",
     refresh,
   };
 }
