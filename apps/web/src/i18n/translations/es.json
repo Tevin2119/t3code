@@ -13078,16 +13078,6 @@
   "df94c015517e1027": "Configurar un agente",
   "1f8486f9b5a75976": "No se pudo guardar el acceso al uso",
   "76b95046237ec3d3": ["No se pudieron comprobar los proyectos. ", ["error"]],
-  "86035892a3da1db2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Importar ", ["count"], " proyecto y sus hilos"],
-        "other": ["Importar ", ["count"], " proyectos y sus hilos"]
-      }
-    ]
-  ],
   "c58ba8b3cb30b7ea": "Importar proyectos y sus hilos",
   "acb2dde56f6e0bf1": "Ocultar",
   "cd12ee95288b3b73": [
@@ -23618,5 +23608,20 @@
         "other": [["formatted"], " sesiones de estos harnesses"]
       }
     ]
-  ]
+  ],
+  "5ecf4ad2b003c0c6": "Mantener abierta",
+  "b6b373dd217d8ca9": "Preguntar en chat lateral",
+  "00599d4c3d46849e": "Buscar en el archivo",
+  "9af3044441db5f02": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Importar ", ["count"], " proyecto y sus hilos"],
+        "other": ["Importar ", ["count"], " proyectos y sus hilos"]
+      }
+    ]
+  ],
+  "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
 }
