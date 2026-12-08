@@ -10,8 +10,8 @@ import {
   threadQuestionKey,
   threadTasksPath,
 } from "@t3tools/client-runtime/delivery/thread-tasks";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { DeliveryPath, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -20,6 +20,7 @@ import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { deliveryEnvironment } from "../../state/delivery.ts";
 import { useDeliveryBoardEnabled, useDeliveryRead } from "../../state/deliveryBoard.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -29,6 +30,7 @@ import { TextButton } from "../forge/ForgeUI.tsx";
 import { questionTagWords } from "./taskActions.logic.ts";
 import {
   panelQuestions,
+  prunedClearedQuestions,
   threadTasksSummary,
   threadTaskTag,
   waitingQuestionCount,
@@ -46,10 +48,36 @@ const clearedQuestionsAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).p
   Atom.withLabel("nitro:delivery-thread-cleared-questions"),
 );
 
-const clearQuestion = (key: string) =>
+const taskPath = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}` as DeliveryPath;
+
+/** web's questionRecords: the records of the tasks with open questions, read by their rows. */
+const questionRecords = Atom.family((key: string) => {
+  const [environmentId, taskIds] = JSON.parse(key) as [EnvironmentId, string[]];
+  const atoms = taskIds.map((id) =>
+    deliveryEnvironment.read({ environmentId, input: { path: taskPath(id) } }),
+  );
+  return Atom.make((get) => {
+    const records = new Map<string, NonNullable<ReturnType<typeof parseTask>>>();
+    for (const atom of atoms) {
+      const task = parseTask(AsyncResult.getOrElse(get(atom), () => null)?.body);
+      if (task !== null) records.set(task.id, task);
+    }
+    return records;
+  });
+});
+
+/** Clears a question, dropping cleared keys whose question is no longer open. */
+const clearQuestion = (
+  environmentId: string,
+  records: Parameters<typeof prunedClearedQuestions>[1],
+  key: string,
+) =>
   appAtomRegistry.set(
     clearedQuestionsAtom,
-    new Set([...appAtomRegistry.get(clearedQuestionsAtom), key]),
+    new Set([
+      ...prunedClearedQuestions(environmentId, records, appAtomRegistry.get(clearedQuestionsAtom)),
+      key,
+    ]),
   );
 
 /**
@@ -80,13 +108,17 @@ function ThreadTasks(props: {
   });
   const cards = useMemo(() => newestTasksFirst(parseCards(read.body)), [read.body]);
   const cleared = useAtomValue(clearedQuestionsAtom);
+  const asking = cards.filter((card) => card.questions > 0).map((card) => card.id);
+  const records = useAtomValue(questionRecords(JSON.stringify([environmentId, asking])));
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
   if (cards.length === 0) return null;
 
-  const waiting = waitingQuestionCount(environmentId, cards, cleared);
+  const waiting = waitingQuestionCount(environmentId, cards, records, cleared);
   const needsYou = (card: DeliveryCard) =>
-    card.waitingOn === "person" || waitingQuestionCount(environmentId, [card], cleared) > 0;
+    card.waitingOn === "person" ||
+    waitingQuestionCount(environmentId, [card], records, cleared) > 0;
+  const clear = (key: string) => clearQuestion(environmentId, records, key);
   const listed = listedThreadTasks(cards, needsYou);
   const openTask = (card: DeliveryCard) =>
     navigation.push("BoardTask", { environmentId, taskId: card.id, title: card.title });
@@ -142,6 +174,7 @@ function ThreadTasks(props: {
                   environmentId={environmentId}
                   card={card}
                   cleared={cleared}
+                  onClear={clear}
                   onOpen={openTask}
                 />
               ))}
@@ -180,17 +213,18 @@ function TaskRow(props: {
   readonly environmentId: EnvironmentId;
   readonly card: DeliveryCard;
   readonly cleared: ReadonlySet<string>;
+  readonly onClear: (key: string) => void;
   readonly onOpen: (card: DeliveryCard) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const { environmentId, card } = props;
   // Only a task with open questions is read whole; the rest show what the list says.
-  const read = useDeliveryRead(
-    environmentId,
-    card.questions > 0 ? `/api/tasks/${encodeURIComponent(card.id)}` : null,
-    { pollMs: THREAD_TASKS_POLL_MS, polling: false, m },
-  );
+  const read = useDeliveryRead(environmentId, card.questions > 0 ? taskPath(card.id) : null, {
+    pollMs: THREAD_TASKS_POLL_MS,
+    polling: false,
+    m,
+  });
   const { refresh } = read;
   const version = JSON.stringify([card.updated, card.questions, card.state, card.revision]);
   const seen = useRef(version);
@@ -256,7 +290,7 @@ function TaskRow(props: {
           >
             {task === null
               ? m(msg("Questions unavailable."))
-              : m(msg("Could not refresh; replies paused."))}
+              : m(msg("Could not refresh; showing the last reading."))}
           </Text>
           <TextButton label={m(msg("Retry now"))} onPress={refresh} />
         </View>
@@ -298,7 +332,7 @@ function TaskRow(props: {
                 </Pressable>
                 {row.pending ? null : (
                   <Pressable
-                    onPress={() => clearQuestion(threadQuestionKey(environmentId, card.id, seq))}
+                    onPress={() => props.onClear(threadQuestionKey(environmentId, card.id, seq))}
                     layout={{
                       width: 32,
                       height: 32,

@@ -35,20 +35,44 @@ export const panelQuestions = (
     (row) => !cleared.has(threadQuestionKey(environmentId, task.id, row.question.seq ?? 0)),
   );
 
-/** The engine's open questions across the tasks, less those the person cleared. */
+type QuestionRecord = Pick<TaskView, "id" | "timeline" | "questions" | "state">;
+
+/**
+ * web's useThreadTaskQuestionSummary count: a task whose record is read counts its open questions
+ * not cleared, so a cleared key whose question was answered elsewhere no longer takes one away.
+ * A task not read yet counts what the list says.
+ */
 export function waitingQuestionCount(
   environmentId: string,
   cards: ReadonlyArray<Pick<DeliveryCard, "id" | "questions">>,
+  records: ReadonlyMap<string, QuestionRecord>,
   cleared: ReadonlySet<string>,
 ): number {
   let count = 0;
   for (const card of cards) {
-    const prefix = `${JSON.stringify([environmentId, card.id]).slice(0, -1)},`;
-    let gone = 0;
-    for (const key of cleared) if (key.startsWith(prefix)) gone += 1;
-    count += Math.max(0, card.questions - gone);
+    const record = records.get(card.id);
+    count +=
+      record === undefined ? card.questions : panelQuestions(environmentId, record, cleared).length;
   }
   return count;
+}
+
+/** The cleared keys still worth keeping: any on a task not read here, or a question still open. */
+export function prunedClearedQuestions(
+  environmentId: string,
+  records: ReadonlyMap<string, QuestionRecord>,
+  cleared: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const open = new Set<string>();
+  for (const record of records.values())
+    for (const row of shownQuestions(record))
+      open.add(threadQuestionKey(environmentId, record.id, row.question.seq ?? 0));
+  const kept = new Set<string>();
+  for (const key of cleared) {
+    const [environment, taskId] = JSON.parse(key) as [string, string, number];
+    if (environment !== environmentId || !records.has(taskId) || open.has(key)) kept.add(key);
+  }
+  return kept;
 }
 
 /** The panel's one-line summary: the newest task or how many, and the questions waiting. */

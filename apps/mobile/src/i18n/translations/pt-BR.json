@@ -14146,7 +14146,6 @@
   "ca1cc099b90a53a2": "Todas as tarefas desta conversa estão concluídas.",
   "9de6c0049be57492": "Todas as tarefas do quadro",
   "c5298103ed1dca72": "Perguntas indisponíveis.",
-  "7c5fa7e56ec32fb5": "Não foi possível atualizar; respostas pausadas.",
   "1b578b2fc305d261": "Aprovação final",
   "6179a6eb36a6d849": "Subtarefas",
   "51a7a9e3f6e80e6e": "Pausada",
@@ -14156,5 +14155,6 @@
   "cea9b49416b5f44f": ["Tarefa #", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " tarefa"], "other": [["count"], " tarefas"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura."
 }

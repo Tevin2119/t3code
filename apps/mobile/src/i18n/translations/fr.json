@@ -14206,7 +14206,6 @@
   "ca1cc099b90a53a2": "Toutes les tâches de cette conversation sont terminées.",
   "9de6c0049be57492": "Toutes les tâches du tableau",
   "c5298103ed1dca72": "Questions indisponibles.",
-  "7c5fa7e56ec32fb5": "Actualisation impossible ; réponses en pause.",
   "1b578b2fc305d261": "Validation",
   "6179a6eb36a6d849": "Sous-tâches",
   "51a7a9e3f6e80e6e": "En pause",
@@ -14216,5 +14215,6 @@
   "cea9b49416b5f44f": ["Tâche n° ", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " tâche"], "other": [["count"], " tâches"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "Actualisation impossible ; dernière lecture affichée."
 }

@@ -15261,7 +15261,6 @@
   "ca1cc099b90a53a2": "Każde zadanie z tej rozmowy jest gotowe.",
   "9de6c0049be57492": "Wszystkie zadania na tablicy",
   "c5298103ed1dca72": "Pytania niedostępne.",
-  "7c5fa7e56ec32fb5": "Nie udało się odświeżyć; odpowiedzi wstrzymane.",
   "1b578b2fc305d261": "Akceptacja",
   "6179a6eb36a6d849": "Podzadania",
   "51a7a9e3f6e80e6e": "Wstrzymane",
@@ -15280,5 +15279,6 @@
         "other": [["count"], " zadania"]
       }
     ]
-  ]
+  ],
+  "21d455a847fc33e8": "Nie udało się odświeżyć; pokazano ostatni odczyt."
 }

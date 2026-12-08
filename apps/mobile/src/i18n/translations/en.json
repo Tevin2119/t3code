@@ -13931,7 +13931,6 @@
   "ca1cc099b90a53a2": "Every task from this conversation is done.",
   "9de6c0049be57492": "All tasks on the board",
   "c5298103ed1dca72": "Questions unavailable.",
-  "7c5fa7e56ec32fb5": "Could not refresh; replies paused.",
   "1b578b2fc305d261": "Sign-off",
   "6179a6eb36a6d849": "Child work",
   "51a7a9e3f6e80e6e": "Paused",
@@ -13941,5 +13940,6 @@
   "cea9b49416b5f44f": ["Task #", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "Could not refresh; showing the last reading."
 }

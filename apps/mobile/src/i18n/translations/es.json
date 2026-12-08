@@ -14161,7 +14161,6 @@
   "ca1cc099b90a53a2": "Todas las tareas de esta conversación están hechas.",
   "9de6c0049be57492": "Todas las tareas del tablero",
   "c5298103ed1dca72": "Preguntas no disponibles.",
-  "7c5fa7e56ec32fb5": "No se pudo actualizar; respuestas en pausa.",
   "1b578b2fc305d261": "Visto bueno",
   "6179a6eb36a6d849": "Subtareas",
   "51a7a9e3f6e80e6e": "En pausa",
@@ -14171,5 +14170,6 @@
   "cea9b49416b5f44f": ["Tarea #", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " tarea"], "other": [["count"], " tareas"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "No se pudo actualizar; se muestra la última lectura."
 }

@@ -14004,7 +14004,6 @@
   "ca1cc099b90a53a2": "Alla uppgifter från den här konversationen är klara.",
   "9de6c0049be57492": "Alla uppgifter på tavlan",
   "c5298103ed1dca72": "Frågorna är inte tillgängliga.",
-  "7c5fa7e56ec32fb5": "Kunde inte uppdatera; svar pausade.",
   "1b578b2fc305d261": "Godkännande",
   "6179a6eb36a6d849": "Deluppgifter",
   "51a7a9e3f6e80e6e": "Pausad",
@@ -14014,5 +14013,6 @@
   "cea9b49416b5f44f": ["Uppgift #", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " uppgift"], "other": [["count"], " uppgifter"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "Kunde inte uppdatera; visar senaste läsningen."
 }

@@ -14204,7 +14204,6 @@
   "ca1cc099b90a53a2": "Jede Aufgabe aus dieser Unterhaltung ist erledigt.",
   "9de6c0049be57492": "Alle Aufgaben auf dem Board",
   "c5298103ed1dca72": "Fragen nicht verfügbar.",
-  "7c5fa7e56ec32fb5": "Aktualisierung fehlgeschlagen; Antworten pausiert.",
   "1b578b2fc305d261": "Freigabe",
   "6179a6eb36a6d849": "Unteraufgaben",
   "51a7a9e3f6e80e6e": "Pausiert",
@@ -14214,5 +14213,6 @@
   "cea9b49416b5f44f": ["Aufgabe #", ["number"]],
   "3cd0c3ec69c24550": [
     ["count", "plural", { "one": [["count"], " Aufgabe"], "other": [["count"], " Aufgaben"] }]
-  ]
+  ],
+  "21d455a847fc33e8": "Aktualisieren fehlgeschlagen; zeigt den letzten Stand."
 }

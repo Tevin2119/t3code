@@ -52,3 +52,37 @@ export function settleTaskAction(
 export function leaveTaskAction(registry: AtomRegistry.AtomRegistry, key: string): void {
   if (!registry.get(taskActionStateAtom(key)).busy) releaseTaskAction(key);
 }
+
+/** What the task's view says when a request is about to go: still shown, and its read paused. */
+export interface TaskActionView {
+  mounted: boolean;
+  paused: boolean;
+}
+
+/**
+ * The gate a task's actions read at send time, not from the render that offered them: a native
+ * confirm can outlive the view, the connection or the permission it was opened under.
+ */
+export function liveTaskGate(
+  registry: AtomRegistry.AtomRegistry,
+  input: {
+    readonly environmentId: string;
+    readonly permission: Atom.Atom<boolean>;
+    readonly connections: Atom.Atom<
+      ReadonlyArray<{ readonly environmentId: string; readonly connectionState: string }>
+    >;
+    readonly view: TaskActionView;
+  },
+): { readonly allowed: boolean; readonly paused: boolean } {
+  const connected = registry
+    .get(input.connections)
+    .some(
+      (environment) =>
+        environment.environmentId === input.environmentId &&
+        environment.connectionState === "connected",
+    );
+  return {
+    allowed: input.view.mounted && connected && registry.get(input.permission),
+    paused: input.view.paused,
+  };
+}

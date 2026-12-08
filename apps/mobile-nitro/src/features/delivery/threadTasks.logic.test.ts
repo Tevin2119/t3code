@@ -4,6 +4,7 @@ import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   panelQuestions,
+  prunedClearedQuestions,
   threadTasksSummary,
   threadTaskTag,
   waitingQuestionCount,
@@ -37,19 +38,46 @@ describe("the thread's task panel", () => {
     expect(panelQuestions("env", task, cleared).map((row) => row.question.seq)).toEqual([1]);
     expect(panelQuestions("other", task, cleared).map((row) => row.question.seq)).toEqual([1, 3]);
   });
-  it("counts the questions waiting across tasks, never below none for a task", () => {
+  it("counts only cleared questions still open, so an answer elsewhere keeps the rest", () => {
+    const record = (open: ReadonlyArray<number>) =>
+      parseTask({
+        id: "a",
+        state: "intake",
+        card: { id: "a" },
+        questions: open.map((seq) => ({ seq })),
+        timeline: [question(1, open.includes(1) ? "open" : "answered"), question(2, "open")],
+      })!;
+    const cards = [
+      { id: "a", questions: 2 },
+      { id: "b", questions: 3 },
+    ];
+    const cleared = new Set([threadQuestionKey("env", "a", 1)]);
+    const both = new Map([["a", record([1, 2])]]);
+    expect(waitingQuestionCount("env", cards, both, cleared)).toBe(4);
+    // Q1 is answered elsewhere: Q2 still waits, and the unread task counts what the list says.
+    const answered = new Map([["a", record([2])]]);
+    expect(waitingQuestionCount("env", [{ id: "a", questions: 1 }], answered, cleared)).toBe(1);
+    expect(waitingQuestionCount("env", cards, new Map(), cleared)).toBe(5);
+  });
+  it("prunes cleared keys whose question closed, keeping those on tasks not read here", () => {
+    const task = parseTask({
+      id: "a",
+      state: "intake",
+      card: { id: "a" },
+      questions: [{ seq: 2 }],
+      timeline: [question(1, "answered"), question(2, "open")],
+    })!;
     const cleared = new Set([
       threadQuestionKey("env", "a", 1),
       threadQuestionKey("env", "a", 2),
-      threadQuestionKey("env", "b", 9),
-      threadQuestionKey("env", "ab", 1),
+      threadQuestionKey("env", "elsewhere", 1),
+      threadQuestionKey("other", "a", 1),
     ]);
-    const cards = [
-      { id: "a", questions: 1 },
-      { id: "b", questions: 3 },
-    ];
-    expect(waitingQuestionCount("env", cards, cleared)).toBe(2);
-    expect(waitingQuestionCount("env", cards, new Set())).toBe(4);
+    expect([...prunedClearedQuestions("env", new Map([["a", task]]), cleared)]).toEqual([
+      threadQuestionKey("env", "a", 2),
+      threadQuestionKey("env", "elsewhere", 1),
+      threadQuestionKey("other", "a", 1),
+    ]);
   });
   it("names the newest task alone, else how many, after the questions waiting", () => {
     expect(threadTasksSummary([{ number: 12 }], 0, mFallback)).toBe("Task #12");
