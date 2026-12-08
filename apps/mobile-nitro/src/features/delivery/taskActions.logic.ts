@@ -259,3 +259,28 @@ export function windowMinutesNow(input: {
 }): number | null {
   return approvalMinutesLeft({ ...input, now: Date.now() });
 }
+
+/**
+ * Whether anything may be sent now: not while the connection can't act, a request is out, or the
+ * task's read is failing, since what is shown may be stale.
+ */
+export const actionsOpen = (input: {
+  readonly allowed: boolean;
+  readonly busy: boolean;
+  readonly paused: boolean;
+}) => input.allowed && !input.busy && !input.paused;
+
+/**
+ * The key and what to redo, from a decision's prompt. `keptNotes` were written before the engine
+ * asked for the key, so a re-ask that only asks the key still sends them.
+ */
+export function decisionInputs(
+  values: ReadonlyArray<string>,
+  ask: { readonly keyNeeded: boolean; readonly notesNeeded: boolean },
+  keptNotes: string | undefined,
+): { readonly key: string | undefined; readonly notes: string | undefined } {
+  return {
+    key: ask.keyNeeded ? values[0] : undefined,
+    notes: ask.notesNeeded ? values[ask.keyNeeded ? 1 : 0]?.trim() : keptNotes,
+  };
+}

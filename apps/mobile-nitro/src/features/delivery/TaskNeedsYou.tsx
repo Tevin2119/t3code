@@ -15,6 +15,7 @@ import { Card } from "../workflows/WorkflowStepCard.tsx";
 import {
   actionHelp,
   actionLabel,
+  actionsOpen,
   isDestructive,
   moveWords,
   questionTagWords,
@@ -60,7 +61,7 @@ export function TaskNeedsYou(props: {
   const { task, actions } = props;
   const { card } = task;
   const asks = taskAsks(task);
-  const can = actions.allowed && !actions.busy && !props.paused;
+  const can = actionsOpen({ allowed: actions.allowed, busy: actions.busy, paused: props.paused });
   const nothing =
     asks.primary.length === 0 &&
     asks.questions.length === 0 &&
@@ -84,7 +85,7 @@ export function TaskNeedsYou(props: {
               ? m(msg`${{ label: option.label }} (suggested): ${{ does: option.does }}`)
               : `${option.label}: ${option.does}`;
             // A choice the task offers as an action is taken from here, as its button takes it.
-            return offered.has(option.action) && !asks.primary.includes(option.action) ? (
+            return can && offered.has(option.action) && !asks.primary.includes(option.action) ? (
               <TextButton
                 // oxlint-disable-next-line react/no-array-index-key -- the engine's choices may repeat
                 key={index}

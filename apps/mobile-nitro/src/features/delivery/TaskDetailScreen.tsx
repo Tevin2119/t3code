@@ -17,7 +17,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
@@ -26,6 +26,7 @@ import { openUrl } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useDeliveryRead } from "../../state/deliveryBoard.ts";
 import { environmentPresentations } from "../../state/environments.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
@@ -52,7 +53,7 @@ import {
   taskWhole,
 } from "./taskDetail.logic.ts";
 import { TaskNeedsYou, taskActionMenus } from "./TaskNeedsYou.tsx";
-import { taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
+import { leaveTaskAction, taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
 import { useTaskActions } from "./useTaskActions.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
@@ -497,6 +498,7 @@ function TaskLoaded(props: {
     onDone: props.onRefresh,
     // The draft is gone: its screen closes, as web closes its view.
     onDiscarded: () => navigation.goBack(),
+    paused: props.problem !== null,
   });
   const links = useTaskLinks(environmentId, task);
   const openTask = (next: { readonly id: string; readonly title: string }) =>
@@ -565,7 +567,10 @@ export function TaskDetailScreen() {
   const focused = useIsFocused();
   const theme = useTheme();
   // An action sent before the connection dropped answers here too, refusal or lost answer.
-  const action = useAtomValue(taskActionStateAtom(taskActionKey(environmentId, taskId)));
+  const actionKey = taskActionKey(environmentId, taskId);
+  const action = useAtomValue(taskActionStateAtom(actionKey));
+  // Leaving lets go of the task's action state, unless a request is still out.
+  useEffect(() => () => leaveTaskAction(appAtomRegistry, actionKey), [actionKey]);
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const connected = presentation?.connection.phase === "connected";
   const read = useDeliveryRead(

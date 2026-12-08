@@ -1,13 +1,16 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import { decisionRequest } from "@t3tools/client-runtime/delivery/task-actions";
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   actionConfirmMessage,
   actionHelp,
   actionLabel,
+  actionsOpen,
   asksFirst,
   closeNoticeText,
   closeReasonMessage,
+  decisionInputs,
   decisionMessage,
   moveWords,
   shownQuestions,
@@ -112,10 +115,15 @@ describe("closing", () => {
       windowMinutesNow({ health: null, actor: "Ada", decision: "approve", requireKey: false }),
     ).toBeNull();
   });
-  it("says a part of a whole here is refused while the whole is worked on", () => {
+  it("says a part of a whole here is refused, on every way to close it", () => {
     const part = task({}, { partOf: { id: "w", number: 12, title: "Sync", here: true } });
     expect(closeNoticeText(part, mFallback)).toContain("#12 Sync");
     expect(closeNoticeText(task({}), mFallback)).toBeNull();
+    const refused =
+      "This is a part of #12 Sync. The engine refuses this while the whole is worked on.";
+    expect(actionConfirmMessage(part, "close", null, mFallback)).toContain(refused);
+    expect(actionConfirmMessage(part, "close", "Done", mFallback)).toContain(refused);
+    expect(closeReasonMessage(part, mFallback)).toContain(refused);
   });
 });
 
@@ -129,5 +137,33 @@ describe("decisionMessage", () => {
     expect(decisionMessage(whole, "approve", true, null, mFallback)).toContain(
       "each of its 1 parts",
     );
+  });
+});
+
+describe("sending", () => {
+  it("sends nothing while paused, a request is out, or the connection can't act", () => {
+    expect(actionsOpen({ allowed: true, busy: false, paused: false })).toBe(true);
+    expect(actionsOpen({ allowed: true, busy: false, paused: true })).toBe(false);
+    expect(actionsOpen({ allowed: true, busy: true, paused: false })).toBe(false);
+    expect(actionsOpen({ allowed: false, busy: false, paused: false })).toBe(false);
+  });
+  it("keeps what to redo when a refusal asks again for only the key", () => {
+    const card = task(
+      {},
+      { run: { id: "r1", state: "needs-decision", stage: "decision", candidate: "abc1234" } },
+    ).card;
+    const first = decisionInputs(
+      ["Redo the tests"],
+      { keyNeeded: false, notesNeeded: true },
+      undefined,
+    );
+    expect(first).toEqual({ key: undefined, notes: "Redo the tests" });
+    const reAsk = decisionInputs(["secret"], { keyNeeded: true, notesNeeded: false }, first.notes);
+    const request = decisionRequest(card, "reject", {
+      actor: "Ada",
+      ...reAsk,
+      notes: reAsk.notes!,
+    });
+    expect(request?.body).toMatchObject({ key: "secret", notes: "Redo the tests" });
   });
 });

@@ -33,12 +33,19 @@ import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { confirmAlert, hideToast, prompt, promptSecrets, showToast } from "../../ui/uikit.ts";
 import { boardLanesPath, chosenBoardSet } from "./board.logic.ts";
-import { taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
+import {
+  holdTaskAction,
+  releaseTaskAction,
+  taskActionKey,
+  taskActionStateAtom,
+} from "./taskActionState.ts";
 import {
   actionConfirmMessage,
   actionLabel,
+  actionsOpen,
   asksFirst,
   closeReasonMessage,
+  decisionInputs,
   decisionMessage,
   windowMinutesNow,
 } from "./taskActions.logic.ts";
@@ -62,16 +69,21 @@ export function useTaskActions(input: {
   readonly task: TaskView;
   readonly onDone: () => void;
   readonly onDiscarded: () => void;
+  /** The task's read is failing: what is shown may be stale, so nothing is sent, as on web. */
+  readonly paused: boolean;
 }) {
   const m = useMessages();
   const { environmentId, task } = input;
   const { card } = task;
   const allowed = useAtomValue(deliveryEnvironment.act.permissionAtom(environmentId));
-  const stateAtom = taskActionStateAtom(taskActionKey(environmentId, task.id));
+  const stateKey = taskActionKey(environmentId, task.id);
+  const stateAtom = taskActionStateAtom(stateKey);
   const { busy, problem } = useAtomValue(stateAtom);
   // One request at a time: a second press is dropped, as on web, since what it was pressed
-  // against may be gone by the time the first returns.
-  const inFlight = () => appAtomRegistry.get(stateAtom).busy;
+  // against may be gone by the time the first returns. Nothing is sent while paused either,
+  // whichever control asks.
+  const closed = () =>
+    !actionsOpen({ allowed, busy: appAtomRegistry.get(stateAtom).busy, paused: input.paused });
   const setBusy = (next: boolean) =>
     appAtomRegistry.set(stateAtom, { ...appAtomRegistry.get(stateAtom), busy: next });
   const setProblem = (next: string | null) =>
@@ -90,7 +102,8 @@ export function useTaskActions(input: {
   };
 
   const send = async (request: DeliveryRequest, done: string): Promise<Outcome> => {
-    if (inFlight()) return { ok: false, status: null, why: "" };
+    if (closed()) return { ok: false, status: null, why: "" };
+    holdTaskAction(appAtomRegistry, stateKey);
     appAtomRegistry.set(stateAtom, { busy: true, problem: null });
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -103,14 +116,22 @@ export function useTaskActions(input: {
     );
     setBusy(false);
     refreshReads();
+    const unknown = result._tag !== "Success" && isAtomCommandOutcomeUnknown(result);
+    // Only a lost answer is kept for a screen opened later; the open screen holds the rest.
+    if (!unknown) releaseTaskAction(stateKey);
     if (result._tag === "Success") {
       clearTimeout(doneTimer);
-      showToast({ message: done, actionTitle: "", onAction: () => {}, onDismiss: () => {} });
+      showToast({
+        message: done,
+        actionTitle: "",
+        onAction: () => {},
+        onDismiss: () => clearTimeout(doneTimer),
+      });
       doneTimer = setTimeout(hideToast, DONE_TOAST_MS);
       return { ok: true };
     }
     const failure = squashAtomCommandFailure(result);
-    const why = isAtomCommandOutcomeUnknown(result)
+    const why = unknown
       ? m(
           msg(
             "The connection dropped before the engine answered. It may have taken it; check the task before trying again.",
@@ -228,8 +249,7 @@ export function useTaskActions(input: {
         confirmText: label,
       });
       if (values === undefined) return;
-      key = keyNeeded ? values[0] : undefined;
-      notes = notesNeeded ? values[keyNeeded ? 1 : 0]?.trim() : undefined;
+      ({ key, notes } = decisionInputs(values, { keyNeeded, notesNeeded }, keptNotes));
       if (keyNeeded && !key)
         return setProblem(m(msg("The approval passphrase is needed for this.")));
       if (notesNeeded && !notes) return setProblem(m(msg("Say what is to be redone.")));
@@ -248,7 +268,7 @@ export function useTaskActions(input: {
 
   /** Takes an action as web's `run` does; `confirmed` when a move already asked. */
   const run = async (action: string, confirmed = false) => {
-    if (inFlight()) return;
+    if (closed()) return;
     const by = await person();
     if (by === null) return;
     const step = taskActionStep(card, action, by);
@@ -274,6 +294,7 @@ export function useTaskActions(input: {
   };
 
   const moveTo = async (choice: ReturnType<typeof laneMoveChoices>[number], laneTitle: string) => {
+    if (closed()) return;
     const step = moveStep(card, choice.intent);
     if (step.kind === "refused") return setProblem(step.why);
     if (step.kind === "action") {
@@ -300,12 +321,14 @@ export function useTaskActions(input: {
     seq: number,
     reply: { readonly text: string } | { readonly option: string },
   ) => {
+    if (closed()) return;
     const by = await person();
     if (by === null) return;
     await send(answerRequest(task, seq, by, reply), m(msg`Answer to Q${{ seq }} sent.`));
   };
 
   const settleProposal = async (seq: number | null, accept: boolean) => {
+    if (closed()) return;
     const by = await person();
     if (by === null) return;
     await send(
