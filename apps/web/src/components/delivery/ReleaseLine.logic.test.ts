@@ -5,7 +5,7 @@ import type {
   RepositoryIdentity,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { parseDeployments } from "../../lib/deployments";
+import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
 import recorded from "./ReleaseLine.fixtures.json";
 import promotions from "./ReleaseLine.promotions.json";
 import ports from "./ReleaseLine.ports.json";

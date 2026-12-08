@@ -6,13 +6,13 @@ import { useState } from "react";
 
 import { isElectron } from "../../env";
 import { boardLaneOf, boardLaneTitle } from "@t3tools/client-runtime/delivery/board-lanes";
-import {
-  parseCard,
-  parseTimeline,
-  type DeliveryCard,
-} from "@t3tools/client-runtime/delivery/delivery";
+import { parseTimeline, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { LANE_TITLE, messageStateLabel } from "@t3tools/client-runtime/delivery/delivery-board";
-import { LINKED_DIAGNOSTIC_TEXT } from "@t3tools/client-runtime/delivery/linked-boards";
+import {
+  LINKED_DIAGNOSTIC_TEXT,
+  linkedCard,
+  linkedTaskClosed,
+} from "@t3tools/client-runtime/delivery/linked-boards";
 import {
   useLinkedTask,
   useLinkedTaskCommands,
@@ -64,11 +64,11 @@ export function LinkedTaskPage(props: {
   const [busy, setBusy] = useState(false);
   const data = read.task;
   const task = data?.task ?? null;
-  const card = task ? parseCard({ ...task.card, set: task.card.board.id }) : null;
+  const card = task ? linkedCard(task.card, true) : null;
   const timeline = data
     ? parseTimeline(data.timeline).filter((entry) => entry.source !== "message")
     : [];
-  const closed = task !== null && ["rejected", "closed"].includes(task.state);
+  const closed = task !== null && linkedTaskClosed(task);
   // Every action ends with a refresh, so what the link answered next is what is shown.
   const run = async (send: () => Promise<LinkedActionOutcome>) => {
     if (busy) return;

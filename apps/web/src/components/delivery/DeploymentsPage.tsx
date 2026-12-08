@@ -11,7 +11,8 @@ import {
   type DeliveryRepository,
   environmentForBranch,
 } from "@t3tools/client-runtime/delivery/delivery";
-import { parseDeployments, parseDeploymentCommands } from "../../lib/deployments";
+import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
+import { parseDeploymentCommands } from "../../lib/deployments";
 import {
   deliveryEnvironment,
   useBoardStore,

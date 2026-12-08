@@ -98,3 +98,16 @@ export function eligibleMoveBases(
   }
   return [...names];
 }
+
+/** Where a move to `board` reads its branches: the repository's folder, its remote and base. */
+export function moveBaseSource(
+  board: MoveBoard | null,
+  repositories: ReadonlyArray<DeliveryRepository>,
+): { readonly cwd: string | null; readonly remote: string | null; readonly base: string | null } {
+  const repository = repositories.find((entry) => entry.id === board?.target?.repository);
+  return {
+    cwd: repository?.path || board?.target?.path || null,
+    remote: deliveryRemoteOf(repository),
+    base: board?.target?.base ?? null,
+  };
+}

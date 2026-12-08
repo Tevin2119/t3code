@@ -3,7 +3,7 @@ import type { DeploymentProject, EnvironmentId } from "@t3tools/contracts";
 import { PlusIcon, RefreshCwIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
 import type { DeliveryTarget } from "@t3tools/client-runtime/delivery/delivery";
-import { parseDeployments } from "../../lib/deployments";
+import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
 import { deliveryEnvironment, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import { Button } from "../ui/button";
 import { DeploymentApproval, type DeploymentRequest } from "./DeploymentInstance";

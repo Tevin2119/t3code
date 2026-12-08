@@ -808,6 +808,10 @@
       "types": "./src/delivery/linkedBoards.ts",
       "default": "./src/delivery/linkedBoards.ts"
     },
+    "./delivery/deployments": {
+      "types": "./src/delivery/deployments.ts",
+      "default": "./src/delivery/deployments.ts"
+    },
     "./delivery/thread-tasks": {
       "types": "./src/delivery/threadTasks.ts",
       "default": "./src/delivery/threadTasks.ts"

@@ -7,19 +7,17 @@ import { useState } from "react";
 
 import { isElectron } from "../../env";
 import { queuePlaces } from "@t3tools/client-runtime/delivery/board-lane-cards";
-import { BOARD_LANE, regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
-import {
-  parseCard,
-  type DeliveryCard,
-  type DeliveryLane,
-} from "@t3tools/client-runtime/delivery/delivery";
+import { BOARD_LANE } from "@t3tools/client-runtime/delivery/board-lanes";
+import { type DeliveryCard, type DeliveryLane } from "@t3tools/client-runtime/delivery/delivery";
 import {
   NO_FILTERS,
   type DeliveryBoardSearch,
 } from "@t3tools/client-runtime/delivery/delivery-board";
 import {
   LINKED_DIAGNOSTIC_TEXT,
+  linkedBoardLanes,
   linkedBoardsState,
+  linkedCard,
   linkedDiagnosticLeavesBoard,
   type LinkedBoardsState,
   type LinkedBoardChoice,
@@ -243,7 +241,7 @@ export function LinkedBoardPage(props: {
           </p>
         ) : searching ? (
           <LinkedSearchResults
-            cards={results.cards?.map((card) => parseCard({ ...card, set: card.board.id })) ?? []}
+            cards={results.cards?.map((card) => linkedCard(card, false)) ?? []}
             diagnostic={results.diagnostic}
             pending={results.isPending}
             onOpen={(card) => open(card.id)}
@@ -269,19 +267,7 @@ export function LinkedBoardPage(props: {
         ) : showingBoard && boardRead.board ? (
           <LinkedBoardColumns
             environmentId={props.environmentId}
-            lanes={regroupLanes(
-              boardRead.board.lanes.map((lane) => ({
-                lane: lane.lane,
-                title: lane.title,
-                cards: lane.cards.map((card) =>
-                  parseCard({
-                    ...card,
-                    set: card.board.id,
-                    actions: canAct && commands.controlAllowed ? card.actions : [],
-                  }),
-                ),
-              })),
-            )}
+            lanes={linkedBoardLanes(boardRead.board, canAct && commands.controlAllowed)}
             busy={busyAction}
             onOpen={(card) => open(card.id)}
             onAction={runAction}

@@ -4,6 +4,7 @@ import {
   boardChoiceKind,
   deliveryRemoteOf,
   eligibleMoveBases,
+  moveBaseSource,
   moveOutcomeLine,
   parseSuggestedBoard,
   relocateBody,
@@ -143,5 +144,34 @@ describe("eligible move bases", () => {
       "feature/new",
     ]);
     expect(eligibleMoveBases([...refs, ...remoteRefs], null)).toEqual(["main", "feature/demo"]);
+  });
+});
+
+describe("moveBaseSource", () => {
+  const board = {
+    id: "b",
+    title: "B",
+    target: {
+      repository: "repo",
+      base: "main",
+      title: null,
+      path: "/fallback",
+      ok: true,
+      problem: null,
+    },
+  };
+  it("reads the repository's folder and delivery remote, and the board's base", () => {
+    const repositories = parseRepositories([
+      { id: "repo", path: "/work/repo", delivery: { mode: "remote", remote: "origin" } },
+    ]);
+    expect(moveBaseSource(board, repositories)).toEqual({
+      cwd: "/work/repo",
+      remote: "origin",
+      base: "main",
+    });
+  });
+  it("falls back to the board's own folder, and has nothing without a board", () => {
+    expect(moveBaseSource(board, [])).toEqual({ cwd: "/fallback", remote: null, base: "main" });
+    expect(moveBaseSource(null, [])).toEqual({ cwd: null, remote: null, base: null });
   });
 });
