@@ -1,16 +1,9 @@
-import {
-  subagentThreadTarget,
-  type SubagentThreadTarget,
-} from "@t3tools/client-runtime/state/thread-subagents";
+import { subagentThreadTarget, type SubagentThreadTarget } from "../state/threadSubagents.ts";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
-import { BOARD_LANE, boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
-import type {
-  CouncilSeat,
-  DeliveryCard,
-  TaskView,
-} from "@t3tools/client-runtime/delivery/delivery";
+import { BOARD_LANE, boardLaneOf } from "./boardLanes.ts";
+import type { CouncilSeat, DeliveryCard, TaskView } from "./delivery.ts";
 
 /**
  * The one place that says which conversation is a task's: the thread the engine links it to
@@ -159,7 +152,7 @@ export const seatLinksRefreshKey = (
   host: EnvironmentId | null,
   wanted: ReadonlyArray<EnvironmentId>,
 ): string =>
-  host === null || wanted.length === 0 ? "" : JSON.stringify([host, wanted.toSorted()]);
+  host === null || wanted.length === 0 ? "" : JSON.stringify([host, [...wanted].sort()]);
 
 /**
  * The child conversation of a seat. In an orchestrator team chat the lead hands each seat a

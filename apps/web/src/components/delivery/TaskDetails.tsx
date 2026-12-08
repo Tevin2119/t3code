@@ -35,7 +35,7 @@ import {
 } from "@t3tools/client-runtime/delivery/delivery-board";
 import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { harnessLabel, seatsChangedForTask } from "../../lib/deliverySeats";
-import { taskConversation } from "../../lib/taskConversation";
+import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversation";
 import { cn } from "../../lib/utils";
 import {
   useBoardStore,

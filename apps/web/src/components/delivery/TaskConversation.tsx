@@ -5,7 +5,10 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
 import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
-import { queueWait, type ConversationState } from "../../lib/taskConversation";
+import {
+  queueWait,
+  type ConversationState,
+} from "@t3tools/client-runtime/delivery/task-conversation";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ThreadPanelHostContext } from "../chat/ThreadPanelHostContext";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";

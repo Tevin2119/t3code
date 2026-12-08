@@ -3,6 +3,7 @@ import { createStackNavigator } from "nitro-ui-navigation";
 
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
+import { boardScreens } from "../features/delivery/boardScreens.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
@@ -95,6 +96,7 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Environment")) }}
       />
       {addProjectScreens(m)}
+      {boardScreens(m)}
       <DetailStack.Screen
         name="Thread"
         component={ThreadScreen}

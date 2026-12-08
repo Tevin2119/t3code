@@ -17,7 +17,7 @@ import {
   taskConversation,
   type SeatReach,
   type SeatThread,
-} from "../../lib/taskConversation";
+} from "@t3tools/client-runtime/delivery/task-conversation";
 import { useEnvironment, useEnvironments } from "../../state/environments";
 import { useQuietThreadProjection } from "../../state/entities";
 import {

@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/delivery/board-lanes";
 import { WORK_STAGE_TITLE, workStageOf } from "@t3tools/client-runtime/delivery/board-lane-cards";
 import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
-import type { SeatThread } from "../../lib/taskConversation";
+import type { SeatThread } from "@t3tools/client-runtime/delivery/task-conversation";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { SidebarRowShell } from "../sidebar/SidebarThreadRow";
 import type { SwitcherRow } from "./BoardSidebarPanel.logic";

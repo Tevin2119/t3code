@@ -117,6 +117,7 @@ describe("decodePreferences", () => {
         },
       ],
       connectDevicesSeenThrough: { "env-1": 1_750_000_000_000 },
+      deliveryBoardChoices: { "env-1": "pilot" },
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
       liveActivitiesEnabled: false,
       streamingHapticsEnabled: true,

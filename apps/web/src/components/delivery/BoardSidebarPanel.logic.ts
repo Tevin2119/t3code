@@ -8,7 +8,7 @@ import {
   type TaskBrief,
 } from "@t3tools/client-runtime/delivery/delivery";
 import { matchesCard, type BoardFilters } from "@t3tools/client-runtime/delivery/delivery-board";
-import type { SeatThread } from "../../lib/taskConversation";
+import type { SeatThread } from "@t3tools/client-runtime/delivery/task-conversation";
 
 /** The column's groups, in the order they show. */
 export const PANEL_GROUPS = ["waiting", "working", "chats", "drafts", "open", "done"] as const;

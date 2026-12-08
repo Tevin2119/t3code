@@ -13,6 +13,8 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 
+import type { BoardRoutes } from "./features/delivery/boardRoutes.ts";
+
 /** The root stack: just the tabs. `Tabs` params open a screen in a tab's stack. */
 export type RootRoutes = {
   Tabs:
@@ -51,8 +53,10 @@ export type AddProjectRoutes = {
   AddProjectNew: { readonly environmentId?: EnvironmentId } | undefined;
 };
 
+type FlowRoutes = AddProjectRoutes & BoardRoutes;
+
 /** Screens a tab pushes onto its own stack, so the tab bar stays (in the iPhone Duo's rail). */
-export type DetailRoutes = AddProjectRoutes & {
+export type DetailRoutes = FlowRoutes & {
   /** A new-thread draft (`state/newChat.ts`); its first message creates the thread. */
   NewChat: undefined;
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */

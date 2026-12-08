@@ -284,6 +284,8 @@ const Preferences = Schema.Struct({
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
   /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
+  /** The delivery board chosen for each environment; absent means its default board. */
+  deliveryBoardChoices: Schema.Record(Schema.String, Schema.String),
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),
   /** Whether iOS Live Activities / Android ongoing agent activity updates are enabled. */
@@ -332,6 +334,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   workflowQuestionKind: null,
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
+  deliveryBoardChoices: {},
   microphones: [],
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
@@ -504,6 +507,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Record(Schema.String, Schema.Number),
       record.connectDevicesSeenThrough,
       DEFAULT_PREFERENCES.connectDevicesSeenThrough,
+    ),
+    deliveryBoardChoices: fieldOr(
+      Schema.Record(Schema.String, Schema.String),
+      record.deliveryBoardChoices,
+      DEFAULT_PREFERENCES.deliveryBoardChoices,
     ),
     microphones: Array.isArray(record.microphones)
       ? record.microphones.filter(Schema.is(MicrophoneEntrySchema))

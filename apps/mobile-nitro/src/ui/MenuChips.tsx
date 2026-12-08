@@ -128,6 +128,8 @@ export interface ChipButton {
   readonly icon?: string;
   /** Pressing removes what the chip shows, so it carries a cross where a picker has a chevron. */
   readonly dismisses?: boolean;
+  /** A tab's count after its label; a counted chip switches in place, so it has no chevron. */
+  readonly count?: number;
 }
 
 export function ButtonChip(props: { readonly chip: ChipButton }) {
@@ -152,7 +154,16 @@ export function ButtonChip(props: { readonly chip: ChipButton }) {
       >
         {props.chip.label}
       </Text>
-      {hasLeadingIcon && !props.chip.dismisses ? null : (
+      {props.chip.count === undefined ? null : (
+        <Text
+          fontSize={13}
+          fontWeight="semibold"
+          color={active ? theme.primaryForeground : theme.tertiary}
+        >
+          {String(props.chip.count)}
+        </Text>
+      )}
+      {(hasLeadingIcon && !props.chip.dismisses) || props.chip.count !== undefined ? null : (
         <Icon
           name={props.chip.dismisses === true ? "xmark" : "chevron.down"}
           size={11}
