@@ -14322,5 +14322,6 @@
   "001c6aeaeadec14e": ["La branche de base « ", ["base"], " » du tableau est absente de ce dépôt."],
   "21d455a847fc33e8": "Actualisation impossible ; dernière lecture affichée.",
   "15d73d7b988e6486": "Impossible de lire les machines liées. Réessayer",
-  "99777c148dfc01de": "Machines liées"
+  "99777c148dfc01de": "Machines liées",
+  "6d9542480d5be0ae": "Lecture périmée. Ce n'est pas une preuve actuelle de déploiement."
 }

@@ -14262,5 +14262,6 @@
   "001c6aeaeadec14e": ["A branch base \"", ["base"], "\" do quadro não existe neste repositório."],
   "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura.",
   "15d73d7b988e6486": "Não foi possível ler as máquinas vinculadas. Tentar novamente",
-  "99777c148dfc01de": "Máquinas vinculadas"
+  "99777c148dfc01de": "Máquinas vinculadas",
+  "6d9542480d5be0ae": "Leitura desatualizada. Não é uma evidência atual de implantação."
 }

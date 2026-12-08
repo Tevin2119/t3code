@@ -14277,5 +14277,6 @@
   "001c6aeaeadec14e": ["Falta en este repositorio la rama base «", ["base"], "» del tablero."],
   "21d455a847fc33e8": "No se pudo actualizar; se muestra la última lectura.",
   "15d73d7b988e6486": "No se pudieron leer las máquinas vinculadas. Reintentar",
-  "99777c148dfc01de": "Máquinas vinculadas"
+  "99777c148dfc01de": "Máquinas vinculadas",
+  "6d9542480d5be0ae": "Lectura antigua. No es una evidencia actual de despliegue."
 }

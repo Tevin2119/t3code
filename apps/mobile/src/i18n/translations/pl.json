@@ -15386,5 +15386,6 @@
   "001c6aeaeadec14e": ["W tym repozytorium brakuje gałęzi bazowej tablicy „", ["base"], "”."],
   "21d455a847fc33e8": "Nie udało się odświeżyć; pokazano ostatni odczyt.",
   "15d73d7b988e6486": "Nie udało się odczytać połączonych maszyn. Spróbuj ponownie",
-  "99777c148dfc01de": "Połączone maszyny"
+  "99777c148dfc01de": "Połączone maszyny",
+  "6d9542480d5be0ae": "Nieaktualny odczyt. To nie jest bieżący dowód wdrożenia."
 }

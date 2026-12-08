@@ -38,11 +38,16 @@ function Fact(props: { readonly label: string; readonly value: string }) {
  * web's TaskDeploymentsPanel on a phone: the task's publication on each environment, newest
  * first. A merge is not a deployment, and an earlier run's publication is said to be one.
  */
-export function TaskDeploymentCard(props: { readonly task: TaskView }) {
+export function TaskDeploymentCard(props: { readonly task: TaskView; readonly stale: boolean }) {
   const theme = useTheme();
   const m = useMessages();
   const { card } = props.task;
   const deployment = card.deployment ?? null;
+  const staleNotice = props.stale ? (
+    <Text fontSize={13} color={theme.warningForeground} numberOfLines={0}>
+      {m(msg("Stale snapshot. This is not current deployment evidence."))}
+    </Text>
+  ) : null;
   if (deployment === null) {
     return (
       <Card>
@@ -52,14 +57,16 @@ export function TaskDeploymentCard(props: { readonly task: TaskView }) {
             msg("No attributed deployment is available. A merge does not mean this task is live."),
           )}
         </Text>
+        {staleNotice}
       </Card>
     );
   }
-  const { earlier, rows } = taskDeploymentRows(deployment, card.run?.id ?? null, false);
+  const { earlier, rows } = taskDeploymentRows(deployment, card.run?.id ?? null, props.stale);
   const instances = deployment.current.instances ?? [];
   return (
     <Card>
       <Title>{m(msg({ context: "a board task's section" })`Deployment`)}</Title>
+      {staleNotice}
       {earlier ? (
         <Text fontSize={13} color={theme.warningForeground} numberOfLines={0}>
           {m(
