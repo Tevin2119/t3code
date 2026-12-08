@@ -33,8 +33,8 @@ import { taskStandsIn } from "./ThreadTaskLinks";
 import {
   listedThreadTasks,
   questionNeedsAttention,
-  taskHasReplyDraft,
-} from "./ThreadTaskQuestions.logic";
+} from "@t3tools/client-runtime/delivery/thread-tasks";
+import { taskHasReplyDraft } from "./ThreadTaskQuestions.logic";
 
 export function ThreadTaskQuestions({
   environmentId,

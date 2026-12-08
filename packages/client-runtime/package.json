@@ -808,6 +808,10 @@
       "types": "./src/delivery/linkedBoards.ts",
       "default": "./src/delivery/linkedBoards.ts"
     },
+    "./delivery/thread-tasks": {
+      "types": "./src/delivery/threadTasks.ts",
+      "default": "./src/delivery/threadTasks.ts"
+    },
     "./delivery/shared-poll": {
       "types": "./src/delivery/sharedPoll.ts",
       "default": "./src/delivery/sharedPoll.ts"

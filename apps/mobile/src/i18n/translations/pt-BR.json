@@ -14142,5 +14142,19 @@
   "b5e90d77d3f0fe0a": ["Resposta à P", ["seq"], " enviada."],
   "6990d9e2663875bd": "Alteração confirmada.",
   "82343e2ffc18e4a0": "Alteração recusada.",
-  "3d44f4a56aa4bb9e": "Não foi possível atualizar a tarefa, então as ações estão pausadas."
+  "3d44f4a56aa4bb9e": "Não foi possível atualizar a tarefa, então as ações estão pausadas.",
+  "ca1cc099b90a53a2": "Todas as tarefas desta conversa estão concluídas.",
+  "9de6c0049be57492": "Todas as tarefas do quadro",
+  "c5298103ed1dca72": "Perguntas indisponíveis.",
+  "1b578b2fc305d261": "Aprovação final",
+  "6179a6eb36a6d849": "Subtarefas",
+  "51a7a9e3f6e80e6e": "Pausada",
+  "5c07407bb0623a00": "Aprovada",
+  "e8432ea6d142992f": "PR aberto",
+  "476a84372dee5e61": "Tarefa",
+  "cea9b49416b5f44f": ["Tarefa #", ["number"]],
+  "3cd0c3ec69c24550": [
+    ["count", "plural", { "one": [["count"], " tarefa"], "other": [["count"], " tarefas"] }]
+  ],
+  "21d455a847fc33e8": "Não foi possível atualizar; mostrando a última leitura."
 }

@@ -14202,5 +14202,19 @@
   "b5e90d77d3f0fe0a": ["Réponse à Q", ["seq"], " envoyée."],
   "6990d9e2663875bd": "Modification confirmée.",
   "82343e2ffc18e4a0": "Modification refusée.",
-  "3d44f4a56aa4bb9e": "La tâche n'a pas pu être actualisée, les actions sont donc en pause."
+  "3d44f4a56aa4bb9e": "La tâche n'a pas pu être actualisée, les actions sont donc en pause.",
+  "ca1cc099b90a53a2": "Toutes les tâches de cette conversation sont terminées.",
+  "9de6c0049be57492": "Toutes les tâches du tableau",
+  "c5298103ed1dca72": "Questions indisponibles.",
+  "1b578b2fc305d261": "Validation",
+  "6179a6eb36a6d849": "Sous-tâches",
+  "51a7a9e3f6e80e6e": "En pause",
+  "5c07407bb0623a00": "Approuvée",
+  "e8432ea6d142992f": "PR ouverte",
+  "476a84372dee5e61": "Tâche",
+  "cea9b49416b5f44f": ["Tâche n° ", ["number"]],
+  "3cd0c3ec69c24550": [
+    ["count", "plural", { "one": [["count"], " tâche"], "other": [["count"], " tâches"] }]
+  ],
+  "21d455a847fc33e8": "Actualisation impossible ; dernière lecture affichée."
 }

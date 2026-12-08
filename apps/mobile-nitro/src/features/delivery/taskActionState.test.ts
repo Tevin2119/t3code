@@ -1,9 +1,11 @@
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 import {
   holdTaskAction,
   leaveTaskAction,
+  liveTaskGate,
   releaseTaskAction,
+  settleTaskAction,
   taskActionStateAtom,
 } from "./taskActionState.ts";
 
@@ -48,5 +50,53 @@ describe("a task's action state", () => {
     flush();
     expect(r.get(atom).problem).toBeNull();
     releaseTaskAction("out");
+  });
+});
+
+describe("settling a task's request", () => {
+  it("frees the task, and lets its state go unless the answer was lost", () => {
+    const { r, flush } = registry();
+    const answered = taskActionStateAtom("answered");
+    holdTaskAction(r, "answered");
+    r.set(answered, { busy: true, problem: "refused before" });
+    settleTaskAction(r, "answered", false);
+    expect(r.get(answered)).toEqual({ busy: false, problem: "refused before" });
+    flush();
+    // Released: nothing holds it, so the stale refusal goes with it.
+    expect(r.get(answered)).toEqual({ busy: false, problem: null });
+
+    const lost = taskActionStateAtom("lost");
+    holdTaskAction(r, "lost");
+    r.set(lost, { busy: true, problem: "It may have taken it" });
+    settleTaskAction(r, "lost", true);
+    flush();
+    expect(r.get(lost)).toEqual({ busy: false, problem: "It may have taken it" });
+    releaseTaskAction("lost");
+  });
+});
+
+describe("the gate read at send time", () => {
+  it("closes once the view is gone, the connection drops or permission goes", () => {
+    const r = AtomRegistry.make();
+    const permission = Atom.make(true);
+    const connections = Atom.make<
+      ReadonlyArray<{ readonly environmentId: string; readonly connectionState: string }>
+    >([{ environmentId: "env", connectionState: "connected" }]);
+    const view = { current: { mounted: true, paused: false } };
+    const gate = () =>
+      liveTaskGate(r, { environmentId: "env", permission, connections, view: view.current });
+    expect(gate()).toEqual({ allowed: true, paused: false });
+    view.current.paused = true;
+    expect(gate()).toEqual({ allowed: true, paused: true });
+    view.current = { mounted: false, paused: false };
+    expect(gate().allowed).toBe(false);
+    view.current.mounted = true;
+    r.set(connections, [{ environmentId: "env", connectionState: "disconnected" }]);
+    expect(gate().allowed).toBe(false);
+    r.set(connections, [{ environmentId: "other", connectionState: "connected" }]);
+    expect(gate().allowed).toBe(false);
+    r.set(connections, [{ environmentId: "env", connectionState: "connected" }]);
+    r.set(permission, false);
+    expect(gate().allowed).toBe(false);
   });
 });
