@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
 import { parseBoard, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { boardSetOf } from "@t3tools/client-runtime/delivery/delivery-board";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -36,6 +37,8 @@ import {
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
+import { boardMenuSelection, linkedMenuItems } from "./linked.logic.ts";
+import { useLinkedBoards } from "./useLinkedDelivery.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
 
@@ -75,7 +78,7 @@ export function StateChip(props: { readonly card: DeliveryCard }) {
   );
 }
 
-const BoardCard = memo(function BoardCard(props: {
+export const BoardCard = memo(function BoardCard(props: {
   readonly card: DeliveryCard;
   readonly now: number;
   readonly onOpen: (card: DeliveryCard) => void;
@@ -159,7 +162,13 @@ export function BoardScreen() {
   const now = useNowMinuteMs();
 
   const chosen = listed?.find((item) => item.id === set);
-  const menuItems = boardMenuItems(listed, set);
+  // Linked machines' shared boards join the picker under each machine's name, as on web.
+  const linked = useLinkedBoards(connected && enabled ? environmentId : null, m);
+  const linkedItems = linkedMenuItems(linked.links, linked.error !== null, m);
+  const menuItems =
+    linkedItems.length === 0
+      ? boardMenuItems(listed, set)
+      : (boardMenuItems(listed, set) ?? [{ id: set, title: chosen?.title ?? set }]);
   const chooseBoard = (id: string) => {
     setPicked(null);
     rememberBoard(environmentId, id);
@@ -185,17 +194,49 @@ export function BoardScreen() {
         ...(menuItems !== null
           ? {
               menu: {
-                items: menuItems.map((item) => ({
-                  id: item.id,
-                  title: item.title,
-                  group: m(msg({ context: "menu section, delivery boards" })`Boards`),
-                  on: item.id === set,
-                })),
-                onSelect: chooseBoard,
+                items: [
+                  ...menuItems.map((item) => ({
+                    id: item.id,
+                    title: item.title,
+                    group: m(msg({ context: "menu section, delivery boards" })`Boards`),
+                    on: item.id === set,
+                  })),
+                  ...linkedItems.map((item) => ({ ...item, on: false })),
+                ],
+                onSelect: (id: string) => {
+                  const linkedBoard = boardMenuSelection(id);
+                  if (linkedBoard.kind === "retry-linked") return linked.refresh();
+                  if (linkedBoard.kind === "board") return chooseBoard(linkedBoard.id);
+                  if (linkedBoard.kind === "none") return;
+                  const machine = linkedItems.find((item) => item.id === id);
+                  navigation.push("LinkedBoard", {
+                    environmentId,
+                    peerEnvironmentId: linkedBoard.peerEnvironmentId as EnvironmentId,
+                    boardId: linkedBoard.boardId,
+                    title:
+                      linkedBoard.boardId === null
+                        ? (machine?.group ?? m(msg("Linked machine")))
+                        : (machine?.title ?? m(msg("Linked board"))),
+                  });
+                },
               },
             }
           : {}),
       }}
+      {...(connected && enabled
+        ? {
+            actions: {
+              items: [
+                {
+                  id: "deployments",
+                  title: m(msg({ context: "screen title, delivery deployments" })`Deployments`),
+                  systemImage: "shippingbox",
+                },
+              ],
+              onSelect: () => navigation.push("Deployments", { environmentId }),
+            },
+          }
+        : {})}
     />
   );
 

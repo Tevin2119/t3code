@@ -7,7 +7,10 @@ import type {
   AuthMcpClientAccess,
   LinkedDeliveryBoardsResult,
   LinkedDeliveryDiagnostic,
+  LinkedDeliveryResults,
 } from "@t3tools/contracts";
+import { regroupLanes } from "./boardLanes.ts";
+import { parseCard, type DeliveryCard, type DeliveryLane } from "./delivery.ts";
 
 /** A machine's shared board as the Board lists it. */
 export interface LinkedBoardChoice {
@@ -115,3 +118,27 @@ export function linkedMachineChoices(
     .map(([environmentId, label]) => ({ environmentId, label }))
     .filter((machine) => words.every((word) => machine.label.toLowerCase().includes(word)));
 }
+
+type LinkedCard = (typeof LinkedDeliveryResults.board.Type)["lanes"][number]["cards"][number];
+
+/** A linked machine's card as the local board's pieces read it; its actions only where it can act. */
+export const linkedCard = (card: LinkedCard, canAct: boolean): DeliveryCard =>
+  parseCard({ ...card, set: card.board.id, actions: canAct ? card.actions : [] });
+
+/** A linked board's lanes, grouped into the board's lanes as the local board groups its own. */
+export function linkedBoardLanes(
+  board: typeof LinkedDeliveryResults.board.Type,
+  canAct: boolean,
+): ReadonlyArray<DeliveryLane> {
+  return regroupLanes(
+    board.lanes.map((lane) => ({
+      lane: lane.lane,
+      title: lane.title,
+      cards: lane.cards.map((card) => linkedCard(card, canAct)),
+    })),
+  );
+}
+
+/** A linked task the machine has closed or rejected: nothing more is asked of it. */
+export const linkedTaskClosed = (task: { readonly state: string }) =>
+  task.state === "rejected" || task.state === "closed";

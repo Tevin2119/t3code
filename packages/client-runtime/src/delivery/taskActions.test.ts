@@ -5,6 +5,8 @@ import { moveIntent } from "./deliveryBoard.ts";
 import {
   answerRequest,
   approvalMinutesLeft,
+  boardChoiceOffered,
+  boardChoiceStep,
   closeNotice,
   closeRequest,
   decisionRequest,
@@ -13,7 +15,9 @@ import {
   moveStep,
   offeredTaskActions,
   openProposal,
+  parseMoveBoards,
   proposalRequest,
+  relocateRequest,
   splitTaskActions,
   taskActionStep,
   taskQuestionRows,
@@ -322,5 +326,59 @@ it("puts decisions in their own lane and the rest in the menu", () => {
   expect(splitTaskActions(["approve", "pause", "reject", "close", "submit"])).toEqual({
     primary: ["approve", "reject", "submit"],
     others: ["pause", "close"],
+  });
+});
+
+describe("moving a task to another board", () => {
+  const boards = parseMoveBoards([
+    { id: "same", title: "Same", target: { repository: "repo-a", base: "main" } },
+    { id: "other", title: "Other", target: { repository: "repo-b", base: "dev" } },
+    { id: "unknown", title: "Unknown" },
+    { title: "no id" },
+  ]);
+  const view = (workflow: string, set: string | null) => ({
+    id: "t1",
+    workflow,
+    target: {
+      repository: "repo-a",
+      base: "main",
+      title: null,
+      path: null,
+      ok: true,
+      problem: null,
+    },
+    card: { set },
+  });
+  it("lists the person's boards with where each is done", () => {
+    expect(boards.map((board) => [board.id, board.target?.repository ?? null])).toEqual([
+      ["same", "repo-a"],
+      ["other", "repo-b"],
+      ["unknown", null],
+    ]);
+  });
+  it("places a task on a board done in its repository, or off every board, at once", () => {
+    expect(boardChoiceStep(view("code", "here"), "same", boards, "Sam")).toEqual({
+      kind: "place",
+      request: { path: "/api/tasks/t1/board", body: { board: "same", by: "Sam" } },
+    });
+    expect(boardChoiceStep(view("code", "here"), null, boards, "Sam").kind).toBe("place");
+    expect(boardChoiceStep(view("code", "here"), "here", boards, "Sam").kind).toBe("here");
+  });
+  it("confirms first when the work moves to another repository, unless the task builds none", () => {
+    expect(boardChoiceStep(view("code", "here"), "other", boards, "Sam")).toEqual({
+      kind: "relocate",
+      board: boards[1],
+    });
+    expect(boardChoiceStep(view("code", "here"), "unknown", boards, "Sam").kind).toBe("relocate");
+    expect(boardChoiceStep(view("chat", "here"), "other", boards, "Sam").kind).toBe("place");
+    expect(boardChoiceStep(view("non-code", "here"), "other", boards, "Sam").kind).toBe("place");
+  });
+  it("sends a relocation from the board's own base when none is chosen", () => {
+    expect(relocateRequest({ id: "t1" }, { board: "other", base: " ", by: "Sam" })).toEqual({
+      path: "/api/tasks/t1/relocate",
+      body: { board: "other", base: null, by: "Sam" },
+    });
+    expect(boardChoiceOffered({ set: "qualification" })).toBe(false);
+    expect(boardChoiceOffered({ set: null })).toBe(true);
   });
 });

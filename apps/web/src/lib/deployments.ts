@@ -6,18 +6,14 @@ import {
   DeploymentDependenciesInput,
   DeploymentPromotionActionInput,
   DeploymentPromotionInput,
-  DeploymentsSnapshot,
   type DeploymentAction,
   type DeploymentCandidate,
   type DeploymentProject,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
+import { deploymentStatusOf } from "@t3tools/client-runtime/delivery/deployments";
 import * as Schema from "effect/Schema";
 
 const decodeCommands = Schema.decodeUnknownSync(DeploymentCommands);
-const decode = Schema.decodeUnknownOption(DeploymentsSnapshot);
-export const parseDeployments = (body: unknown): DeploymentsSnapshot | null =>
-  Option.getOrNull(decode(body));
 
 // The engine refuses more attempts than this; it stays authoritative, this only hides dead buttons.
 const MAX_ATTEMPTS = 5;
@@ -119,28 +115,34 @@ export function deploymentStatus(
   /** The engine's live candidate, to name it as its card does. */
   liveRelease: Pick<DeploymentCandidate, "seq" | "commit"> | null = null,
 ): string {
-  // The engine derives Firebase live state once; its words are shown as they are.
-  if (project.adapter === "firebase-hosting") {
-    if (project.liveProblem) return project.liveProblem;
-    if (project.problem) return `Deployment problem: ${project.problem}`;
-    if (unavailable) return "Runtime status unavailable. Showing last reading.";
-    if (!project.liveCandidate) return "The engine reports no live release.";
-    if (!liveRelease) return `Live: release ${project.liveCandidate}`;
-    const label = liveRelease.seq !== undefined ? `Release #${liveRelease.seq}` : "Release";
-    return `Live: ${label} · ${liveRelease.commit.slice(0, 10)}`;
+  const status = deploymentStatusOf(project, unavailable, liveRelease);
+  switch (status.kind) {
+    case "engine":
+      return status.text;
+    case "deployment-problem":
+      return `Deployment problem: ${status.problem}`;
+    case "running-problem":
+      return `Running revision problem: ${status.problem}`;
+    case "unavailable":
+      return "Runtime status unavailable. Showing last reading.";
+    case "no-live-release":
+      return "The engine reports no live release.";
+    case "live-release":
+      if (status.commit === null) return `Live: release ${status.label}`;
+      return `Live: ${status.label === null ? "Release" : `Release ${status.label}`} · ${status.commit}`;
+    case "none-deployed":
+      return "No revision deployed at last observation";
+    case "running-unknown":
+      return "Running revision is unknown";
+    case "observed-unknown":
+      return "Runtime observation time is unknown";
+    case "no-merge":
+      return "No merged revision discovered";
+    case "matches":
+      return "Running revision matches latest merge";
+    case "differs":
+      return "Running revision differs from latest merge";
   }
-  if (project.liveProblem) return `Running revision problem: ${project.liveProblem}`;
-  if (project.problem) return `Deployment problem: ${project.problem}`;
-  if (unavailable) return "Runtime status unavailable. Showing last reading.";
-  const observed = !!project.liveObservedAt && Number.isFinite(Date.parse(project.liveObservedAt));
-  if (project.liveCommit === null) {
-    return observed ? "No revision deployed at last observation" : "Running revision is unknown";
-  }
-  if (!observed) return "Runtime observation time is unknown";
-  if (project.latestCommit === null) return "No merged revision discovered";
-  return project.liveCommit === project.latestCommit
-    ? "Running revision matches latest merge"
-    : "Running revision differs from latest merge";
 }
 
 export function parseDeploymentCommands(text: string): {

@@ -3,11 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   LINKED_DIAGNOSTIC_TEXT,
+  linkedBoardLanes,
   linkedBoardsLinks,
   linkedBoardsState,
   linkedDiagnosticLeavesBoard,
   linkedLinkCanAct,
   linkedMachineChoices,
+  linkedTaskClosed,
   type LinkedBoardsAnswer,
   type LinkedBoardsLink,
 } from "./linkedBoards.ts";
@@ -149,5 +151,38 @@ describe("LINKED_DIAGNOSTIC_TEXT", () => {
     for (const diagnostic of diagnostics) {
       expect(LINKED_DIAGNOSTIC_TEXT[diagnostic].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("linkedBoardLanes", () => {
+  const card = (id: string) =>
+    ({
+      id,
+      number: 1,
+      title: id,
+      state: "building",
+      lane: "implementation",
+      board: { id: "web", title: "Web", icon: null, description: "" },
+      actions: ["pause"],
+    }) as never;
+  const board = {
+    board: { id: "web", title: "Web", icon: null, description: "" },
+    counts: { tasks: 1, waitingOnYou: 0, questions: 0 },
+    lanes: [{ lane: "implementation", title: "Implementation", cards: [card("a")] }],
+  };
+  it("groups the machine's lanes as the board does, on the card's board", () => {
+    const lane = linkedBoardLanes(board, true).find((item) => item.cards.length > 0);
+    expect(lane?.lane).toBe("in-work");
+    expect(lane?.cards[0]?.set).toBe("web");
+    expect(lane?.cards[0]?.actions).toEqual(["pause"]);
+  });
+  it("offers no action on a card where the link cannot act", () => {
+    const lane = linkedBoardLanes(board, false).find((item) => item.cards.length > 0);
+    expect(lane?.cards[0]?.actions).toEqual([]);
+  });
+  it("takes a closed or rejected task as finished", () => {
+    expect(linkedTaskClosed({ state: "closed" })).toBe(true);
+    expect(linkedTaskClosed({ state: "rejected" })).toBe(true);
+    expect(linkedTaskClosed({ state: "building" })).toBe(false);
   });
 });

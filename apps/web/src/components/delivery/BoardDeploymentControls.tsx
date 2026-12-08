@@ -7,7 +7,8 @@ import {
   boardDeploymentLinkView,
   boardTargetDiagnostic,
 } from "@t3tools/client-runtime/delivery/delivery-states";
-import { parseDeployments, parseDeploymentCommands } from "../../lib/deployments";
+import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
+import { parseDeploymentCommands } from "../../lib/deployments";
 import type { DeliveryTarget } from "@t3tools/client-runtime/delivery/delivery";
 import {
   deliveryEnvironment,

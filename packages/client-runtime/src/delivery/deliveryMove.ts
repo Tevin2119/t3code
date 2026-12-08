@@ -98,3 +98,50 @@ export function eligibleMoveBases(
   }
   return [...names];
 }
+
+/** Where a move to `board` reads its branches: the repository's folder, its remote and base. */
+export function moveBaseSource(
+  board: MoveBoard | null,
+  repositories: ReadonlyArray<DeliveryRepository>,
+): { readonly cwd: string | null; readonly remote: string | null; readonly base: string | null } {
+  const repository = repositories.find((entry) => entry.id === board?.target?.repository);
+  return {
+    cwd: repository?.path || board?.target?.path || null,
+    remote: deliveryRemoteOf(repository),
+    base: board?.target?.base ?? null,
+  };
+}
+
+/** One page of a repository's refs, as `vcsEnvironment.listRefs` answers. */
+export type MoveBasePage =
+  | {
+      readonly ok: true;
+      readonly isRepo: boolean;
+      readonly refs: ReadonlyArray<VcsRef>;
+      readonly nextCursor: number | null;
+    }
+  | { readonly ok: false; readonly problem: string };
+
+/** Pages read before a base not yet seen is called missing; the query narrows each page. */
+const MOVE_BASE_PAGES = 50;
+
+/**
+ * Whether a board's base is among the refs it may start from, read page by page as web's branch
+ * list loads more, until it is found or the refs run out.
+ */
+export async function findMoveBase(
+  base: string,
+  deliveryRemote: string | null,
+  page: (cursor: number | undefined) => Promise<MoveBasePage>,
+): Promise<"found" | "missing" | "not-repo" | { readonly problem: string }> {
+  let cursor: number | undefined;
+  for (let read = 0; read < MOVE_BASE_PAGES; read += 1) {
+    const result = await page(cursor);
+    if (!result.ok) return { problem: result.problem };
+    if (!result.isRepo) return "not-repo";
+    if (eligibleMoveBases(result.refs, deliveryRemote).includes(base)) return "found";
+    if (result.nextCursor === null) return "missing";
+    cursor = result.nextCursor;
+  }
+  return "missing";
+}

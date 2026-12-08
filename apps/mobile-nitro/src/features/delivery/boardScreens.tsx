@@ -5,6 +5,9 @@ import type { MessageResolver } from "../../i18n/messages.ts";
 import type { BoardRoutes } from "./boardRoutes.ts";
 import { BoardScreen } from "./BoardScreen.tsx";
 import { BoardsScreen } from "./BoardsScreen.tsx";
+import { DeploymentsScreen } from "./DeploymentsScreen.tsx";
+import { LinkedBoardScreen } from "./LinkedBoardScreen.tsx";
+import { LinkedTaskScreen } from "./LinkedTaskScreen.tsx";
 import { TaskDetailScreen } from "./TaskDetailScreen.tsx";
 
 // Only its Screen is used, as with addProjectScreens: any stack holding BoardRoutes reads these.
@@ -29,6 +32,22 @@ export function boardScreens(m: MessageResolver) {
         name="BoardTask"
         component={TaskDetailScreen}
         options={({ route }) => ({ title: route.params.title })}
+      />
+      <BoardStack.Screen
+        name="LinkedBoard"
+        component={LinkedBoardScreen}
+        options={({ route }) => ({ title: route.params.title })}
+      />
+      <BoardStack.Screen
+        name="LinkedTask"
+        component={LinkedTaskScreen}
+        options={({ route }) => ({ title: route.params.title })}
+      />
+      <BoardStack.Screen
+        name="Deployments"
+        component={DeploymentsScreen}
+        getId={({ params }) => params.environmentId}
+        options={{ title: m(msg({ context: "screen title, delivery deployments" })`Deployments`) }}
       />
     </>
   );

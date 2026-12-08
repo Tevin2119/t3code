@@ -284,3 +284,19 @@ export function decisionInputs(
     notes: ask.notesNeeded ? values[ask.keyNeeded ? 1 : 0]?.trim() : keptNotes,
   };
 }
+
+/** web's moveOutcomeLine: what moving the task's work to another board does, said before it. */
+export function moveOutcomeWords(
+  input: { readonly isDraft: boolean; readonly to: string | null; readonly from: string | null },
+  m: MessageResolver,
+): string {
+  const to = input.to ?? m(msg("the repository of that board"));
+  if (input.isDraft) return m(msg`It stays a draft, done in ${{ to }}.`);
+  return input.from === null
+    ? m(
+        msg`It will be done in ${{ to }} and goes back to triage. Anything built before stays as history.`,
+      )
+    : m(
+        msg`It will be done in ${{ to }} and goes back to triage. Anything built for ${{ from: input.from }} stays as history.`,
+      );
+}

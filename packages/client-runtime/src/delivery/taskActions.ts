@@ -1,12 +1,14 @@
 import { BOARD_LANES, boardLaneOf } from "./boardLanes.ts";
 import {
   fullAutoAttribution,
+  parseTarget,
   type DeliveryCard,
   type TaskBrief,
   type TaskView,
   type TimelineEntry,
 } from "./delivery.ts";
 import { boardMoveIntent, closeKindOf, type MoveIntent } from "./deliveryBoard.ts";
+import { boardChoiceKind, relocateBody, type MoveBoard } from "./deliveryMove.ts";
 import { relatedTaskGroups, wholeName } from "./taskDetail.ts";
 
 /**
@@ -373,4 +375,63 @@ export function approvalMinutesLeft(input: {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The person's own boards from `/api/boards`, with where each board's work is done. */
+export function parseMoveBoards(body: unknown): ReadonlyArray<MoveBoard> {
+  return (Array.isArray(body) ? body : []).flatMap((item: unknown) =>
+    item && typeof item === "object" && "id" in item && "title" in item
+      ? [
+          {
+            id: String(item.id),
+            title: String(item.title),
+            target: "target" in item ? parseTarget(item.target) : null,
+          },
+        ]
+      : [],
+  );
+}
+
+/** A task on the qualification board is its evidence, never moved to another board. */
+export const boardChoiceOffered = (card: Pick<DeliveryCard, "set">) => card.set !== "qualification";
+
+export type BoardChoiceStep =
+  | { readonly kind: "here" }
+  /** Only placed on the board: sent at once. */
+  | { readonly kind: "place"; readonly request: DeliveryRequest }
+  /** Its work moves to another repository, so a person confirms it and its base branch first. */
+  | { readonly kind: "relocate"; readonly board: MoveBoard | null };
+
+/**
+ * What choosing board `id` (null: off every board) does to a task, as web's task menu decides. A
+ * board done in another repository moves the task's work there, which is confirmed first; a chat
+ * or a task that builds no code is only ever placed.
+ */
+export function boardChoiceStep(
+  task: Pick<TaskView, "id" | "workflow" | "target"> & { readonly card: Pick<DeliveryCard, "set"> },
+  id: string | null,
+  boards: ReadonlyArray<MoveBoard>,
+  by: string,
+): BoardChoiceStep {
+  if (id === task.card.set) return { kind: "here" };
+  const chosen = id === null ? null : (boards.find((board) => board.id === id) ?? null);
+  if (
+    id !== null &&
+    !["chat", "non-code"].includes(task.workflow) &&
+    boardChoiceKind(task.target?.repository ?? null, chosen) === "move"
+  ) {
+    return { kind: "relocate", board: chosen };
+  }
+  return {
+    kind: "place",
+    request: { path: `/api/tasks/${task.id}/board`, body: { board: id, by } },
+  };
+}
+
+/** The move of a task's work to another board, from `base` (empty: the board's own base). */
+export function relocateRequest(
+  task: Pick<TaskView, "id">,
+  input: { readonly board: string; readonly base: string; readonly by: string },
+): DeliveryRequest {
+  return { path: `/api/tasks/${task.id}/relocate`, body: relocateBody(input) };
 }

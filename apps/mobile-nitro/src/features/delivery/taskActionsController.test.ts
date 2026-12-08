@@ -10,9 +10,6 @@ const OPEN_WINDOW = {
   approvalWindow: { open: true, windows: [{ by: "Sam", expiresAt: "2999-01-01T00:00:00Z" }] },
 };
 
-const task = (card: Record<string, unknown> = {}) =>
-  parseTask({ id: "t1", number: 7, title: "Task", card: { id: "t1", ...card } })!;
-
 /**
  * The hook's flow with its native prompts and transport replaced: each prompt answers from a
  * queue, and every request the engine would get is recorded with the gate as it stood then.
@@ -24,6 +21,9 @@ function harness(input: {
   readonly confirm?: () => boolean;
   readonly answers?: Array<ActResult>;
   readonly health?: unknown;
+  readonly task?: Record<string, unknown>;
+  readonly base?: { readonly base: string } | { readonly problem: string };
+  readonly moveBase?: () => Promise<{ readonly base: string } | { readonly problem: string }>;
 }) {
   const registry = AtomRegistry.make();
   const gate = { allowed: true, paused: false };
@@ -34,8 +34,12 @@ function harness(input: {
   const done: Array<string> = [];
   const prompts = [...(input.prompts ?? [])];
   const answers = [...(input.answers ?? [])];
+  const confirmed: Array<string> = [];
   const ui: TaskActionsUi = {
-    confirmAlert: async () => (input.confirm ?? (() => true))(),
+    confirmAlert: async (request) => {
+      confirmed.push(request.message);
+      return (input.confirm ?? (() => true))();
+    },
     prompt: async () => "Sam",
     promptSecrets: async (request) => {
       asked.push(request.fields.map((field) => field.label));
@@ -46,7 +50,13 @@ function harness(input: {
   const actions = createTaskActions({
     registry,
     stateKey: input.key,
-    task: task(input.card),
+    task: parseTask({
+      id: "t1",
+      number: 7,
+      title: "Task",
+      ...input.task,
+      card: { id: "t1", ...input.card },
+    })!,
     gate: () => gate,
     m: mFallback,
     ui,
@@ -57,13 +67,24 @@ function harness(input: {
       return answers.shift() ?? { ok: true };
     },
     readHealth: async () => input.health ?? null,
+    moveBase: input.moveBase ?? (async () => input.base ?? { base: "main" }),
     afterSend: () => {
       refreshed += 1;
     },
     onDiscarded: () => {},
   });
   const state = () => registry.get(taskActionStateAtom(input.key));
-  return { actions, gate, sent, busyWhileOut, refreshed: () => refreshed, asked, done, state };
+  return {
+    actions,
+    gate,
+    sent,
+    busyWhileOut,
+    refreshed: () => refreshed,
+    asked,
+    done,
+    state,
+    confirmed,
+  };
 }
 
 const refused = (status: number, detail: string): ActResult => ({
@@ -143,5 +164,94 @@ describe("useTaskActions' flow", () => {
     expect(h.state().problem).toContain("It may have taken it");
     expect(h.done).toEqual([]);
     releaseTaskAction("lost");
+  });
+  describe("moving to another board", () => {
+    const boards = [
+      { id: "here", title: "Here", target: null },
+      {
+        id: "other",
+        title: "Other",
+        target: {
+          repository: "repo-b",
+          base: "main",
+          title: "Repo B",
+          path: null,
+          ok: true,
+          problem: null,
+        },
+      },
+    ];
+    const inRepoA = {
+      workflow: "code",
+      target: { repository: "repo-a", title: "Repo A" },
+    };
+    it("places a task on a board without asking, and does nothing for its own board", async () => {
+      const h = harness({ key: "place", card: { set: "here" }, task: inRepoA });
+      await h.actions.chooseBoard("here", "Here", boards);
+      await h.actions.chooseBoard(null, "Not on a board", boards);
+      expect(h.sent).toEqual([{ path: "/api/tasks/t1/board", body: { board: null, by: "Sam" } }]);
+      expect(h.confirmed).toEqual([]);
+    });
+    it("confirms a move to another repository and sends it from the board's base", async () => {
+      const h = harness({ key: "relocate", card: { set: "here" }, task: inRepoA });
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(h.confirmed[0]).toContain("It will be done in Repo B and goes back to triage.");
+      expect(h.confirmed[0]).toContain("Its work starts from main.");
+      expect(h.sent).toEqual([
+        {
+          path: "/api/tasks/t1/relocate",
+          body: { board: "other", base: "main", by: "Sam" },
+        },
+      ]);
+    });
+    it("holds the task busy while it reads the refs, so a second choice starts nothing", async () => {
+      let reads = 0;
+      let answer: (found: { readonly base: string }) => void = () => {};
+      const h = harness({
+        key: "reading-refs",
+        card: { set: "here" },
+        task: inRepoA,
+        moveBase: () => {
+          reads += 1;
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        },
+      });
+      const first = h.actions.chooseBoard("other", "Other", boards);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.state().busy).toBe(true);
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(reads).toBe(1);
+      answer({ base: "main" });
+      await first;
+      expect(h.state().busy).toBe(false);
+      expect(h.sent).toHaveLength(1);
+      releaseTaskAction("reading-refs");
+    });
+    it("sends nothing when the move is cancelled at its confirmation", async () => {
+      const h = harness({
+        key: "cancelled",
+        card: { set: "here" },
+        task: inRepoA,
+        confirm: () => false,
+      });
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(h.confirmed).toHaveLength(1);
+      expect(h.sent).toEqual([]);
+      expect(h.state()).toEqual({ busy: false, problem: null });
+    });
+    it("says why it cannot move when the base branch is missing, and sends nothing", async () => {
+      const h = harness({
+        key: "missing",
+        card: { set: "here" },
+        task: inRepoA,
+        base: { problem: "The base is missing" },
+      });
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(h.sent).toEqual([]);
+      expect(h.state().problem).toBe("The base is missing");
+    });
   });
 });

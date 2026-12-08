@@ -1,18 +1,31 @@
 import { useAtomValue } from "@effect/atom-react";
-import { deliveryRequestBody, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import {
+  deliveryRequestBody,
+  parseRepositories,
+  type TaskView,
+} from "@t3tools/client-runtime/delivery/delivery";
+import {
+  findMoveBase,
+  moveBaseSource,
+  type MoveBoard,
+} from "@t3tools/client-runtime/delivery/delivery-move";
 import type { laneMoveChoices } from "@t3tools/client-runtime/delivery/task-actions";
 import {
+  executeAtomQuery,
   isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { DeliveryPath, EnvironmentId } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import { useEffect, useRef } from "react";
-import { useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { deliveryEnvironment } from "../../state/delivery.ts";
+import { formatQueryError } from "../../state/forge.ts";
 import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
 import { confirmAlert, prompt, promptSecrets, showToast } from "../../ui/uikit.ts";
 import { boardLanesPath, chosenBoardSet } from "./board.logic.ts";
 import { type ActResult, createTaskActions, type TaskActionsUi } from "./taskActionsController.ts";
@@ -41,6 +54,53 @@ function showDone(message: string) {
   });
   dismissDone = dismiss;
   doneTimer = setTimeout(dismiss, DONE_TOAST_MS);
+}
+
+/**
+ * web's move dialog starts from the board's base branch when the repository lists it. Nitro
+ * offers that one; a board without a listed base is moved from web or desktop, where it is chosen.
+ */
+async function boardMoveBase(
+  environmentId: EnvironmentId,
+  board: MoveBoard,
+  m: MessageResolver,
+): Promise<{ readonly base: string } | { readonly problem: string }> {
+  const repositories = await runAtomCommand(
+    appAtomRegistry,
+    deliveryEnvironment.fetch,
+    { environmentId, input: { path: "/api/repositories" as DeliveryPath } },
+    QUIET,
+  );
+  const listed = repositories._tag === "Success" ? parseRepositories(repositories.value.body) : [];
+  const { cwd, remote, base } = moveBaseSource(board, listed);
+  if (cwd === null) return { problem: m(msg("No reachable repository folder is configured.")) };
+  if (base === null) {
+    return {
+      problem: m(
+        msg(
+          "That board names no base branch. Choose one by moving it from T3 Code on the web or desktop.",
+        ),
+      ),
+    };
+  }
+  const found = await findMoveBase(base, remote, async (cursor) => {
+    const refs = await executeAtomQuery(
+      appAtomRegistry,
+      vcsEnvironment.listRefs({ environmentId, input: { cwd, query: base, cursor, limit: 100 } }),
+      QUIET,
+    );
+    return refs._tag === "Success"
+      ? { ok: true, ...refs.value }
+      : { ok: false, problem: formatQueryError(refs.cause, m) };
+  });
+  if (found === "found") return { base };
+  if (found === "not-repo") return { problem: m(msg("This folder is not a git repository.")) };
+  if (found === "missing") {
+    return {
+      problem: m(msg`The board's base branch "${{ base }}" is missing from this repository.`),
+    };
+  }
+  return found;
 }
 
 const NATIVE_UI: TaskActionsUi = { confirmAlert, prompt, promptSecrets, done: showDone };
@@ -120,6 +180,7 @@ export function useTaskActions(input: {
       );
       return result._tag === "Success" ? result.value.body : null;
     },
+    moveBase: (board) => boardMoveBase(environmentId, board, m),
     afterSend: () => {
       input.onDone();
       // The board this environment shows, so a card the action moved is where the engine put it.
@@ -146,5 +207,7 @@ export function useTaskActions(input: {
     settleProposal: (seq: number | null, accept: boolean) =>
       void actions.settleProposal(seq, accept),
     changePerson: () => void actions.changePerson(),
+    chooseBoard: (id: string | null, title: string, boards: ReadonlyArray<MoveBoard>) =>
+      void actions.chooseBoard(id, title, boards),
   };
 }

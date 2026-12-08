@@ -2,11 +2,15 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { EllipsisIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { parseTarget, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
 import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
-import { laneMoveChoices } from "@t3tools/client-runtime/delivery/task-actions";
-import { boardChoiceKind, type MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
+import {
+  boardChoiceOffered,
+  boardChoiceStep,
+  laneMoveChoices,
+  parseMoveBoards,
+} from "@t3tools/client-runtime/delivery/task-actions";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
 import { Button } from "../ui/button";
@@ -70,35 +74,19 @@ export function TaskMenu(props: {
     props.environmentId,
     open || moving !== null ? "/api/boards" : null,
   );
-  const boards: ReadonlyArray<MoveBoard> = (
-    Array.isArray(boardsRead.body) ? boardsRead.body : []
-  ).flatMap((item: unknown) =>
-    item && typeof item === "object" && "id" in item && "title" in item
-      ? [
-          {
-            id: String(item.id),
-            title: String(item.title),
-            target: "target" in item ? parseTarget(item.target) : null,
-          },
-        ]
-      : [],
-  );
+  const boards = parseMoveBoards(boardsRead.body);
   // The board triage thinks the task belongs on.
   const suggested = task.suggestedBoard ?? card.suggestedBoard ?? null;
   const chooseBoard = (id: string | null) => {
-    if (id === card.set) return;
-    const chosen = id === null ? null : (boards.find((item) => item.id === id) ?? null);
+    const step = boardChoiceStep(task, id, boards, person);
+    if (step.kind === "here") return;
     // A board done in another repository moves the task's work there, which is confirmed first.
-    if (
-      id !== null &&
-      !["chat", "non-code"].includes(task.workflow) &&
-      boardChoiceKind(task.target?.repository ?? null, chosen) === "move"
-    ) {
+    if (step.kind === "relocate") {
       setMoving(id);
       return;
     }
     props.onProblem(null);
-    void act(`/api/tasks/${task.id}/board`, { board: id, by: person }).then((result) => {
+    void act(step.request.path, step.request.body).then((result) => {
       if (!result.ok) props.onProblem(result.why);
       props.onChanged();
     });
@@ -206,7 +194,7 @@ export function TaskMenu(props: {
               </MenuSubPopup>
             </MenuSub>
           ) : null}
-          {card.set === "qualification" ? null : (
+          {!boardChoiceOffered(card) ? null : (
             <MenuSub>
               <MenuSubTrigger data-task-board={card.set ?? ""}>
                 <span>Board</span>

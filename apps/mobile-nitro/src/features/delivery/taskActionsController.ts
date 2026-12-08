@@ -3,13 +3,16 @@ import {
   CLOSE_REASON_LIMIT,
   isCloseReasonRefusal,
 } from "@t3tools/client-runtime/delivery/delivery-board";
+import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import {
   answerRequest,
+  boardChoiceStep,
   closeRequest,
   decisionRequest,
   moveRequest,
   moveStep,
   proposalRequest,
+  relocateRequest,
   taskActionStep,
   type DecisionAction,
   type DeliveryRequest,
@@ -27,6 +30,7 @@ import {
   closeReasonMessage,
   decisionInputs,
   decisionMessage,
+  moveOutcomeWords,
   windowMinutesNow,
 } from "./taskActions.logic.ts";
 
@@ -77,6 +81,13 @@ export interface TaskActionsEnv {
   readonly act: (request: DeliveryRequest) => Promise<ActResult>;
   /** A fresh `/api/health`, read when a decision opens; null when it fails. */
   readonly readHealth: () => Promise<unknown>;
+  /**
+   * The branch a move to `board` starts its work from: the board's own base, when its repository
+   * lists it; else why it cannot move from here.
+   */
+  readonly moveBase: (
+    board: MoveBoard,
+  ) => Promise<{ readonly base: string } | { readonly problem: string }>;
   /** Reads the task and the board again, after every answer. */
   readonly afterSend: () => void;
   readonly onDiscarded: () => void;
@@ -304,8 +315,53 @@ export function createTaskActions(env: TaskActionsEnv) {
     );
   };
 
+  /** web's Board menu: a board done here places the task; one done elsewhere moves its work. */
+  const chooseBoard = async (
+    id: string | null,
+    title: string,
+    boards: ReadonlyArray<MoveBoard>,
+  ) => {
+    if (closed()) return;
+    const by = await person();
+    if (by === null) return;
+    const step = boardChoiceStep(task, id, boards, by);
+    if (step.kind === "here") return;
+    if (step.kind === "place") {
+      await send(step.request, m(msg`Moved to ${{ lane: title }}.`));
+      return;
+    }
+    if (step.board === null) return setProblem(m(msg("That board is no longer listed.")));
+    // Reading the refs can take a while: the task is busy meanwhile, so a second choice waits.
+    if (closed()) return;
+    holdTaskAction(registry, env.stateKey);
+    registry.set(stateAtom, { busy: true, problem: null });
+    let found: Awaited<ReturnType<TaskActionsEnv["moveBase"]>>;
+    try {
+      found = await env.moveBase(step.board);
+    } finally {
+      settleTaskAction(registry, env.stateKey, false);
+    }
+    if ("problem" in found) return setProblem(found.problem);
+    const to = step.board.target ? (step.board.target.title ?? step.board.target.repository) : null;
+    const from = task.target ? (task.target.title ?? task.target.repository) : null;
+    const ok = await ui.confirmAlert({
+      title: m(msg`Move #${{ number: task.number }} to ${{ board: title }}`),
+      message: [
+        moveOutcomeWords({ isDraft: task.isDraft, to, from }, m),
+        m(msg`Its work starts from ${{ base: found.base }}.`),
+      ].join("\n\n"),
+      confirmTitle: m(msg({ context: "confirm moving a task to another board" })`Move`),
+    });
+    if (!ok) return;
+    await send(
+      relocateRequest(task, { board: step.board.id, base: found.base, by }),
+      m(msg`Moved to ${{ lane: title }}.`),
+    );
+  };
+
   return {
     run: (action: string) => run(action),
+    chooseBoard,
     moveTo,
     answer,
     settleProposal,

@@ -1,6 +1,7 @@
 import { boardLaneTitle } from "@t3tools/client-runtime/delivery/board-lanes";
 import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
-import { laneMoveChoices } from "@t3tools/client-runtime/delivery/task-actions";
+import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
+import { boardChoiceOffered, laneMoveChoices } from "@t3tools/client-runtime/delivery/task-actions";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
@@ -222,6 +223,8 @@ export function taskActionMenus(
   actions: Actions,
   paused: boolean,
   m: ReturnType<typeof useMessages>,
+  /** The person's own boards; empty until they are read. */
+  boards: ReadonlyArray<MoveBoard> = [],
 ): {
   readonly menu: { readonly title: string; readonly items: ReadonlyArray<MenuItem> } | undefined;
   readonly menus: ReadonlyArray<HeaderMenu>;
@@ -262,10 +265,25 @@ export function taskActionMenus(
       onPress: () => actions.moveTo(choice, title),
     } satisfies MenuItem;
   });
+  const onBoards = boardChoiceOffered(card) && boards.length > 0;
+  const off = m(msg("Not on a board"));
+  const boardItems: MenuItem[] = onBoards
+    ? [{ id: null, title: off }, ...boards].map((board) => {
+        const here = board.id === card.set;
+        return {
+          id: `board:${board.id ?? ""}`,
+          title: board.title,
+          icon: board.id === null ? "tray" : "square.stack.3d.up",
+          selected: here,
+          disabled: here || actions.busy || paused,
+          onPress: () => actions.chooseBoard(board.id, board.title, boards),
+        };
+      })
+    : [];
   return {
     menu: { title: m(msg("What can be done with this task")), items },
-    menus:
-      lanes.length === 0
+    menus: [
+      ...(lanes.length === 0
         ? []
         : [
             {
@@ -274,7 +292,18 @@ export function taskActionMenus(
               icon: "arrow.left.arrow.right",
               items: lanes,
             },
-          ],
+          ]),
+      ...(boardItems.length === 0
+        ? []
+        : [
+            {
+              id: "board",
+              title: m(msg({ context: "menu: move a task to another board" })`Board`),
+              icon: "square.stack.3d.up",
+              items: boardItems,
+            },
+          ]),
+    ],
   };
 }
 

@@ -3,12 +3,12 @@ import { useEffect, useState } from "react";
 
 import { parseRepositories, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import {
-  deliveryRemoteOf,
   eligibleMoveBases,
+  moveBaseSource,
   moveOutcomeLine,
-  relocateBody,
   type MoveBoard,
 } from "@t3tools/client-runtime/delivery/delivery-move";
+import { relocateRequest } from "@t3tools/client-runtime/delivery/task-actions";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
 import { Button } from "../ui/button";
 import {
@@ -46,15 +46,14 @@ export function MoveTaskDialog(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const chosen = props.boards.find((item) => item.id === board) ?? null;
-  const repository = parseRepositories(repositories.body).find(
-    (entry) => entry.id === chosen?.target?.repository,
-  );
-  const cwd = repository?.path || chosen?.target?.path || null;
-  const remote = deliveryRemoteOf(repository);
+  const {
+    cwd,
+    remote,
+    base: boardBase,
+  } = moveBaseSource(chosen, parseRepositories(repositories.body));
   const key = JSON.stringify([props.environmentId, board, chosen?.target?.repository, cwd]);
   const branches = usePaginatedBranches({ environmentId: props.environmentId, cwd, query: "" });
   const eligible = eligibleMoveBases(branches.refs, remote);
-  const boardBase = chosen?.target?.base ?? null;
   const listed = boardBase !== null && eligible.includes(boardBase);
   const hasNext = branches.data?.nextCursor != null;
   const exhausted = branches.data !== null && !hasNext && !branches.isPending;
@@ -78,10 +77,8 @@ export function MoveTaskDialog(props: {
     if (!canMove || !base || busy) return;
     setBusy(true);
     setProblem(null);
-    const result = await act(
-      `/api/tasks/${task.id}/relocate`,
-      relocateBody({ board, base, by: person }),
-    );
+    const request = relocateRequest(task, { board, base, by: person });
+    const result = await act(request.path, request.body);
     setBusy(false);
     if (!result.ok) {
       setProblem(result.why);

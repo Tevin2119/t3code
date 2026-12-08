@@ -4,6 +4,8 @@ import {
   boardChoiceKind,
   deliveryRemoteOf,
   eligibleMoveBases,
+  findMoveBase,
+  moveBaseSource,
   moveOutcomeLine,
   parseSuggestedBoard,
   relocateBody,
@@ -143,5 +145,82 @@ describe("eligible move bases", () => {
       "feature/new",
     ]);
     expect(eligibleMoveBases([...refs, ...remoteRefs], null)).toEqual(["main", "feature/demo"]);
+  });
+});
+
+describe("findMoveBase", () => {
+  const local = (name: string) => ({ name, current: false, isDefault: false, worktreePath: null });
+  it("reads page after page until the base shows, and says missing once the refs run out", async () => {
+    const cursors: Array<number | undefined> = [];
+    const pages = [
+      { refs: [local("a")], nextCursor: 1 },
+      { refs: [local("release")], nextCursor: 2 },
+      { refs: [local("b")], nextCursor: null },
+    ];
+    const page = async (cursor: number | undefined) => {
+      cursors.push(cursor);
+      return { ok: true as const, isRepo: true, ...pages[cursor ?? 0]! };
+    };
+    expect(await findMoveBase("release", null, page)).toBe("found");
+    expect(cursors).toEqual([undefined, 1]);
+    expect(await findMoveBase("gone", null, page)).toBe("missing");
+  });
+  it("stops after 50 pages of a cursor that never advances, and at the last page", async () => {
+    let reads = 0;
+    const stuck = async () => {
+      reads += 1;
+      return { ok: true as const, isRepo: true, refs: [local("a")], nextCursor: 1 };
+    };
+    expect(await findMoveBase("main", null, stuck)).toBe("missing");
+    expect(reads).toBe(50);
+    reads = 0;
+    const last = async () => {
+      reads += 1;
+      return { ok: true as const, isRepo: true, refs: [local("a")], nextCursor: null };
+    };
+    expect(await findMoveBase("main", null, last)).toBe("missing");
+    expect(reads).toBe(1);
+  });
+  it("stops at a folder that is not a repository, or a failed read", async () => {
+    expect(
+      await findMoveBase("main", null, async () => ({
+        ok: true,
+        isRepo: false,
+        refs: [],
+        nextCursor: null,
+      })),
+    ).toBe("not-repo");
+    expect(await findMoveBase("main", null, async () => ({ ok: false, problem: "down" }))).toEqual({
+      problem: "down",
+    });
+  });
+});
+
+describe("moveBaseSource", () => {
+  const board = {
+    id: "b",
+    title: "B",
+    target: {
+      repository: "repo",
+      base: "main",
+      title: null,
+      path: "/fallback",
+      ok: true,
+      problem: null,
+    },
+  };
+  it("reads the repository's folder and delivery remote, and the board's base", () => {
+    const repositories = parseRepositories([
+      { id: "repo", path: "/work/repo", delivery: { mode: "remote", remote: "origin" } },
+    ]);
+    expect(moveBaseSource(board, repositories)).toEqual({
+      cwd: "/work/repo",
+      remote: "origin",
+      base: "main",
+    });
+  });
+  it("falls back to the board's own folder, and has nothing without a board", () => {
+    expect(moveBaseSource(board, [])).toEqual({ cwd: "/fallback", remote: null, base: "main" });
+    expect(moveBaseSource(null, [])).toEqual({ cwd: null, remote: null, base: null });
   });
 });

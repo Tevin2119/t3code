@@ -2,6 +2,7 @@ import type { TaskDeploymentPublication } from "@t3tools/contracts";
 import { ArrowUpRightIcon, RocketIcon } from "lucide-react";
 import { createContext, useContext, type MouseEvent } from "react";
 import { useOpenLink } from "../../browser/useOpenLink";
+import { taskDeploymentRows } from "@t3tools/client-runtime/delivery/deployments";
 import {
   taskDeploymentLabel,
   taskDeploymentStatus,
@@ -247,18 +248,7 @@ export function TaskDeploymentsPanel({ card, stale }: { card: DeliveryCard; stal
       </section>
     );
   }
-  const earlier = deployment.current.run !== card.run?.id;
-  const rows = new Map<
-    string,
-    { latest: TaskDeploymentPublication; older: TaskDeploymentPublication[] }
-  >();
-  // The current publication comes first, so it is its environment's row.
-  for (const value of [deployment.current, ...deployment.history]) {
-    const environment = value.project?.environment ?? "unknown environment";
-    const row = rows.get(environment);
-    if (row) row.older.push(value);
-    else rows.set(environment, { latest: value, older: [] });
-  }
+  const { earlier, rows } = taskDeploymentRows(deployment, card.run?.id ?? null, stale);
   return (
     <section className="flex min-w-0 flex-1 flex-col" aria-label="Task deployment status">
       {staleNotice || earlier ? (
@@ -274,19 +264,19 @@ export function TaskDeploymentsPanel({ card, stale }: { card: DeliveryCard; stal
       ) : null}
       <TaskInstances instances={deployment.current.instances} historical={stale || earlier} />
       <ul className="flex min-w-0 flex-col p-1.5">
-        {[...rows].map(([environment, row]) => (
+        {rows.map((row) => (
           <EnvironmentRow
-            key={environment}
-            environment={environment}
+            key={row.environment ?? ""}
+            environment={row.environment ?? "unknown environment"}
             latest={row.latest}
             older={row.older}
-            historical={stale || earlier || row.latest !== deployment.current}
+            historical={row.historical}
           />
         ))}
       </ul>
       <footer className="mt-auto border-t border-border/60 px-2 py-1.5 text-2xs text-muted-foreground">
-        {rows.size === 1 ? "1 environment" : `${rows.size} environments`}. Merge and qualification
-        are not deployment.
+        {rows.length === 1 ? "1 environment" : `${rows.length} environments`}. Merge and
+        qualification are not deployment.
       </footer>
     </section>
   );

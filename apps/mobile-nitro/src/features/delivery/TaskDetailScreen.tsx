@@ -6,6 +6,8 @@ import {
   type TaskView,
   type TimelineEntry,
 } from "@t3tools/client-runtime/delivery/delivery";
+import type { MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
+import { parseMoveBoards } from "@t3tools/client-runtime/delivery/task-actions";
 import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversation";
 import {
   latestPublication,
@@ -52,6 +54,8 @@ import {
   taskSeatRows,
   taskWhole,
 } from "./taskDetail.logic.ts";
+import { TaskDeploymentCard, TaskEvidenceCard } from "./TaskEvidence.tsx";
+import { taskReadingStale } from "./taskEvidence.logic.ts";
 import { TaskNeedsYou, taskActionMenus } from "./TaskNeedsYou.tsx";
 import { leaveTaskAction, taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
 import { useTaskActions } from "./useTaskActions.ts";
@@ -485,7 +489,10 @@ function TaskLoaded(props: {
   readonly environmentId: EnvironmentId;
   readonly task: TaskView;
   readonly board: string | null;
+  readonly boards: ReadonlyArray<MoveBoard>;
   readonly problem: string | null;
+  /** The reading is old or its re-read fails: its deployments are history, as on web. */
+  readonly stale: boolean;
   readonly onRefresh: () => void;
 }) {
   const theme = useTheme();
@@ -511,7 +518,7 @@ function TaskLoaded(props: {
   return (
     <TaskFrame
       title={`#${task.number}`}
-      menus={taskActionMenus(task, actions, props.problem !== null, m)}
+      menus={taskActionMenus(task, actions, props.problem !== null, m, props.boards)}
       onRefresh={props.onRefresh}
     >
       <Card key="header">
@@ -555,6 +562,8 @@ function TaskLoaded(props: {
           <Links environmentId={environmentId} task={task} links={links} />
         </View>
       ) : null}
+      <TaskDeploymentCard key="deployment" task={task} stale={props.stale} />
+      <TaskEvidenceCard key="evidence" task={task} />
       <History key="history" task={task} />
     </TaskFrame>
   );
@@ -588,6 +597,8 @@ export function TaskDetailScreen() {
     m,
   });
   const task = useMemo(() => parseTask(read.body), [read.body]);
+  const now = useNowMinuteMs();
+  const stale = taskReadingStale({ error: read.error, readAt: read.readAt, now });
   const state = taskReadState({
     pending: read.isPending,
     error: read.error,
@@ -607,7 +618,9 @@ export function TaskDetailScreen() {
         environmentId={environmentId}
         task={task}
         board={board}
+        boards={parseMoveBoards(boards.body)}
         problem={state.problem}
+        stale={stale}
         onRefresh={refresh}
       />
     );

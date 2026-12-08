@@ -10,9 +10,9 @@ import {
   deploymentRequestBody,
   deploymentActions,
   deploymentStatus,
-  parseDeployments,
   parseDeploymentCommands,
 } from "./deployments";
+import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
 
 const isProject = Schema.is(DeploymentProjectInput);
 const isAction = Schema.is(DeploymentActionInput);
