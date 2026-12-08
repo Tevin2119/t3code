@@ -1,3 +1,4 @@
+import { proposalRequest } from "@t3tools/client-runtime/delivery/task-actions";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   CheckIcon,
@@ -275,11 +276,8 @@ export function TaskEngineLog(props: {
   const settle = async (entry: TimelineEntry, accept: boolean) => {
     setBusy(true);
     setProblem(null);
-    const result = await act(`/api/tasks/${task.id}/proposals`, {
-      proposal: entry.seq,
-      accept,
-      by: person,
-    });
+    const request = proposalRequest(task, entry.seq, accept, person);
+    const result = await act(request.path, request.body);
     setBusy(false);
     if (!result.ok) setProblem(result.why);
     props.onChanged();

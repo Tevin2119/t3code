@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseCard } from "@t3tools/client-runtime/delivery/delivery";
-import { reviewedAsPart } from "./partOf.logic";
+import { reviewedAsPart } from "@t3tools/client-runtime/delivery/task-actions";
 import { actionHelp, actionLabel } from "./taskActions";
 
 const part = (partOf: unknown) =>

@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import { splitTaskActions } from "@t3tools/client-runtime/delivery/task-actions";
 import { taskPanelRef, useRightPanelStore } from "../../rightPanelStore";
 import { useDeliveryRead, useStaleReading } from "../../state/delivery";
 import type { BoardTask } from "./BoardTaskContext";
@@ -9,8 +10,6 @@ import { DecisionBar } from "./DecisionBar";
 import { useTaskActions } from "./taskActions";
 import { useTaskConversation } from "./useTaskConversation";
 import { useTaskSideChat } from "./useTaskSideChat";
-
-const PRIMARY_ACTIONS = ["approve", "reject", "publish", "submit", "deliver", "accept-artifacts"];
 
 /**
  * One board task as both its views read it: the board's left column with its facts, and the
@@ -45,8 +44,7 @@ function useBoardTaskValue(
   const discuss = useTaskSideChat(conversation.ref);
   // The task's tabs live on its thread's right panel, or on its own while it has no thread.
   const panelRef = conversation.ref ?? taskPanelRef(owner);
-  const primary = task?.actions.filter((action) => PRIMARY_ACTIONS.includes(action)) ?? [];
-  const others = task?.actions.filter((action) => !PRIMARY_ACTIONS.includes(action)) ?? [];
+  const { primary, others } = splitTaskActions(task?.actions ?? []);
   const board: BoardTask | null = taskId
     ? {
         environmentId,

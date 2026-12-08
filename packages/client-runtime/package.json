@@ -820,6 +820,10 @@
       "types": "./src/delivery/taskDetail.ts",
       "default": "./src/delivery/taskDetail.ts"
     },
+    "./delivery/task-actions": {
+      "types": "./src/delivery/taskActions.ts",
+      "default": "./src/delivery/taskActions.ts"
+    },
     "./pull-request-reviewers": {
       "types": "./src/pullRequestReviewers.ts",
       "default": "./src/pullRequestReviewers.ts"

@@ -1,3 +1,4 @@
+import { openProposal } from "@t3tools/client-runtime/delivery/task-actions";
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import { msg, useGT, useMessages } from "gt-react";
 import { ClipboardListIcon, MessagesSquareIcon, PencilIcon, RocketIcon } from "lucide-react";
@@ -436,10 +437,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
     reveal(`[data-task-section="${section}"]`);
   };
   // A proposal owed is answered on its own entry in the log.
-  const proposal = waitKindsOf(card).includes("proposal")
-    ? (task.timeline.findLast((entry) => entry.kind === "proposal" && entry.state === "open") ??
-      null)
-    : null;
+  const proposal = waitKindsOf(card).includes("proposal") ? openProposal(task) : null;
 
   // The engine's own questions are answered here; a question the lead asks in the conversation
   // is answered there, as any thread's request is.

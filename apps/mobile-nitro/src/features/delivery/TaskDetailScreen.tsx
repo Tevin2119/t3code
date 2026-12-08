@@ -14,10 +14,11 @@ import {
   shownTimeline,
   taskStageWords,
 } from "@t3tools/client-runtime/delivery/task-detail";
+import { isDecisionAction } from "@t3tools/client-runtime/delivery/task-actions";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
@@ -51,11 +52,15 @@ import {
   taskSeatRows,
   taskWhole,
 } from "./taskDetail.logic.ts";
+import { TaskNeedsYou, taskActionMenus } from "./TaskNeedsYou.tsx";
+import { useTaskActions } from "./useTaskActions.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
 
 /** web's polls: 4 s while the task shows. */
 const TASK_POLL_MS = 4_000;
+/** web's approval controls read the engine's health every 30 s. */
+const HEALTH_POLL_MS = 30_000;
 const NO_SHELL = Atom.make(null);
 
 function SectionTitle(props: { readonly children: string }) {
@@ -239,13 +244,10 @@ function Parts(props: {
   );
 }
 
-function Links(props: { readonly environmentId: EnvironmentId; readonly task: TaskView }) {
-  const theme = useTheme();
+/** The task's thread, pull request and issues, and why a thread isn't opened here. */
+function useTaskLinks(environmentId: EnvironmentId, task: TaskView) {
   const m = useMessages();
-  const navigation = useNavigation<Navigation>();
-  const { task } = props;
-  const threadTarget = useWorkflowThreadTarget(props.environmentId);
-  const openThread = useOpenWorkflowThread();
+  const threadTarget = useWorkflowThreadTarget(environmentId);
   // web's rule: the task-level link, and none for a task moved to another machine.
   const conversation = taskConversation(task);
   const thread = conversation.kind === "thread" ? threadTarget(conversation.ref) : null;
@@ -254,7 +256,7 @@ function Links(props: { readonly environmentId: EnvironmentId; readonly task: Ta
     thread?.kind === "direct" ? environmentThreadShells.threadShellAtom(thread.ref) : NO_SHELL,
   );
   const publication = latestPublication(task);
-  const pullRequest = taskPullRequestTarget(publication?.pullRequest ?? null, shell);
+  const pullRequestLink = publication?.pullRequest ?? null;
   const issues = shell?.issues ?? [];
   const threadNote =
     conversation.kind === "none" && conversation.why === "moved"
@@ -262,11 +264,37 @@ function Links(props: { readonly environmentId: EnvironmentId; readonly task: Ta
       : conversation.kind === "thread" && thread === null
         ? m(msg("This task's thread is on an environment this device can't open."))
         : null;
-  const pullRequestLink = publication?.pullRequest ?? null;
-  const hasRows = thread !== null || pullRequestLink !== null || issues.length > 0;
+  return {
+    thread,
+    shell,
+    publication,
+    pullRequestLink,
+    pullRequest: taskPullRequestTarget(pullRequestLink, shell),
+    issues,
+    threadNote,
+    hasRows: thread !== null || pullRequestLink !== null || issues.length > 0,
+  };
+}
+
+function Links(props: {
+  readonly environmentId: EnvironmentId;
+  readonly task: TaskView;
+  readonly links: ReturnType<typeof useTaskLinks>;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const navigation = useNavigation<Navigation>();
+  const openThread = useOpenWorkflowThread();
+  const { task } = props;
+  const { thread, shell, publication, pullRequestLink, pullRequest, issues, threadNote } =
+    props.links;
+  // A failed attempt's reason can run long: it is said in full under the section.
+  const publicationNote =
+    publication !== null && pullRequestLink !== null ? publicationWords(publication, m) : null;
+  const failed = publication?.state === "failed";
   return (
     <>
-      {hasRows ? (
+      {props.links.hasRows ? (
         <GroupedSection
           title={m(
             msg({ context: "a board task's linked thread, pull request and issues" })`Links`,
@@ -284,7 +312,7 @@ function Links(props: { readonly environmentId: EnvironmentId; readonly task: Ta
             <GroupedRow
               icon="arrow.triangle.pull"
               title={m(msg`Pull request #${{ number: pullRequestLink.number }}`)}
-              subtitle={publicationWords(publication, m)}
+              {...(publicationNote === null || failed ? {} : { subtitle: publicationNote })}
               {...(pullRequest === null
                 ? {}
                 : {
@@ -323,6 +351,11 @@ function Links(props: { readonly environmentId: EnvironmentId; readonly task: Ta
             />
           ))}
         </GroupedSection>
+      ) : null}
+      {failed && publicationNote !== null ? (
+        <Text fontSize={13} color={theme.danger} numberOfLines={0} layout={{ paddingLeft: 4 }}>
+          {publicationNote}
+        </Text>
       ) : null}
       {threadNote === null ? null : (
         <Text fontSize={13} color={theme.muted} numberOfLines={0} layout={{ paddingLeft: 4 }}>
@@ -403,14 +436,130 @@ function History(props: { readonly task: TaskView }) {
   );
 }
 
-/**
- * web's task view on a phone, read-only: where the task stands, what is asked, who works on it,
- * its parts, its thread, pull request and issues, and the engine's log of it.
- */
-export function TaskDetailScreen() {
+/** The screen's bar and its scrolling page, the same whether the task is read yet or not. */
+function TaskFrame(props: {
+  readonly title: string;
+  readonly menus?: ReturnType<typeof taskActionMenus>;
+  readonly onRefresh: () => void;
+  readonly children: ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <NavigationBar
+        title={{ text: props.title }}
+        {...(props.menus?.menu === undefined ? {} : { menu: props.menus.menu })}
+        {...(props.menus === undefined || props.menus.menus.length === 0
+          ? {}
+          : { menus: props.menus.menus })}
+      />
+      <ScrollPage
+        paddingTop={8}
+        paddingBottom={28}
+        paddingHorizontal={16}
+        gap={12}
+        refreshControl={{ refreshing: false, onRefresh: props.onRefresh }}
+      >
+        {props.children}
+      </ScrollPage>
+    </View>
+  );
+}
+
+/** A task that was read: where it stands, what it needs of the person, and what can be done. */
+function TaskLoaded(props: {
+  readonly environmentId: EnvironmentId;
+  readonly task: TaskView;
+  readonly board: string | null;
+  readonly problem: string | null;
+  readonly focused: boolean;
+  readonly onRefresh: () => void;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<Navigation>();
+  const { environmentId, task } = props;
+  // Whether an approvals window spares the key: read only while a decision is offered.
+  const deciding = task.actions.some(isDecisionAction);
+  const health = useDeliveryRead(environmentId, deciding ? "/api/health" : null, {
+    pollMs: HEALTH_POLL_MS,
+    polling: props.focused,
+    m,
+  });
+  const actions = useTaskActions({
+    environmentId,
+    task,
+    health: health.body,
+    onDone: () => {
+      props.onRefresh();
+      health.refresh();
+    },
+    // The draft is gone: its screen closes, as web closes its view.
+    onDiscarded: () => navigation.goBack(),
+  });
+  const links = useTaskLinks(environmentId, task);
+  const openTask = (next: { readonly id: string; readonly title: string }) =>
+    navigation.push("BoardTask", { environmentId, taskId: next.id, title: next.title });
+  const hasParts =
+    taskWhole(task) !== null || taskRelatedSections(task).some((item) => item.tasks.length > 0);
+  return (
+    <TaskFrame
+      title={`#${task.number}`}
+      menus={taskActionMenus(task, actions, m)}
+      onRefresh={props.onRefresh}
+    >
+      <Card key="header">
+        <Header task={task} board={props.board} />
+        {/* A failed refresh says so above what was read before, never silently. */}
+        {props.problem === null ? null : (
+          <Text fontSize={13} color={theme.danger} numberOfLines={0}>
+            {props.problem}
+          </Text>
+        )}
+      </Card>
+      <TaskNeedsYou key="needs-you" task={task} actions={actions} />
+      <Card key="asked">
+        <SectionTitle>
+          {m(msg({ context: "a board task's description" })`What is asked`)}
+        </SectionTitle>
+        {task.body.trim() === "" ? (
+          <Text fontSize={14} color={theme.muted}>
+            {m(msg("No description."))}
+          </Text>
+        ) : (
+          <Markdown
+            text={task.body}
+            onLinkPress={(url) => {
+              if (isWebUrl(url)) openUrl(url);
+            }}
+          />
+        )}
+        <Bullets title={m(msg("Requirements"))} items={task.requirements} />
+        <Bullets title={m(msg("Acceptance criteria"))} items={task.acceptance} />
+      </Card>
+      <Seats key="seats" task={task} />
+      {/* ScrollPage spaces every block, so a section with nothing in it is left out whole. */}
+      {hasParts ? (
+        <View key="parts" layout={{ gap: 12 }}>
+          <Parts task={task} onOpen={openTask} />
+        </View>
+      ) : null}
+      {links.hasRows || links.threadNote !== null || links.publication?.state === "failed" ? (
+        <View key="links" layout={{ gap: 8 }}>
+          <Links environmentId={environmentId} task={task} links={links} />
+        </View>
+      ) : null}
+      <History key="history" task={task} />
+    </TaskFrame>
+  );
+}
+
+/**
+ * web's task view on a phone: where the task stands, what it needs of the person and what can be
+ * done with it, who works on it, its parts, its thread, pull request and issues, and its log.
+ */
+export function TaskDetailScreen() {
+  const m = useMessages();
   const { environmentId, taskId, title } = useRoute().params as DetailRoutes["BoardTask"];
   const focused = useIsFocused();
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
@@ -433,17 +582,25 @@ export function TaskDetailScreen() {
     task,
     unreadable: m(msg("The engine's answer is not a task.")),
   });
-  const boardTitle =
-    task === null
-      ? null
-      : (parseBoardList(boards.body).find((item) => item.id === task.card.set)?.title ??
-        task.card.set);
-  const openTask = (next: { readonly id: string; readonly title: string }) =>
-    navigation.push("BoardTask", { environmentId, taskId: next.id, title: next.title });
   const refresh = () => {
     read.refresh();
     boards.refresh();
   };
+
+  if (connected && task !== null) {
+    const board =
+      parseBoardList(boards.body).find((item) => item.id === task.card.set)?.title ?? task.card.set;
+    return (
+      <TaskLoaded
+        environmentId={environmentId}
+        task={task}
+        board={board}
+        problem={state.problem}
+        focused={focused}
+        onRefresh={refresh}
+      />
+    );
+  }
 
   const body = (() => {
     if (!connected) {
@@ -462,7 +619,7 @@ export function TaskDetailScreen() {
         </>
       );
     }
-    if (task === null && state.problem !== null) {
+    if (state.problem !== null) {
       return (
         <>
           <ListMessage
@@ -478,86 +635,16 @@ export function TaskDetailScreen() {
         </>
       );
     }
-    if (task === null) {
-      return (
-        <View layout={{ alignItems: "center", paddingTop: 96 }}>
-          <ActivityIndicator layout={{ width: 24, height: 24 }} />
-        </View>
-      );
-    }
-    return null;
+    return (
+      <View layout={{ alignItems: "center", paddingTop: 96 }}>
+        <ActivityIndicator layout={{ width: 24, height: 24 }} />
+      </View>
+    );
   })();
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar title={{ text: task === null ? title : `#${task.number}` }} />
-      <ScrollPage
-        paddingTop={8}
-        paddingBottom={28}
-        paddingHorizontal={16}
-        gap={12}
-        refreshControl={{ refreshing: false, onRefresh: refresh }}
-      >
-        {body ??
-          (task === null ? null : (
-            <>
-              <Card key="header">
-                <Header task={task} board={boardTitle} />
-                {/* A failed refresh says so above what was read before, never silently. */}
-                {state.problem === null ? null : (
-                  <Text fontSize={13} color={theme.danger} numberOfLines={0}>
-                    {state.problem}
-                  </Text>
-                )}
-              </Card>
-              {/* As web's Needs you: the briefing only while the task waits on a person. */}
-              {task.brief === null || task.card.waitingOn !== "person" ? null : (
-                <Card key="brief" tone="input">
-                  <Text
-                    fontSize={14}
-                    fontWeight="semibold"
-                    color={theme.foreground}
-                    numberOfLines={0}
-                  >
-                    {task.brief.headline}
-                  </Text>
-                  {task.brief.why === null ? null : (
-                    <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
-                      {task.brief.why}
-                    </Text>
-                  )}
-                </Card>
-              )}
-              <Card key="asked">
-                <SectionTitle>
-                  {m(msg({ context: "a board task's description" })`What is asked`)}
-                </SectionTitle>
-                {task.body.trim() === "" ? (
-                  <Text fontSize={14} color={theme.muted}>
-                    {m(msg("No description."))}
-                  </Text>
-                ) : (
-                  <Markdown
-                    text={task.body}
-                    onLinkPress={(url) => {
-                      if (isWebUrl(url)) openUrl(url);
-                    }}
-                  />
-                )}
-                <Bullets title={m(msg("Requirements"))} items={task.requirements} />
-                <Bullets title={m(msg("Acceptance criteria"))} items={task.acceptance} />
-              </Card>
-              <Seats key="seats" task={task} />
-              <View key="parts" layout={{ gap: 12 }}>
-                <Parts task={task} onOpen={openTask} />
-              </View>
-              <View key="links" layout={{ gap: 8 }}>
-                <Links environmentId={environmentId} task={task} />
-              </View>
-              <History key="history" task={task} />
-            </>
-          ))}
-      </ScrollPage>
-    </View>
+    <TaskFrame title={title} onRefresh={refresh}>
+      {body}
+    </TaskFrame>
   );
 }

@@ -5,8 +5,11 @@ import {
   DeliveryEngineUpdateReceipt,
   DeliveryEngineVersions,
 } from "@t3tools/contracts";
+import { minutesLeft, parseApprovalWindow } from "@t3tools/client-runtime/delivery/task-actions";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+export { minutesLeft };
 
 const decodeCapabilities = Schema.decodeUnknownOption(DeliveryEngineCapabilities);
 const decodeLifecycleReceipt = Schema.decodeUnknownOption(DeliveryEngineLifecycleReceipt);
@@ -46,25 +49,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseApprovalWindow(value: unknown, person?: string) {
-  if (!isRecord(value) || typeof value.open !== "boolean") return null;
-  if (!value.open) return { open: false, by: null, until: null };
-  if (!Array.isArray(value.windows)) return null;
-  const windows = value.windows
-    .filter(isRecord)
-    .flatMap((entry) =>
-      typeof entry.by === "string" &&
-      typeof entry.expiresAt === "string" &&
-      Number.isFinite(Date.parse(entry.expiresAt))
-        ? [{ by: entry.by, until: entry.expiresAt }]
-        : [],
-    )
-    .sort((a, b) => Date.parse(b.until) - Date.parse(a.until));
-  if (value.windows.length > 0 && windows.length === 0) return null;
-  const window = person ? windows.find((entry) => entry.by === person) : undefined;
-  return window ? { open: true, ...window } : { open: true, by: null, until: null };
-}
-
 function parseFullAuto(value: unknown) {
   if (!isRecord(value) || typeof value.on !== "boolean") return null;
   if (!value.on) return { on: false, by: null, since: null };
@@ -76,10 +60,6 @@ function parseFullAuto(value: unknown) {
         ? value.since
         : null,
   };
-}
-
-export function minutesLeft(until: string | null, now: number): number {
-  return until ? Math.max(0, Math.ceil((Date.parse(until) - now) / 60_000)) : 0;
 }
 
 export function deliveryEngineDiagnostics(body: unknown) {

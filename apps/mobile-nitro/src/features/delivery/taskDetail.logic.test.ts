@@ -166,15 +166,25 @@ describe("taskRelatedSections", () => {
     const sections = taskRelatedSections(
       task({
         card: {
-          parts: [brief("1", "running", "implementation"), brief("2", "merged", "completed")],
+          parts: [
+            brief("1", "running", "implementation"),
+            brief("2", "merged", "completed"),
+            brief("5", "superseded", null),
+          ],
         },
-        followUps: [brief("3", "intake", "intake"), brief("4", "rejected", null)],
+        followUps: [
+          brief("3", "intake", "intake"),
+          brief("4", "rejected", null),
+          brief("6", "closed", "completed"),
+        ],
       }),
     );
     expect(sections.map((item) => [item.section, item.tasks.map((brief) => brief.id)])).toEqual([
       ["parts", ["1"]],
       ["follow-ups", ["3"]],
       ["completed-parts", ["2"]],
+      ["completed-follow-ups", ["6"]],
+      ["previous-parts", ["5"]],
       ["closed-follow-ups", ["4"]],
     ]);
   });
