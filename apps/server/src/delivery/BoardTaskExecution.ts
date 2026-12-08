@@ -574,15 +574,6 @@ export const make = Effect.gen(function* () {
               worktreePath: current.worktree,
             }),
           );
-        if (current.access === "read-only" && shell.thread.runtimeMode !== "approval-required")
-          yield* local(
-            threads.dispatch({
-              type: "thread.runtime-mode.set",
-              commandId: briefSetupCommandId(current.id, "mode"),
-              threadId,
-              runtimeMode: "approval-required",
-            }),
-          );
         yield* local(
           threads.dispatch({
             type: "message.dispatch",

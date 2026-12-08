@@ -523,12 +523,12 @@ it.effect("sends the brief in the engine's worktree, then reports the plan and t
     assert.lengthOf(store.sent(), 0);
     person.status = "completed";
     yield* execution.reconcile();
+    // A read-only brief keeps full access: its harness never stops to ask.
     assert.deepEqual(store.kinds("thread.metadata.update", "thread.runtime-mode.set"), [
       "thread.metadata.update",
-      "thread.runtime-mode.set",
     ]);
     assert.equal(store.threads.get(THREAD)!.worktreePath, "/work/run-1");
-    assert.equal(store.threads.get(THREAD)!.runtimeMode, "approval-required");
+    assert.equal(store.threads.get(THREAD)!.runtimeMode, "full-access");
     const [brief] = store.sent();
     if (brief === undefined) throw new Error("Expected the brief");
     assert.equal(brief.messageId, briefMessageId("att-plan"));
@@ -652,7 +652,7 @@ it.effect.each(["a run that holds it ends", "this server restarts"] as const)(
       yield* execution.reconcile();
       assert.equal(engine.attempts.get("att-plan")!.state, "completed");
       assert.equal(store.threads.get(THREAD)!.worktreePath, "/work/run-1");
-      assert.equal(store.threads.get(THREAD)!.runtimeMode, "approval-required");
+      assert.equal(store.threads.get(THREAD)!.runtimeMode, "full-access");
       person.status = "completed";
       // The engine lists no finished attempt: what is owed is read from the thread alone.
       engine.attempts.clear();

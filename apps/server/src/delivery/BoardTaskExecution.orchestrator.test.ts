@@ -539,7 +539,7 @@ it.effect("gives the thread back its folder and mode after a person's turn ends"
         assert.lengthOf(turnsOf(THREAD), 1, "the brief runs");
         let thread = (yield* orchestrator.getThreadProjection(THREAD)).thread;
         assert.equal(thread.worktreePath, cwd);
-        assert.equal(thread.runtimeMode, "approval-required");
+        assert.equal(thread.runtimeMode, "full-access");
         yield* answer(turnsOf(THREAD)[0]!, '{"approach":"Ship it"}');
         yield* settle;
         // A person writes as the plan ends, before T3's next pass: their turn holds the thread.
