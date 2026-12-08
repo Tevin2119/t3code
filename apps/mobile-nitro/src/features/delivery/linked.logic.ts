@@ -54,6 +54,23 @@ export function parseLinkedMenuId(
 export const LINKED_RETRY_ID = ["linked-retry"].join(SEPARATOR);
 
 /**
+ * What a Board-menu choice is. Only a local board's id is saved as the chosen board: the retry
+ * row and any linked row, even one that does not parse, never reach it.
+ */
+export function boardMenuSelection(
+  id: string,
+):
+  | { readonly kind: "retry-linked" }
+  | { readonly kind: "linked"; readonly peerEnvironmentId: string; readonly boardId: string | null }
+  | { readonly kind: "board"; readonly id: string }
+  | { readonly kind: "none" } {
+  if (id === LINKED_RETRY_ID) return { kind: "retry-linked" };
+  const linked = parseLinkedMenuId(id);
+  if (linked !== null) return { kind: "linked", ...linked };
+  return id.includes(SEPARATOR) ? { kind: "none" } : { kind: "board", id };
+}
+
+/**
  * The board picker's linked machines, each under its own name: its shared boards, or one row
  * saying why none can be read, which opens the machine to say so in full. A failed read of the
  * machines themselves is one row that tries again.

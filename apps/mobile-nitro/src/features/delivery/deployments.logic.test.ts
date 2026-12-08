@@ -3,6 +3,7 @@ import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deploymentProjects,
+  deploymentsUnavailable,
   deploymentStatusWarns,
   deploymentStatusWords,
   shortCommit,
@@ -63,5 +64,15 @@ describe("the deployments screen", () => {
     ).toBe("Live: release #4 · abc");
     expect(shortCommit(sha("c"))).toBe("cccccccccc");
     expect(shortCommit(null)).toBeNull();
+  });
+  it("says runtime status is unavailable for a failed, stale or problem-reporting reading", () => {
+    const now = Date.parse("2026-12-08T06:01:00Z");
+    const fresh = "2026-12-08T06:01:10Z";
+    const base = { error: null, readAt: fresh, problem: null, now };
+    expect(deploymentsUnavailable(base)).toBe(false);
+    expect(deploymentsUnavailable({ ...base, error: "down" })).toBe(true);
+    expect(deploymentsUnavailable({ ...base, problem: "engine says no" })).toBe(true);
+    expect(deploymentsUnavailable({ ...base, readAt: "2026-12-08T06:00:00Z" })).toBe(true);
+    expect(deploymentsUnavailable({ ...base, readAt: null })).toBe(true);
   });
 });

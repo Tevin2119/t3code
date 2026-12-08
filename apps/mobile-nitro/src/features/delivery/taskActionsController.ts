@@ -331,7 +331,16 @@ export function createTaskActions(env: TaskActionsEnv) {
       return;
     }
     if (step.board === null) return setProblem(m(msg("That board is no longer listed.")));
-    const found = await env.moveBase(step.board);
+    // Reading the refs can take a while: the task is busy meanwhile, so a second choice waits.
+    if (closed()) return;
+    holdTaskAction(registry, env.stateKey);
+    registry.set(stateAtom, { busy: true, problem: null });
+    let found: Awaited<ReturnType<TaskActionsEnv["moveBase"]>>;
+    try {
+      found = await env.moveBase(step.board);
+    } finally {
+      settleTaskAction(registry, env.stateKey, false);
+    }
     if ("problem" in found) return setProblem(found.problem);
     const to = step.board.target ? (step.board.target.title ?? step.board.target.repository) : null;
     const from = task.target ? (task.target.title ?? task.target.repository) : null;

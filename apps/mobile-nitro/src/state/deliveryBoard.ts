@@ -11,6 +11,7 @@ import { deliveryBoardEnabled } from "../features/delivery/board.logic.ts";
 import type { MessageResolver } from "../i18n/messages.ts";
 import { currentAppState } from "../platform/deviceSignals.ts";
 import { deliveryEnvironment } from "./delivery.ts";
+import { deliveryReadValue } from "./deliveryRead.logic.ts";
 import { formatQueryError } from "./forge.ts";
 import { serverEnvironment } from "./server.ts";
 import { workspaceConnections } from "./threadList.ts";
@@ -61,11 +62,11 @@ export function useDeliveryRead(
   }, [atom, path, pollMs, polling, refresh]);
   const failure =
     result._tag === "Failure" ? Option.getOrNull(Cause.findErrorOption(result.cause)) : null;
-  const value = AsyncResult.getOrElse(result, () => null);
+  const { body, readAt } = deliveryReadValue(result);
   return {
-    body: value?.body ?? null,
+    body,
     /** When the server read the engine: what web's stale check compares against. */
-    readAt: value?.readAt ?? null,
+    readAt,
     error: result._tag === "Failure" ? formatQueryError(result.cause, options.m) : null,
     /** web's split: the engine is down, or the read was refused for another reason. */
     unreachable: result._tag === "Failure" && deliveryReadDiagnostic(failure) === "unreachable",

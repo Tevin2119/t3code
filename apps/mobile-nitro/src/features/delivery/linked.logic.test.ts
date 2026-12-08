@@ -2,6 +2,7 @@ import type { LinkedBoardsLink } from "@t3tools/client-runtime/delivery/linked-b
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  boardMenuSelection,
   LINKED_RETRY_ID,
   linkedBoardCounts,
   linkedMenuId,
@@ -51,6 +52,16 @@ describe("the board picker's linked machines", () => {
     ]);
     expect(linkedMenuItems([link({ boards: [board("web")] })], true, mFallback)).toHaveLength(2);
     expect(parseLinkedMenuId(LINKED_RETRY_ID)).toBeNull();
+  });
+  it("never takes the retry row or a linked row for a board to save", () => {
+    expect(boardMenuSelection(LINKED_RETRY_ID)).toEqual({ kind: "retry-linked" });
+    expect(boardMenuSelection(linkedMenuId("peer", "web"))).toEqual({
+      kind: "linked",
+      peerEnvironmentId: "peer",
+      boardId: "web",
+    });
+    expect(boardMenuSelection(linkedMenuId("", "web"))).toEqual({ kind: "none" });
+    expect(boardMenuSelection("web")).toEqual({ kind: "board", id: "web" });
   });
   it("tells a linked board's id from a local board's", () => {
     expect(parseLinkedMenuId(linkedMenuId("peer", "web"))).toEqual({

@@ -23,6 +23,7 @@ function harness(input: {
   readonly health?: unknown;
   readonly task?: Record<string, unknown>;
   readonly base?: { readonly base: string } | { readonly problem: string };
+  readonly moveBase?: () => Promise<{ readonly base: string } | { readonly problem: string }>;
 }) {
   const registry = AtomRegistry.make();
   const gate = { allowed: true, paused: false };
@@ -66,7 +67,7 @@ function harness(input: {
       return answers.shift() ?? { ok: true };
     },
     readHealth: async () => input.health ?? null,
-    moveBase: async () => input.base ?? { base: "main" },
+    moveBase: input.moveBase ?? (async () => input.base ?? { base: "main" }),
     afterSend: () => {
       refreshed += 1;
     },
@@ -202,6 +203,32 @@ describe("useTaskActions' flow", () => {
           body: { board: "other", base: "main", by: "Sam" },
         },
       ]);
+    });
+    it("holds the task busy while it reads the refs, so a second choice starts nothing", async () => {
+      let reads = 0;
+      let answer: (found: { readonly base: string }) => void = () => {};
+      const h = harness({
+        key: "reading-refs",
+        card: { set: "here" },
+        task: inRepoA,
+        moveBase: () => {
+          reads += 1;
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        },
+      });
+      const first = h.actions.chooseBoard("other", "Other", boards);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.state().busy).toBe(true);
+      await h.actions.chooseBoard("other", "Other", boards);
+      expect(reads).toBe(1);
+      answer({ base: "main" });
+      await first;
+      expect(h.state().busy).toBe(false);
+      expect(h.sent).toHaveLength(1);
+      releaseTaskAction("reading-refs");
     });
     it("sends nothing when the move is cancelled at its confirmation", async () => {
       const h = harness({

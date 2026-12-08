@@ -37,7 +37,7 @@ import {
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
-import { LINKED_RETRY_ID, linkedMenuItems, parseLinkedMenuId } from "./linked.logic.ts";
+import { boardMenuSelection, linkedMenuItems } from "./linked.logic.ts";
 import { useLinkedBoards } from "./useLinkedDelivery.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
@@ -204,9 +204,10 @@ export function BoardScreen() {
                   ...linkedItems.map((item) => ({ ...item, on: false })),
                 ],
                 onSelect: (id: string) => {
-                  if (id === LINKED_RETRY_ID) return linked.refresh();
-                  const linkedBoard = parseLinkedMenuId(id);
-                  if (linkedBoard === null) return chooseBoard(id);
+                  const linkedBoard = boardMenuSelection(id);
+                  if (linkedBoard.kind === "retry-linked") return linked.refresh();
+                  if (linkedBoard.kind === "board") return chooseBoard(linkedBoard.id);
+                  if (linkedBoard.kind === "none") return;
                   const machine = linkedItems.find((item) => item.id === id);
                   navigation.push("LinkedBoard", {
                     environmentId,

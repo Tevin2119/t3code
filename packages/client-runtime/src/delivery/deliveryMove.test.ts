@@ -165,6 +165,22 @@ describe("findMoveBase", () => {
     expect(cursors).toEqual([undefined, 1]);
     expect(await findMoveBase("gone", null, page)).toBe("missing");
   });
+  it("stops after 50 pages of a cursor that never advances, and at the last page", async () => {
+    let reads = 0;
+    const stuck = async () => {
+      reads += 1;
+      return { ok: true as const, isRepo: true, refs: [local("a")], nextCursor: 1 };
+    };
+    expect(await findMoveBase("main", null, stuck)).toBe("missing");
+    expect(reads).toBe(50);
+    reads = 0;
+    const last = async () => {
+      reads += 1;
+      return { ok: true as const, isRepo: true, refs: [local("a")], nextCursor: null };
+    };
+    expect(await findMoveBase("main", null, last)).toBe("missing");
+    expect(reads).toBe(1);
+  });
   it("stops at a folder that is not a repository, or a failed read", async () => {
     expect(
       await findMoveBase("main", null, async () => ({

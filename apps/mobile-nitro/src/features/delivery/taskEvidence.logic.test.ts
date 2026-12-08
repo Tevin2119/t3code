@@ -2,7 +2,7 @@ import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import { moveOutcomeWords } from "./taskActions.logic.ts";
-import { evidenceFacts } from "./taskEvidence.logic.ts";
+import { evidenceFacts, taskReadingStale } from "./taskEvidence.logic.ts";
 
 describe("the task's run and evidence", () => {
   it("lists the run, what it proved and each decision with whether it stands", () => {
@@ -25,6 +25,15 @@ describe("the task's run and evidence", () => {
   });
   it("has nothing to show before a run", () => {
     expect(evidenceFacts(parseTask({ id: "t1", card: { id: "t1" } })!, mFallback)).toEqual([]);
+  });
+});
+
+describe("a task's deployment reading", () => {
+  it("is stale when old or when its re-read fails, as web's board.stale", () => {
+    const now = Date.parse("2026-12-08T06:01:00Z");
+    expect(taskReadingStale({ error: null, readAt: "2026-12-08T06:01:05Z", now })).toBe(false);
+    expect(taskReadingStale({ error: "down", readAt: "2026-12-08T06:01:05Z", now })).toBe(true);
+    expect(taskReadingStale({ error: null, readAt: "2026-12-08T06:00:00Z", now })).toBe(true);
   });
 });
 

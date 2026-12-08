@@ -1,7 +1,17 @@
-import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import { isStaleReading, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { msg } from "gt-i18n";
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { shortCommit } from "./deployments.logic.ts";
+
+/**
+ * web's board.stale for a task's deployments: its reading is old or its re-read fails, so what it
+ * says is history, not current evidence. `now` is the minute clock.
+ */
+export const taskReadingStale = (input: {
+  readonly error: string | null;
+  readonly readAt: string | null;
+  readonly now: number;
+}) => input.error !== null || isStaleReading(input.readAt, input.now);
 
 /** web's instance badge: the task on one instance of its repository. */
 export function instanceWords(state: "live" | "waiting" | "absent", m: MessageResolver): string {

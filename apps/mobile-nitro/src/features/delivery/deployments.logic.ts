@@ -1,3 +1,4 @@
+import { isStaleReading } from "@t3tools/client-runtime/delivery/delivery";
 import {
   deploymentStatusOf,
   liveReleaseOf,
@@ -71,4 +72,18 @@ export function deploymentProjects(snapshot: DeploymentsSnapshot, unavailable: b
       more: Math.max(0, candidates.length - RECENT),
     };
   });
+}
+
+/**
+ * web's DeploymentsPage: runtime status is unavailable while the read fails, its reading is
+ * stale, or the engine reports a problem. `now` is the minute clock, so staleness shows within a
+ * minute rather than web's five seconds.
+ */
+export function deploymentsUnavailable(input: {
+  readonly error: string | null;
+  readonly readAt: string | null;
+  readonly problem: string | null | undefined;
+  readonly now: number;
+}): boolean {
+  return input.error !== null || isStaleReading(input.readAt, input.now) || !!input.problem;
 }
