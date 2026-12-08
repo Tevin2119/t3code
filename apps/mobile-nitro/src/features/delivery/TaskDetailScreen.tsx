@@ -496,8 +496,11 @@ function TaskLoaded(props: {
     environmentId,
     task,
     onDone: props.onRefresh,
-    // The draft is gone: its screen closes, as web closes its view.
-    onDiscarded: () => navigation.goBack(),
+    // The draft is gone: its screen closes, as web closes its view. A late answer after
+    // the person already left must not pop whatever screen is on top now.
+    onDiscarded: () => {
+      if (navigation.isFocused()) navigation.goBack();
+    },
     paused: props.problem !== null,
   });
   const links = useTaskLinks(environmentId, task);
