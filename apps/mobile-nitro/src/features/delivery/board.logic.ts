@@ -35,6 +35,18 @@ export function chosenBoardSet(
   return boardSetOf("");
 }
 
+/** A remembered board a successful listing no longer has, so the saved choice is cleared. */
+export const rememberedBoardGone = (
+  saved: Readonly<Record<string, string>>,
+  environmentId: string,
+  listed: ReadonlyArray<{ readonly id: string }> | null,
+): boolean => {
+  const remembered = saved[environmentId];
+  return (
+    remembered !== undefined && listed !== null && !listed.some((set) => set.id === remembered)
+  );
+};
+
 /** The saved choices with this environment's board replaced; the default is not stored. */
 export function withBoardChoice(
   saved: Readonly<Record<string, string>>,
@@ -121,6 +133,10 @@ const DRIVER_BY_HARNESS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(DELIVERY_HARNESS_BY_DRIVER).map(([driver, harness]) => [harness, driver]),
 );
 
+/** The T3 provider driver an engine harness runs, for its icon; null for one T3 does not know. */
+export const harnessDriver = (harness: string | null): string | null =>
+  harness === null ? null : (DRIVER_BY_HARNESS[harness] ?? null);
+
 /** The seat shown on a card, working before held, and its T3 provider driver for the icon. */
 export function cardSeatDriver(card: Pick<DeliveryCard, "workers">): {
   readonly seat: string;
@@ -128,8 +144,5 @@ export function cardSeatDriver(card: Pick<DeliveryCard, "workers">): {
 } | null {
   const worker = seatsAtWork(card)[0] ?? card.workers[0];
   if (worker === undefined) return null;
-  return {
-    seat: worker.seat,
-    driver: worker.harness === null ? null : (DRIVER_BY_HARNESS[worker.harness] ?? null),
-  };
+  return { seat: worker.seat, driver: harnessDriver(worker.harness) };
 }

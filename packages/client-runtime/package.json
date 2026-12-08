@@ -816,6 +816,10 @@
       "types": "./src/delivery/taskConversation.ts",
       "default": "./src/delivery/taskConversation.ts"
     },
+    "./delivery/task-detail": {
+      "types": "./src/delivery/taskDetail.ts",
+      "default": "./src/delivery/taskDetail.ts"
+    },
     "./pull-request-reviewers": {
       "types": "./src/pullRequestReviewers.ts",
       "default": "./src/pullRequestReviewers.ts"

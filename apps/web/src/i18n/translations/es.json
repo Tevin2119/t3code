@@ -23623,5 +23623,15 @@
     ]
   ],
   "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
-  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "1d6248cce88a81ca": [
+    "La publicación falló (intento ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". No se fusionó nada."
+  ],
+  "44989c4bcbee3faa": "Fusionado en el servidor del repositorio.",
+  "cd723514daea232d": "Cerrado en el servidor del repositorio sin fusionar.",
+  "bd02d8f07802a6d1": "Abierto para revisión. La fusión se hace en el servidor del repositorio, no la hace el equipo."
 }

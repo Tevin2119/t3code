@@ -945,7 +945,7 @@ export const waitingWords = (reason: string | null): string =>
 
 /**
  * The engine's link from a task to the conversation its lead runs it in (`boardThread`, engine
- * spec 6a). The names are the engine's. Only `lib/taskConversation` reads it.
+ * spec 6a). The names are the engine's. Only `delivery/taskConversation` reads it.
  */
 export interface BoardThreadLink {
   readonly environmentId: string;
@@ -1839,7 +1839,7 @@ export interface TaskView {
   readonly target: DeliveryTarget | null;
   /** The board triage thinks it belongs on, as on its card. Older engines omit it. */
   readonly suggestedBoard?: SuggestedBoard | null;
-  /** The conversation the board's lead runs this task in. Read through `lib/taskConversation`. */
+  /** The conversation the board's lead runs this task in. Read through `delivery/taskConversation`. */
   readonly boardThread: BoardThreadLink | null;
   readonly conversationMirrorEnvironment?: string | null;
   /**

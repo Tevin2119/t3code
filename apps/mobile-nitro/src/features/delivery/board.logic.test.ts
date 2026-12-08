@@ -16,6 +16,7 @@ import {
   chosenBoardSet,
   deliveryBoardEnabled,
   laneLabel,
+  rememberedBoardGone,
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
@@ -166,5 +167,18 @@ describe("malformed engine payloads", () => {
   it("names an unnamed lane", () => {
     expect(laneLabel(lane("", 1), mFallback)).toBe("Other");
     expect(laneLabel(lane("queue", 1), mFallback)).toBe("Queue");
+  });
+});
+
+describe("rememberedBoardGone", () => {
+  const listed = [{ id: "unsorted" }, { id: "launch" }];
+  it.each([
+    ["nothing remembered", {}, listed, false],
+    ["remembered and listed", { env: "launch" }, listed, false],
+    ["remembered before the first read", { env: "launch" }, null, false],
+    ["remembered but dropped from a listing", { env: "gone" }, listed, true],
+    ["dropped for another environment only", { other: "gone" }, listed, false],
+  ])("%s", (_case, saved, sets, gone) => {
+    expect(rememberedBoardGone(saved, "env", sets)).toBe(gone);
   });
 });

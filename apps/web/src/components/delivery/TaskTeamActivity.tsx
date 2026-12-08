@@ -8,6 +8,7 @@ import {
 import { msg, useMessages } from "gt-react";
 
 import type { CouncilSeat, TaskView } from "@t3tools/client-runtime/delivery/delivery";
+import { councilSeatModel } from "@t3tools/client-runtime/delivery/task-detail";
 import { TASK_PIPELINE_STAGES, taskPipelineStage } from "../../lib/deliveryPipeline";
 import { driverOfHarness, entryForHarness } from "../../lib/deliverySeats";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -102,7 +103,6 @@ export function SeatThreadRow(props: {
   const trigger = useSideThreadTrigger();
   // A step T3's restart cut short never reads as running, even while the engine runs it again.
   const status = seat.cutByT3 ? "interrupted" : seatStatus(seat.activity);
-  const actualModel = seat.attestedModel?.model ?? seat.actualModel;
   const harness = seat.attestedModel?.harness ?? seat.harness;
   const entry = entryForHarness(catalog.entries, harness);
   const provider = catalog.providers.find((item) => item.instanceId === entry?.instanceId);
@@ -170,7 +170,7 @@ export function SeatThreadRow(props: {
         <ThreadHoverCardPopup side="left">
           <SubagentTooltipContent
             title={seat.seat}
-            model={actualModel ?? seat.requestedModel}
+            model={councilSeatModel(seat)}
             providerInstanceId={entry?.instanceId ?? (seat.harness as ProviderInstanceId)}
             origin="provider_native"
             provider={provider}

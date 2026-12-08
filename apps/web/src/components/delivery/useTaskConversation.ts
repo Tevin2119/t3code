@@ -69,7 +69,7 @@ export function useOpenSeatThread(host: ScopedThreadRef | null) {
 /**
  * The task's conversation for the task view: what the centre shows, and the seats' own
  * conversations, which open as the task thread's subagent rows do. Everything the engine does not
- * tell us yet is read through `lib/taskConversation`, so this is the only hook the view needs.
+ * tell us yet is read through `delivery/taskConversation`, so this is the only hook the view needs.
  */
 export function useTaskConversation(task: TaskView | null) {
   const conversation = task ? taskConversation(task) : ({ kind: "none", why: "unlinked" } as const);

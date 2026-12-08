@@ -23694,5 +23694,15 @@
     ]
   ],
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung."
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "1d6248cce88a81ca": [
+    "Veröffentlichen fehlgeschlagen (Versuch ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Nichts wurde gemergt."
+  ],
+  "44989c4bcbee3faa": "Auf dem Repository-Host gemergt.",
+  "cd723514daea232d": "Auf dem Repository-Host ohne Merge geschlossen.",
+  "bd02d8f07802a6d1": "Offen zur Prüfung. Gemergt wird auf dem Repository-Host, nicht vom Team."
 }

@@ -10,7 +10,7 @@ import {
   SendIcon,
   UserIcon,
 } from "lucide-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import {
@@ -31,7 +31,11 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { relatedTaskGroups } from "./relatedTaskGroups";
+import {
+  latestPublication,
+  publicationWords,
+  relatedTaskGroups,
+} from "@t3tools/client-runtime/delivery/task-detail";
 
 const PRIORITY_TONE: Record<TaskPriority, string> = {
   urgent: "bg-red-500/15 text-red-700 dark:text-red-300",
@@ -449,7 +453,8 @@ export function Row(props: { readonly label: string; readonly children: ReactNod
  */
 export function PublicationRows(props: { readonly task: TaskView }) {
   const { task } = props;
-  const publication = task.publications.at(-1) ?? null;
+  const m = useMessages();
+  const publication = latestPublication(task);
   const url = publication?.pullRequest?.url ?? null;
   const external = url !== null && /^https?:\/\//.test(url);
   const said =
@@ -463,15 +468,7 @@ export function PublicationRows(props: { readonly task: TaskView }) {
           : task.publishing.enabled
             ? "None yet. One is opened when a person approves the tested commit."
             : `None. ${task.publishing.why ?? ""}`
-      : publication.state === "failed"
-        ? `Publishing failed (attempt ${publication.attempts}): ${publication.error ?? "no reason given"}. Nothing was merged.`
-        : publication.state === "merged"
-          ? "Merged on the repository host."
-          : publication.state === "closed"
-            ? "Closed on the repository host without a merge."
-            : publication.state === "pr-open"
-              ? "Open for review. Merging is done on the repository host, not by the team."
-              : `${publication.state}.`;
+      : publicationWords(publication, m);
   return (
     <>
       <Row label="Pull request">

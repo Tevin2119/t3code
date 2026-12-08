@@ -7,6 +7,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages, type MessageResolver } from "../../i18n/messages.ts";
+import { deliveryBoardsSettingsRow } from "../delivery/BoardsScreen.tsx";
 import {
   NAVIGATION_TAB_SETTINGS_LABELS,
   overflowNavigationTabs,
@@ -390,6 +391,7 @@ function settingsSections(input: {
           ],
           open: openPage("ScheduledTasks"),
         },
+        deliveryBoardsSettingsRow(m),
       ],
     },
     {
