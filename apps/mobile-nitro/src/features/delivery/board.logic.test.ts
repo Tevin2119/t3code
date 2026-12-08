@@ -3,13 +3,19 @@ import type {
   DeliveryLane,
   DeliveryWorker,
 } from "@t3tools/client-runtime/delivery/delivery";
+import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   boardLanesPath,
+  boardMenuItems,
+  boardRefusedAsGone,
+  cardAge,
   cardSeatDriver,
+  cardStateLabel,
   chosenBoardSet,
   deliveryBoardEnabled,
+  laneLabel,
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
@@ -45,13 +51,14 @@ describe("deliveryBoardEnabled", () => {
 });
 
 describe("chosenBoardSet", () => {
-  const listed = [{ id: "unsorted" }, { id: "pilot" }];
+  const listed = [{ id: "unsorted" }, { id: "launch" }];
   it.each([
     ["nothing remembered", {}, listed, "unsorted"],
-    ["remembered and listed", { env: "pilot" }, listed, "pilot"],
-    ["remembered before the first read", { env: "pilot" }, null, "pilot"],
+    ["remembered and listed", { env: "launch" }, listed, "launch"],
+    ["remembered before the first read", { env: "launch" }, null, "launch"],
     ["remembered but removed", { env: "gone" }, listed, "unsorted"],
-    ["remembered for another environment", { other: "pilot" }, listed, "unsorted"],
+    ["remembered for another environment", { other: "launch" }, listed, "unsorted"],
+    ["web's retired pilot board", { env: "pilot" }, null, "unsorted"],
   ])("%s", (_case, saved, sets, expected) => {
     expect(chosenBoardSet(saved, "env", sets)).toBe(expected);
   });
@@ -100,4 +107,64 @@ describe("cardSeatDriver", () => {
 
 it("reads the chosen board on web's default view", () => {
   expect(boardLanesPath("pilot work")).toBe("/api/lanes?view=development&set=pilot%20work");
+});
+
+describe("a remembered board the engine no longer has", () => {
+  it.each([
+    ["the engine refuses the board", 'no board "launch"', "launch", true],
+    ["the default board is never reset", 'no board "unsorted"', "unsorted", false],
+    ["another refusal", "Delivery engine not reachable", "launch", false],
+    ["no error", null, "launch", false],
+  ])("%s", (_case, error, set, reset) => {
+    expect(boardRefusedAsGone(error, set)).toBe(reset);
+  });
+
+  it("keeps the title menu while a remembered board is shown, listed or not", () => {
+    expect(boardMenuItems(null, "launch")?.map((item) => item.id)).toEqual(["unsorted", "launch"]);
+    expect(boardMenuItems([{ id: "unsorted", title: "Unsorted" }], "unsorted")).toBeNull();
+    expect(
+      boardMenuItems(
+        [
+          { id: "unsorted", title: "Unsorted" },
+          { id: "pilot", title: "Pilot" },
+        ],
+        "unsorted",
+      )?.map((item) => item.title),
+    ).toEqual(["Unsorted", "Pilot"]);
+  });
+});
+
+describe("cardStateLabel", () => {
+  const card = (patch: Partial<Parameters<typeof cardStateLabel>[0]>) => ({
+    workers: [],
+    stage: null,
+    waitingOn: null,
+    state: "intake",
+    ...patch,
+  });
+  it.each([
+    ["a seat at work", card({ workers: [worker({})], stage: "build" }), "Working: build"],
+    ["at a stage with the team", card({ waitingOn: "team", stage: "review" }), "At review"],
+    ["with the team", card({ waitingOn: "team" }), "With the team"],
+    ["waiting on a person", card({ waitingOn: "person" }), "Waiting on you"],
+    ["waiting on the clock", card({ waitingOn: "clock" }), "Waiting to try again"],
+    ["closed, waiting on nothing", card({ state: "completed" }), "completed"],
+  ])("%s", (_case, input, label) => {
+    expect(cardStateLabel(input, mFallback)).toBe(label);
+  });
+});
+
+describe("malformed engine payloads", () => {
+  it("shows no age for a card without a readable time", () => {
+    expect(cardAge("", 0, mFallback)).toBeNull();
+    expect(cardAge("yesterday", 0, mFallback)).toBeNull();
+    expect(
+      cardAge("2026-12-01T00:00:00.000Z", Date.parse("2026-12-01T00:05:00.000Z"), mFallback),
+    ).toBe("5m");
+  });
+
+  it("names an unnamed lane", () => {
+    expect(laneLabel(lane("", 1), mFallback)).toBe("Other");
+    expect(laneLabel(lane("queue", 1), mFallback)).toBe("Queue");
+  });
 });

@@ -1,4 +1,5 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversation";
 import { msg } from "gt-i18n";
 import { useMemo } from "react";
 import { useRoute } from "nitro-ui-navigation";
@@ -39,8 +40,13 @@ export function BoardTaskSheet() {
   // The thread replaces this sheet, so back returns to the board.
   const threadTarget = useWorkflowThreadTarget(environmentId);
   const openThread = useOpenWorkflowThread("replace");
-  const link = task?.card.boardThread ?? null;
-  const thread = link === null ? null : threadTarget(link);
+  // web's rule: the task-level link, and none for a task moved to another machine.
+  const conversation = task === null ? null : taskConversation(task);
+  const thread = conversation?.kind === "thread" ? threadTarget(conversation.ref) : null;
+  // A body the engine sent that is not a task reads as a failure, not as still loading.
+  const problem =
+    read.error ??
+    (read.body !== null && task === null ? m(msg("The task could not be read.")) : null);
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.sheet }}>
@@ -62,8 +68,12 @@ export function BoardTaskSheet() {
             {task?.title ?? title}
           </Text>
           {task === null ? (
-            <Text fontSize={14} color={read.error === null ? theme.muted : theme.danger}>
-              {read.error ?? m(msg("Loading…"))}
+            <Text
+              fontSize={14}
+              color={problem === null ? theme.muted : theme.danger}
+              numberOfLines={0}
+            >
+              {problem ?? m(msg("Loading…"))}
             </Text>
           ) : task.body.trim() === "" ? (
             <Text fontSize={14} color={theme.muted}>
@@ -78,7 +88,11 @@ export function BoardTaskSheet() {
             />
           )}
         </Card>
-        {link === null ? null : thread === null ? (
+        {conversation?.kind === "none" && conversation.why === "moved" ? (
+          <Text key="thread" fontSize={13} color={theme.muted} numberOfLines={0}>
+            {m(msg("This task is worked on another machine, so its thread isn't opened here."))}
+          </Text>
+        ) : conversation?.kind !== "thread" ? null : thread === null ? (
           <Text key="thread" fontSize={13} color={theme.muted} numberOfLines={0}>
             {m(msg("This task's thread is on an environment this device can't open."))}
           </Text>

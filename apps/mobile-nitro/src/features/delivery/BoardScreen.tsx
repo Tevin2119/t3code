@@ -1,93 +1,54 @@
 import { useAtomValue } from "@effect/atom-react";
-import { boardLaneTitle, regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
+import { regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
 import { parseBoard, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
+import { boardSetOf } from "@t3tools/client-runtime/delivery/delivery-board";
 import { msg } from "gt-i18n";
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useDeliveryBoardEnabled, useDeliveryRead } from "../../state/deliveryBoard.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
-import { ChipRow } from "../../ui/MenuChips.tsx";
+import { ButtonChip, ChipRow } from "../../ui/MenuChips.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
-import { relativeTime } from "../home/threadRowStatus.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
   boardLanesPath,
+  boardMenuItems,
+  boardRefusedAsGone,
+  cardAge,
   cardSeatDriver,
+  cardStateLabel,
   chosenBoardSet,
+  laneLabel,
   shownLane,
   withBoardChoice,
 } from "./board.logic.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
 
+const rememberBoard = (environmentId: string, set: string) =>
+  void savePreferences({
+    deliveryBoardChoices: withBoardChoice(
+      readPreferences().deliveryBoardChoices,
+      environmentId,
+      set,
+    ),
+  });
+
 /** web's polls: 4 s while the board shows. */
 const BOARD_POLL_MS = 4_000;
-
-/** The Workflows screen's filter chip, with the lane's count. */
-function LaneChip(props: {
-  readonly label: string;
-  readonly count: number;
-  readonly selected: boolean;
-  readonly onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={props.onPress}
-      layout={{
-        flexDirection: "row",
-        height: 32,
-        paddingLeft: 12,
-        paddingRight: 12,
-        gap: 6,
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: 1,
-      }}
-      style={{
-        background: props.selected ? theme.primary : theme.subtle,
-        borderColor: props.selected ? theme.primary : theme.border,
-        cornerRadius: 16,
-      }}
-    >
-      <Text
-        fontSize={13}
-        fontWeight="medium"
-        color={props.selected ? theme.primaryForeground : theme.foreground}
-        numberOfLines={1}
-      >
-        {props.label}
-      </Text>
-      <Text
-        fontSize={12}
-        fontWeight="semibold"
-        color={props.selected ? theme.primaryForeground : theme.secondary}
-      >
-        {String(props.count)}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** What the card waits on, in the words web's cards use; else the engine's state. */
-export function cardStateLabel(card: DeliveryCard, m: MessageResolver): string {
-  return card.waitingOn === "person" && card.lane !== "draft"
-    ? m(msg("Waiting on you"))
-    : card.state;
-}
 
 export function StateChip(props: { readonly card: DeliveryCard }) {
   const theme = useTheme();
@@ -122,6 +83,7 @@ const BoardCard = memo(function BoardCard(props: {
   const m = useMessages();
   const { card } = props;
   const seat = cardSeatDriver(card);
+  const age = cardAge(card.updated, props.now, m);
   return (
     <Pressable
       onPress={() => props.onOpen(card)}
@@ -134,9 +96,11 @@ const BoardCard = memo(function BoardCard(props: {
         </Text>
         <StateChip card={card} />
         <View layout={{ flex: 1 }} />
-        <Text fontSize={12} color={theme.tertiary}>
-          {relativeTime(card.updated, props.now, m)}
-        </Text>
+        {age === null ? null : (
+          <Text fontSize={12} color={theme.tertiary}>
+            {age}
+          </Text>
+        )}
       </View>
       <Text fontSize={15} fontWeight="semibold" color={theme.foreground} numberOfLines={3}>
         {card.title}
@@ -193,30 +157,32 @@ export function BoardScreen() {
   const lane = shownLane(lanes, picked);
   const now = useNowMinuteMs();
 
-  const sets = listed ?? [];
-  const chosen = sets.find((item) => item.id === set);
+  const chosen = listed?.find((item) => item.id === set);
+  const menuItems = boardMenuItems(listed, set);
   const chooseBoard = (id: string) => {
     setPicked(null);
-    void savePreferences({
-      deliveryBoardChoices: withBoardChoice(
-        readPreferences().deliveryBoardChoices,
-        environmentId,
-        id,
-      ),
-    });
+    rememberBoard(environmentId, id);
   };
-  const openCard = (card: DeliveryCard) =>
-    navigation.navigate("BoardTask", { environmentId, taskId: card.id, title: card.title });
+  const refusedAsGone = boardRefusedAsGone(board.error, set);
+  // A board removed elsewhere is forgotten in the saved preferences, as web resets its store.
+  useEffect(() => {
+    if (refusedAsGone) rememberBoard(environmentId, boardSetOf(""));
+  }, [environmentId, refusedAsGone]);
+  const openCard = useCallback(
+    (card: DeliveryCard) =>
+      navigation.navigate("BoardTask", { environmentId, taskId: card.id, title: card.title }),
+    [environmentId, navigation],
+  );
 
   const navBar = (
     <NavigationBar
       title={{
         text: m(msg({ context: "screen title, the delivery board" })`Board`),
         ...(chosen === undefined ? {} : { subtitle: chosen.title }),
-        ...(sets.length > 1
+        ...(menuItems !== null
           ? {
               menu: {
-                items: sets.map((item) => ({
+                items: menuItems.map((item) => ({
                   id: item.id,
                   title: item.title,
                   group: m(msg({ context: "menu section, delivery boards" })`Boards`),
@@ -304,12 +270,15 @@ export function BoardScreen() {
             <View key="lanes" layout={{ paddingTop: 8, paddingBottom: 2 }}>
               <ChipRow inset={16}>
                 {lanes.map((item) => (
-                  <LaneChip
+                  <ButtonChip
                     key={item.lane}
-                    label={boardLaneTitle(item.lane, m, item.title)}
-                    count={item.cards.length}
-                    selected={item.lane === lane?.lane}
-                    onPress={() => setPicked(item.lane)}
+                    chip={{
+                      id: item.lane,
+                      label: laneLabel(item, m),
+                      count: item.cards.length,
+                      active: item.lane === lane?.lane,
+                      onPress: () => setPicked(item.lane),
+                    }}
                   />
                 ))}
               </ChipRow>

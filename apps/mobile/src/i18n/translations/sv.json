@@ -13863,5 +13863,12 @@
   "68cfbd559f6e81cb": "Uppgifter som skapas i den här miljön visas här.",
   "fc951d8f78338a65": "Inga uppgifter i den här kolumnen.",
   "20d49aa2edfbeecd": "Ingen beskrivning.",
-  "c47f552d764e8d80": "Uppgiftens tråd finns i en miljö som den här enheten inte kan öppna."
+  "c47f552d764e8d80": "Uppgiftens tråd finns i en miljö som den här enheten inte kan öppna.",
+  "e77849e73d461ed8": "Uppgiften kunde inte läsas.",
+  "137c3792eb3da2ad": "Den här uppgiften görs på en annan dator, så dess tråd öppnas inte här.",
+  "3f6382548e26e197": "Övrigt",
+  "6c10e8148bb8c8fa": ["Vid ", ["stage"]],
+  "e632d03ca868c9a1": "Hos teamet",
+  "314c832bdb63bc0e": "Väntar på att försöka igen",
+  "acae89f4e9cc82cf": "Väntar på en annan uppgift"
 }

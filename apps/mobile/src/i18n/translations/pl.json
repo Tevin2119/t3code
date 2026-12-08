@@ -15116,5 +15116,12 @@
   "68cfbd559f6e81cb": "Tu pojawiają się zadania utworzone w tym środowisku.",
   "fc951d8f78338a65": "Brak zadań w tej kolumnie.",
   "20d49aa2edfbeecd": "Brak opisu.",
-  "c47f552d764e8d80": "Wątek tego zadania jest w środowisku, którego to urządzenie nie może otworzyć."
+  "c47f552d764e8d80": "Wątek tego zadania jest w środowisku, którego to urządzenie nie może otworzyć.",
+  "e77849e73d461ed8": "Nie udało się odczytać zadania.",
+  "137c3792eb3da2ad": "To zadanie jest realizowane na innej maszynie, więc jego wątek nie jest tu otwierany.",
+  "3f6382548e26e197": "Inne",
+  "6c10e8148bb8c8fa": ["Na etapie ", ["stage"]],
+  "e632d03ca868c9a1": "U zespołu",
+  "314c832bdb63bc0e": "Czeka na ponowną próbę",
+  "acae89f4e9cc82cf": "Czeka na inne zadanie"
 }

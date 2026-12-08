@@ -14013,5 +14013,12 @@
   "68cfbd559f6e81cb": "Las tareas creadas en este entorno aparecen aquí.",
   "fc951d8f78338a65": "No hay tareas en esta columna.",
   "20d49aa2edfbeecd": "Sin descripción.",
-  "c47f552d764e8d80": "El hilo de esta tarea está en un entorno que este dispositivo no puede abrir."
+  "c47f552d764e8d80": "El hilo de esta tarea está en un entorno que este dispositivo no puede abrir.",
+  "e77849e73d461ed8": "No se pudo leer la tarea.",
+  "137c3792eb3da2ad": "Esta tarea se trabaja en otra máquina, así que su hilo no se abre aquí.",
+  "3f6382548e26e197": "Otra",
+  "6c10e8148bb8c8fa": ["En ", ["stage"]],
+  "e632d03ca868c9a1": "Con el equipo",
+  "314c832bdb63bc0e": "Esperando para reintentar",
+  "acae89f4e9cc82cf": "Esperando otra tarea"
 }

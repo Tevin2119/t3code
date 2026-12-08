@@ -13998,5 +13998,12 @@
   "68cfbd559f6e81cb": "As tarefas criadas neste ambiente aparecem aqui.",
   "fc951d8f78338a65": "Nenhuma tarefa nesta coluna.",
   "20d49aa2edfbeecd": "Sem descrição.",
-  "c47f552d764e8d80": "A conversa desta tarefa está em um ambiente que este dispositivo não consegue abrir."
+  "c47f552d764e8d80": "A conversa desta tarefa está em um ambiente que este dispositivo não consegue abrir.",
+  "e77849e73d461ed8": "Não foi possível ler a tarefa.",
+  "137c3792eb3da2ad": "Esta tarefa é trabalhada em outra máquina, por isso a conversa não é aberta aqui.",
+  "3f6382548e26e197": "Outra",
+  "6c10e8148bb8c8fa": ["Em ", ["stage"]],
+  "e632d03ca868c9a1": "Com a equipe",
+  "314c832bdb63bc0e": "Aguardando nova tentativa",
+  "acae89f4e9cc82cf": "Aguardando outra tarefa"
 }

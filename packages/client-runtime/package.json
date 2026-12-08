@@ -812,6 +812,10 @@
       "types": "./src/delivery/sharedPoll.ts",
       "default": "./src/delivery/sharedPoll.ts"
     },
+    "./delivery/task-conversation": {
+      "types": "./src/delivery/taskConversation.ts",
+      "default": "./src/delivery/taskConversation.ts"
+    },
     "./pull-request-reviewers": {
       "types": "./src/pullRequestReviewers.ts",
       "default": "./src/pullRequestReviewers.ts"

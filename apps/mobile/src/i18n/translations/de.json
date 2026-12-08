@@ -14051,5 +14051,12 @@
   "68cfbd559f6e81cb": "Aufgaben, die in dieser Umgebung angelegt werden, erscheinen hier.",
   "fc951d8f78338a65": "Keine Aufgaben in dieser Spalte.",
   "20d49aa2edfbeecd": "Keine Beschreibung.",
-  "c47f552d764e8d80": "Der Thread dieser Aufgabe liegt in einer Umgebung, die dieses Gerät nicht öffnen kann."
+  "c47f552d764e8d80": "Der Thread dieser Aufgabe liegt in einer Umgebung, die dieses Gerät nicht öffnen kann.",
+  "e77849e73d461ed8": "Die Aufgabe konnte nicht gelesen werden.",
+  "137c3792eb3da2ad": "Diese Aufgabe wird auf einem anderen Rechner bearbeitet, daher wird ihr Thread hier nicht geöffnet.",
+  "3f6382548e26e197": "Sonstige",
+  "6c10e8148bb8c8fa": ["Bei ", ["stage"]],
+  "e632d03ca868c9a1": "Beim Team",
+  "314c832bdb63bc0e": "Wartet auf erneuten Versuch",
+  "acae89f4e9cc82cf": "Wartet auf eine andere Aufgabe"
 }

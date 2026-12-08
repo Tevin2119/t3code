@@ -14058,5 +14058,12 @@
   "68cfbd559f6e81cb": "Les tâches créées dans cet environnement apparaissent ici.",
   "fc951d8f78338a65": "Aucune tâche dans cette colonne.",
   "20d49aa2edfbeecd": "Aucune description.",
-  "c47f552d764e8d80": "Le fil de cette tâche se trouve dans un environnement que cet appareil ne peut pas ouvrir."
+  "c47f552d764e8d80": "Le fil de cette tâche se trouve dans un environnement que cet appareil ne peut pas ouvrir.",
+  "e77849e73d461ed8": "Impossible de lire la tâche.",
+  "137c3792eb3da2ad": "Cette tâche est traitée sur une autre machine, son fil ne s’ouvre donc pas ici.",
+  "3f6382548e26e197": "Autre",
+  "6c10e8148bb8c8fa": ["À l’étape ", ["stage"]],
+  "e632d03ca868c9a1": "Avec l’équipe",
+  "314c832bdb63bc0e": "En attente d’un nouvel essai",
+  "acae89f4e9cc82cf": "En attente d’une autre tâche"
 }

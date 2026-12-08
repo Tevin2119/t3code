@@ -14,10 +14,12 @@ import {
   seatLinksRefreshKey,
   seatThreadRows,
   taskConversation,
-} from "./taskConversation";
-import { parseBoardThread, parseCard, parseTask } from "@t3tools/client-runtime/delivery/delivery";
+} from "./taskConversation.ts";
+import { parseBoardThread, parseCard, parseTask } from "./delivery.ts";
 
-const SRC = NodePath.resolve(import.meta.dirname, "..");
+const REPO = NodePath.resolve(import.meta.dirname, "../../../..");
+// Every client that shows board tasks: web, the Nitro app and the shared runtime.
+const SOURCES = ["apps/web/src", "apps/mobile-nitro/src", "packages/client-runtime/src"];
 const sourceFiles = (directory: string): ReadonlyArray<string> =>
   NodeFS.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = NodePath.join(directory, entry.name);
@@ -93,13 +95,14 @@ describe("which conversation a task has", () => {
 
   it("is the only reader of the link", () => {
     // Taking the field off the wire is the parser's; a read is anything else that names it.
-    const readers = sourceFiles(SRC).filter((file) =>
-      NodeFS.readFileSync(file, "utf8")
-        .split("\n")
-        .some((line) => /\.boardThread\b/.test(line) && !line.includes("parseBoardThread(")),
+    const readers = SOURCES.flatMap((source) => sourceFiles(NodePath.join(REPO, source))).filter(
+      (file) =>
+        NodeFS.readFileSync(file, "utf8")
+          .split("\n")
+          .some((line) => /\.boardThread\b/.test(line) && !line.includes("parseBoardThread(")),
     );
-    expect(readers.map((file) => NodePath.relative(SRC, file))).toEqual([
-      NodePath.join("lib", "taskConversation.ts"),
+    expect(readers.map((file) => NodePath.relative(REPO, file))).toEqual([
+      NodePath.join("packages", "client-runtime", "src", "delivery", "taskConversation.ts"),
     ]);
   });
 });

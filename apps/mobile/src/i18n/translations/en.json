@@ -13787,5 +13787,12 @@
   "68cfbd559f6e81cb": "Tasks filed on this environment show up here.",
   "fc951d8f78338a65": "No tasks in this lane.",
   "20d49aa2edfbeecd": "No description.",
-  "c47f552d764e8d80": "This task's thread is on an environment this device can't open."
+  "c47f552d764e8d80": "This task's thread is on an environment this device can't open.",
+  "e77849e73d461ed8": "The task could not be read.",
+  "137c3792eb3da2ad": "This task is worked on another machine, so its thread isn't opened here.",
+  "3f6382548e26e197": "Other",
+  "6c10e8148bb8c8fa": ["At ", ["stage"]],
+  "e632d03ca868c9a1": "With the team",
+  "314c832bdb63bc0e": "Waiting to try again",
+  "acae89f4e9cc82cf": "Waiting for another task"
 }
