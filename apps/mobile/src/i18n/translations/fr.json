@@ -14201,5 +14201,6 @@
   "5b1b7333103e862b": ["Déplacée vers ", ["lane"], "."],
   "b5e90d77d3f0fe0a": ["Réponse à Q", ["seq"], " envoyée."],
   "6990d9e2663875bd": "Modification confirmée.",
-  "82343e2ffc18e4a0": "Modification refusée."
+  "82343e2ffc18e4a0": "Modification refusée.",
+  "3d44f4a56aa4bb9e": "La tâche n'a pas pu être actualisée, les actions sont donc en pause."
 }

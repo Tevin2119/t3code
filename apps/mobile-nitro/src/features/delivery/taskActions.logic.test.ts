@@ -2,14 +2,17 @@ import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  actionConfirmMessage,
   actionHelp,
   actionLabel,
   asksFirst,
   closeNoticeText,
+  closeReasonMessage,
   decisionMessage,
   moveWords,
   shownQuestions,
   taskAsks,
+  windowMinutesNow,
 } from "./taskActions.logic.ts";
 
 const task = (body: Record<string, unknown>, card: Record<string, unknown> = {}) =>
@@ -90,6 +93,24 @@ describe("closing", () => {
     const text = closeNoticeText(whole, mFallback);
     expect(text).toContain("#8 Open part");
     expect(text).not.toContain("#9");
+  });
+  it("names a whole's open parts on every way to close it, a move to Done included", () => {
+    const whole = task(
+      { state: "planned" },
+      { parts: [{ id: "p1", number: 8, title: "Open part", state: "building", lane: "in-work" }] },
+    );
+    const fromMenu = actionConfirmMessage(whole, "close", null, mFallback);
+    const fromMove = actionConfirmMessage(whole, "close", "Done", mFallback);
+    expect(fromMenu).toContain("#8 Open part");
+    expect(fromMove).toContain("Moving it to Done means this step.");
+    expect(fromMove).toContain("#8 Open part");
+    expect(closeReasonMessage(whole, mFallback)).toContain("#8 Open part");
+    expect(actionConfirmMessage(whole, "retriage", "Triage", mFallback)).not.toContain("#8");
+  });
+  it("asks for the key when the health read failed", () => {
+    expect(
+      windowMinutesNow({ health: null, actor: "Ada", decision: "approve", requireKey: false }),
+    ).toBeNull();
   });
   it("says a part of a whole here is refused while the whole is worked on", () => {
     const part = task({}, { partOf: { id: "w", number: 12, title: "Sync", here: true } });

@@ -15256,5 +15256,6 @@
   "5b1b7333103e862b": ["Przeniesiono do ", ["lane"], "."],
   "b5e90d77d3f0fe0a": ["Wysłano odpowiedź na P", ["seq"], "."],
   "6990d9e2663875bd": "Zmiana potwierdzona.",
-  "82343e2ffc18e4a0": "Zmiana odrzucona."
+  "82343e2ffc18e4a0": "Zmiana odrzucona.",
+  "3d44f4a56aa4bb9e": "Nie udało się odświeżyć zadania, więc działania są wstrzymane."
 }

@@ -14156,5 +14156,6 @@
   "5b1b7333103e862b": ["Movida a ", ["lane"], "."],
   "b5e90d77d3f0fe0a": ["Respuesta a P", ["seq"], " enviada."],
   "6990d9e2663875bd": "Cambio confirmado.",
-  "82343e2ffc18e4a0": "Cambio rechazado."
+  "82343e2ffc18e4a0": "Cambio rechazado.",
+  "3d44f4a56aa4bb9e": "No se pudo actualizar la tarea, así que las acciones están en pausa."
 }

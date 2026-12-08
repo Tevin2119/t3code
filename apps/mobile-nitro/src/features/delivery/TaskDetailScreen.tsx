@@ -14,7 +14,6 @@ import {
   shownTimeline,
   taskStageWords,
 } from "@t3tools/client-runtime/delivery/task-detail";
-import { isDecisionAction } from "@t3tools/client-runtime/delivery/task-actions";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -53,14 +52,13 @@ import {
   taskWhole,
 } from "./taskDetail.logic.ts";
 import { TaskNeedsYou, taskActionMenus } from "./TaskNeedsYou.tsx";
+import { taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
 import { useTaskActions } from "./useTaskActions.ts";
 
 type Navigation = StackNavigationProp<DetailRoutes>;
 
 /** web's polls: 4 s while the task shows. */
 const TASK_POLL_MS = 4_000;
-/** web's approval controls read the engine's health every 30 s. */
-const HEALTH_POLL_MS = 30_000;
 const NO_SHELL = Atom.make(null);
 
 function SectionTitle(props: { readonly children: string }) {
@@ -264,6 +262,11 @@ function useTaskLinks(environmentId: EnvironmentId, task: TaskView) {
       : conversation.kind === "thread" && thread === null
         ? m(msg("This task's thread is on an environment this device can't open."))
         : null;
+  const hasRows = thread !== null || pullRequestLink !== null || issues.length > 0;
+  const publicationNote =
+    publication !== null && (pullRequestLink === null || publication.state === "failed")
+      ? publicationWords(publication, m)
+      : null;
   return {
     thread,
     shell,
@@ -272,7 +275,12 @@ function useTaskLinks(environmentId: EnvironmentId, task: TaskView) {
     pullRequest: taskPullRequestTarget(pullRequestLink, shell),
     issues,
     threadNote,
-    hasRows: thread !== null || pullRequestLink !== null || issues.length > 0,
+    hasRows,
+    publicationWords: publication === null ? null : publicationWords(publication, m),
+    // As web's PublicationRows: what became of a publication is said whether or not it has a pull
+    // request. Under the section when there is no row for it, or when a failure's reason runs long.
+    publicationNote,
+    shown: hasRows || threadNote !== null || publicationNote !== null,
   };
 }
 
@@ -288,9 +296,7 @@ function Links(props: {
   const { task } = props;
   const { thread, shell, publication, pullRequestLink, pullRequest, issues, threadNote } =
     props.links;
-  // A failed attempt's reason can run long: it is said in full under the section.
-  const publicationNote =
-    publication !== null && pullRequestLink !== null ? publicationWords(publication, m) : null;
+  const { publicationNote } = props.links;
   const failed = publication?.state === "failed";
   return (
     <>
@@ -312,7 +318,9 @@ function Links(props: {
             <GroupedRow
               icon="arrow.triangle.pull"
               title={m(msg`Pull request #${{ number: pullRequestLink.number }}`)}
-              {...(publicationNote === null || failed ? {} : { subtitle: publicationNote })}
+              {...(publicationNote !== null || props.links.publicationWords === null
+                ? {}
+                : { subtitle: props.links.publicationWords })}
               {...(pullRequest === null
                 ? {}
                 : {
@@ -352,8 +360,13 @@ function Links(props: {
           ))}
         </GroupedSection>
       ) : null}
-      {failed && publicationNote !== null ? (
-        <Text fontSize={13} color={theme.danger} numberOfLines={0} layout={{ paddingLeft: 4 }}>
+      {publicationNote !== null ? (
+        <Text
+          fontSize={13}
+          color={failed ? theme.danger : theme.muted}
+          numberOfLines={0}
+          layout={{ paddingLeft: 4 }}
+        >
           {publicationNote}
         </Text>
       ) : null}
@@ -472,28 +485,16 @@ function TaskLoaded(props: {
   readonly task: TaskView;
   readonly board: string | null;
   readonly problem: string | null;
-  readonly focused: boolean;
   readonly onRefresh: () => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<Navigation>();
   const { environmentId, task } = props;
-  // Whether an approvals window spares the key: read only while a decision is offered.
-  const deciding = task.actions.some(isDecisionAction);
-  const health = useDeliveryRead(environmentId, deciding ? "/api/health" : null, {
-    pollMs: HEALTH_POLL_MS,
-    polling: props.focused,
-    m,
-  });
   const actions = useTaskActions({
     environmentId,
     task,
-    health: health.body,
-    onDone: () => {
-      props.onRefresh();
-      health.refresh();
-    },
+    onDone: props.onRefresh,
     // The draft is gone: its screen closes, as web closes its view.
     onDiscarded: () => navigation.goBack(),
   });
@@ -505,7 +506,7 @@ function TaskLoaded(props: {
   return (
     <TaskFrame
       title={`#${task.number}`}
-      menus={taskActionMenus(task, actions, m)}
+      menus={taskActionMenus(task, actions, props.problem !== null, m)}
       onRefresh={props.onRefresh}
     >
       <Card key="header">
@@ -517,7 +518,7 @@ function TaskLoaded(props: {
           </Text>
         )}
       </Card>
-      <TaskNeedsYou key="needs-you" task={task} actions={actions} />
+      <TaskNeedsYou key="needs-you" task={task} actions={actions} paused={props.problem !== null} />
       <Card key="asked">
         <SectionTitle>
           {m(msg({ context: "a board task's description" })`What is asked`)}
@@ -544,7 +545,7 @@ function TaskLoaded(props: {
           <Parts task={task} onOpen={openTask} />
         </View>
       ) : null}
-      {links.hasRows || links.threadNote !== null || links.publication?.state === "failed" ? (
+      {links.shown ? (
         <View key="links" layout={{ gap: 8 }}>
           <Links environmentId={environmentId} task={task} links={links} />
         </View>
@@ -562,6 +563,9 @@ export function TaskDetailScreen() {
   const m = useMessages();
   const { environmentId, taskId, title } = useRoute().params as DetailRoutes["BoardTask"];
   const focused = useIsFocused();
+  const theme = useTheme();
+  // An action sent before the connection dropped answers here too, refusal or lost answer.
+  const action = useAtomValue(taskActionStateAtom(taskActionKey(environmentId, taskId)));
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const connected = presentation?.connection.phase === "connected";
   const read = useDeliveryRead(
@@ -596,7 +600,6 @@ export function TaskDetailScreen() {
         task={task}
         board={board}
         problem={state.problem}
-        focused={focused}
         onRefresh={refresh}
       />
     );
@@ -616,6 +619,16 @@ export function TaskDetailScreen() {
             label={m(msg("Retry now"))}
             onPress={() => reconnectEnvironment(environmentId)}
           />
+          {action.busy ? (
+            <Text key="action-busy" fontSize={13} color={theme.muted} numberOfLines={0}>
+              {m(msg("Sending to the engine…"))}
+            </Text>
+          ) : null}
+          {action.problem ? (
+            <Text key="action-problem" fontSize={13} color={theme.danger} numberOfLines={0}>
+              {action.problem}
+            </Text>
+          ) : null}
         </>
       );
     }

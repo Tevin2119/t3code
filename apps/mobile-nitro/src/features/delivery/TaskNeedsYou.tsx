@@ -49,13 +49,18 @@ function Line(props: { readonly children: string; readonly tone?: "muted" | "dan
  * choices, a change waiting to be confirmed, and the briefing. Every answer goes to the engine,
  * which may refuse; its reason stays here until the next action.
  */
-export function TaskNeedsYou(props: { readonly task: TaskView; readonly actions: Actions }) {
+export function TaskNeedsYou(props: {
+  readonly task: TaskView;
+  readonly actions: Actions;
+  /** The task's read is failing: what is shown may be stale, so nothing is sent, as on web. */
+  readonly paused: boolean;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const { task, actions } = props;
   const { card } = task;
   const asks = taskAsks(task);
-  const can = actions.allowed && !actions.busy;
+  const can = actions.allowed && !actions.busy && !props.paused;
   const nothing =
     asks.primary.length === 0 &&
     asks.questions.length === 0 &&
@@ -198,6 +203,11 @@ export function TaskNeedsYou(props: { readonly task: TaskView; readonly actions:
         <Line tone="muted">{m(msg("This connection can't act on delivery tasks."))}</Line>
       )}
       {actions.busy ? <Line tone="muted">{m(msg("Sending to the engine…"))}</Line> : null}
+      {props.paused && actions.allowed && !nothing ? (
+        <Line tone="muted">
+          {m(msg("The task could not be refreshed, so actions are paused."))}
+        </Line>
+      ) : null}
       {actions.problem === null || actions.problem === "" ? null : (
         <Line tone="danger">{actions.problem}</Line>
       )}
@@ -209,6 +219,7 @@ export function TaskNeedsYou(props: { readonly task: TaskView; readonly actions:
 export function taskActionMenus(
   task: TaskView,
   actions: Actions,
+  paused: boolean,
   m: ReturnType<typeof useMessages>,
 ): {
   readonly menu: { readonly title: string; readonly items: ReadonlyArray<MenuItem> } | undefined;
@@ -223,7 +234,7 @@ export function taskActionMenus(
     subtitle: actionHelp(action, card, m),
     icon: ICONS[action] ?? "circle",
     destructive: isDestructive(action),
-    disabled: actions.busy,
+    disabled: actions.busy || paused,
     onPress: () => actions.run(action),
   }));
   items.push({
@@ -246,7 +257,7 @@ export function taskActionMenus(
             : moveWords(choice.intent.label, card, m),
       icon: "arrow.right.circle",
       selected: choice.here,
-      disabled: choice.here || actions.busy,
+      disabled: choice.here || actions.busy || paused,
       onPress: () => actions.moveTo(choice, title),
     } satisfies MenuItem;
   });

@@ -1,11 +1,13 @@
 import type { DeliveryCard, TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import {
+  approvalMinutesLeft,
   closeNotice,
   offeredTaskActions,
   openProposal,
   reviewedAsPart,
   splitTaskActions,
   taskQuestionRows,
+  type DecisionAction,
   type QuestionTag,
 } from "@t3tools/client-runtime/delivery/task-actions";
 import { wholeName } from "@t3tools/client-runtime/delivery/task-detail";
@@ -210,4 +212,50 @@ export function decisionMessage(
       : m(msg`Approvals are open; no passphrase needed. ${{ minutes }} minutes left.`),
   );
   return lines.join("\n\n");
+}
+
+/**
+ * What an action's confirmation says: what it does, why a move to `lane` comes to it, and for a
+ * close what it leaves behind. Every confirmation of a close goes through here, so none of them
+ * can leave out a whole's open parts or a part's whole.
+ */
+export function actionConfirmMessage(
+  task: Pick<TaskView, "card">,
+  action: string,
+  lane: string | null,
+  m: MessageResolver,
+): string {
+  const help = actionHelp(action, task.card, m);
+  const lines = [
+    lane === null ? help : m(msg`Moving it to ${{ lane }} means this step. ${{ help }}`),
+    action === "close" ? closeNoticeText(task, m) : null,
+  ];
+  return lines.filter((line): line is string => line !== null).join("\n\n");
+}
+
+/** The reason prompt for closing unfinished work, with what closing leaves behind. */
+export function closeReasonMessage(task: Pick<TaskView, "card">, m: MessageResolver): string {
+  return [
+    m(
+      msg(
+        "Nothing more is done for it. What was said and found is kept, with its branch. Say why it is closed.",
+      ),
+    ),
+    closeNoticeText(task, m),
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n\n");
+}
+
+/**
+ * The minutes left of `actor`'s approvals window right now, from a fresh `/api/health` read; a
+ * failed read is null, so the key is asked for.
+ */
+export function windowMinutesNow(input: {
+  readonly health: unknown;
+  readonly actor: string;
+  readonly decision: DecisionAction;
+  readonly requireKey: boolean;
+}): number | null {
+  return approvalMinutesLeft({ ...input, now: Date.now() });
 }

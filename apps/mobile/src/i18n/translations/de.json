@@ -14199,5 +14199,6 @@
   "5b1b7333103e862b": ["Nach ", ["lane"], " verschoben."],
   "b5e90d77d3f0fe0a": ["Antwort auf F", ["seq"], " gesendet."],
   "6990d9e2663875bd": "Änderung bestätigt.",
-  "82343e2ffc18e4a0": "Änderung abgelehnt."
+  "82343e2ffc18e4a0": "Änderung abgelehnt.",
+  "3d44f4a56aa4bb9e": "Die Aufgabe konnte nicht aktualisiert werden, daher sind Aktionen pausiert."
 }

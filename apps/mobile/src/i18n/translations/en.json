@@ -13926,5 +13926,6 @@
   "5b1b7333103e862b": ["Moved to ", ["lane"], "."],
   "b5e90d77d3f0fe0a": ["Answer to Q", ["seq"], " sent."],
   "6990d9e2663875bd": "Change confirmed.",
-  "82343e2ffc18e4a0": "Change declined."
+  "82343e2ffc18e4a0": "Change declined.",
+  "3d44f4a56aa4bb9e": "The task could not be refreshed, so actions are paused."
 }

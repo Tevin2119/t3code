@@ -10,7 +10,6 @@ import {
 } from "@t3tools/client-runtime/delivery/delivery-board";
 import {
   answerRequest,
-  approvalMinutesLeft,
   closeRequest,
   decisionRequest,
   moveRequest,
@@ -28,20 +27,20 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { DeliveryPath, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useRef, useState } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import { deliveryEnvironment } from "../../state/delivery.ts";
 import { readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { confirmAlert, hideToast, prompt, promptSecrets, showToast } from "../../ui/uikit.ts";
-import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { boardLanesPath, chosenBoardSet } from "./board.logic.ts";
+import { taskActionKey, taskActionStateAtom } from "./taskActionState.ts";
 import {
-  actionHelp,
+  actionConfirmMessage,
   actionLabel,
   asksFirst,
-  closeNoticeText,
+  closeReasonMessage,
   decisionMessage,
+  windowMinutesNow,
 } from "./taskActions.logic.ts";
 
 type Outcome =
@@ -49,6 +48,8 @@ type Outcome =
   | { readonly ok: false; readonly status: number | null; readonly why: string };
 
 const DONE_TOAST_MS = 3_000;
+// Failures are shown on the task in the engine's words; a passphrase request is never logged.
+const QUIET = { reportFailure: false, reportDefect: false } as const;
 let doneTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
@@ -59,8 +60,6 @@ let doneTimer: ReturnType<typeof setTimeout> | undefined;
 export function useTaskActions(input: {
   readonly environmentId: EnvironmentId;
   readonly task: TaskView;
-  /** `/api/health`, for whether an approvals window spares the key. */
-  readonly health: unknown;
   readonly onDone: () => void;
   readonly onDiscarded: () => void;
 }) {
@@ -68,12 +67,15 @@ export function useTaskActions(input: {
   const { environmentId, task } = input;
   const { card } = task;
   const allowed = useAtomValue(deliveryEnvironment.act.permissionAtom(environmentId));
-  const now = useNowMinuteMs();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const stateAtom = taskActionStateAtom(taskActionKey(environmentId, task.id));
+  const { busy, problem } = useAtomValue(stateAtom);
   // One request at a time: a second press is dropped, as on web, since what it was pressed
   // against may be gone by the time the first returns.
-  const inFlight = useRef(false);
+  const inFlight = () => appAtomRegistry.get(stateAtom).busy;
+  const setBusy = (next: boolean) =>
+    appAtomRegistry.set(stateAtom, { ...appAtomRegistry.get(stateAtom), busy: next });
+  const setProblem = (next: string | null) =>
+    appAtomRegistry.set(stateAtom, { ...appAtomRegistry.get(stateAtom), problem: next });
 
   const refreshReads = () => {
     input.onDone();
@@ -88,15 +90,17 @@ export function useTaskActions(input: {
   };
 
   const send = async (request: DeliveryRequest, done: string): Promise<Outcome> => {
-    if (inFlight.current) return { ok: false, status: null, why: "" };
-    inFlight.current = true;
-    setBusy(true);
-    setProblem(null);
-    const result = await runAtomCommand(appAtomRegistry, deliveryEnvironment.act, {
-      environmentId,
-      input: { path: request.path as never, body: deliveryRequestBody(request.body) },
-    });
-    inFlight.current = false;
+    if (inFlight()) return { ok: false, status: null, why: "" };
+    appAtomRegistry.set(stateAtom, { busy: true, problem: null });
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      deliveryEnvironment.act,
+      {
+        environmentId,
+        input: { path: request.path as never, body: deliveryRequestBody(request.body) },
+      },
+      QUIET,
+    );
     setBusy(false);
     refreshReads();
     if (result._tag === "Success") {
@@ -146,19 +150,9 @@ export function useTaskActions(input: {
   const sent = (action: string) => m(msg`${{ action: actionLabel(action, card, m) }}: sent.`);
 
   const closeWithReason = async (by: string) => {
-    const notice = closeNoticeText(task, m);
     const values = await promptSecrets({
       title: m(msg`Close without it being done: #${{ number: task.number }}`),
-      message: [
-        m(
-          msg(
-            "Nothing more is done for it. What was said and found is kept, with its branch. Say why it is closed.",
-          ),
-        ),
-        notice,
-      ]
-        .filter((line): line is string => line !== null)
-        .join("\n\n"),
+      message: closeReasonMessage(task, m),
       fields: [
         {
           label: m(msg("Why it is closed")),
@@ -173,25 +167,37 @@ export function useTaskActions(input: {
     await send(closeRequest(card, by, reason), sent("close"));
   };
 
+  /** A fresh `/api/health`, read when a decision opens; null when it fails. */
+  const readHealth = async (): Promise<unknown> => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      deliveryEnvironment.fetch,
+      { environmentId, input: { path: "/api/health" as DeliveryPath } },
+      QUIET,
+    );
+    return result._tag === "Success" ? result.value.body : null;
+  };
+
+  /** `keptNotes`: what to redo, already written before the engine asked for the key. */
   const decide = async (
     decision: DecisionAction,
     by: string,
     requireKey = false,
+    keptNotes?: string,
   ): Promise<void> => {
-    const minutes = approvalMinutesLeft({
-      health: input.health,
+    const minutes = windowMinutesNow({
+      health: requireKey ? null : await readHealth(),
       actor: by,
       decision,
       requireKey,
-      now,
     });
     const keyNeeded = minutes === null;
-    const notesNeeded = decision === "reject";
+    const notesNeeded = decision === "reject" && keptNotes === undefined;
     const label = actionLabel(decision, card, m);
     const title = `${label}: #${task.number}`;
     const message = decisionMessage(task, decision, keyNeeded, minutes, m);
     let key: string | undefined;
-    let notes: string | undefined;
+    let notes = keptNotes;
     if (!keyNeeded && !notesNeeded) {
       const confirmed = await confirmAlert({ title, message, confirmTitle: label });
       if (!confirmed) return;
@@ -237,12 +243,12 @@ export function useTaskActions(input: {
     const outcome = await send(request, sent(decision));
     // The window closed meanwhile: the engine asks for the key, so it is asked for.
     if (!outcome.ok && outcome.status === 403 && key === undefined)
-      await decide(decision, by, true);
+      await decide(decision, by, true, notes);
   };
 
   /** Takes an action as web's `run` does; `confirmed` when a move already asked. */
   const run = async (action: string, confirmed = false) => {
-    if (inFlight.current) return;
+    if (inFlight()) return;
     const by = await person();
     if (by === null) return;
     const step = taskActionStep(card, action, by);
@@ -250,12 +256,9 @@ export function useTaskActions(input: {
     if (step.kind === "decision") return decide(step.decision, by);
     if (step.kind === "close-reason") return closeWithReason(by);
     if (!confirmed && asksFirst(action)) {
-      const notice = action === "close" ? closeNoticeText(task, m) : null;
       const ok = await confirmAlert({
         title: `${actionLabel(action, card, m)}: #${task.number}`,
-        message: [actionHelp(action, card, m), notice]
-          .filter((line): line is string => line !== null)
-          .join("\n\n"),
+        message: actionConfirmMessage(task, action, null, m),
         confirmTitle: actionLabel(action, card, m),
         destructive: action === "close" || action === "discard",
       });
@@ -277,9 +280,7 @@ export function useTaskActions(input: {
       if (step.confirm) {
         const ok = await confirmAlert({
           title: `${actionLabel(step.action, card, m)}: #${task.number}`,
-          message: m(
-            msg`Moving it to ${{ lane: laneTitle }} means this step. ${{ help: actionHelp(step.action, card, m) }}`,
-          ),
+          message: actionConfirmMessage(task, step.action, laneTitle, m),
           confirmTitle: actionLabel(step.action, card, m),
           destructive: step.action === "close",
         });
