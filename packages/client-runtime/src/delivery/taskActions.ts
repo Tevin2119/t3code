@@ -39,7 +39,7 @@ export function offeredTaskActions(task: Pick<TaskView, "actions" | "isDraft">) 
 export type DecisionAction = "approve" | "reject" | "publish" | "accept-artifacts";
 
 /** Each needs a person's name and the approval key, or an open approvals window. */
-export const isDecisionAction = (action: string): action is DecisionAction =>
+const isDecisionAction = (action: string): action is DecisionAction =>
   action === "approve" ||
   action === "reject" ||
   action === "publish" ||
