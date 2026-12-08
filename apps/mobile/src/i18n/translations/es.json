@@ -14000,5 +14000,18 @@
   "ee904ce2d9eb12e8": "No se pudo cargar esta imagen.",
   "3b4425712658dc07": "Permite que T3 Code añada fotos en Ajustes.",
   "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
-  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "5ab2d9394a088141": "Delivery",
+  "3d8ad93f49f2a500": "Tablero",
+  "2186223742b468e4": "Tableros",
+  "468743dbac55cbc0": "Vuelve a conectar el entorno para cargar el tablero.",
+  "20424d8b6b7eeb2c": "Delivery está desactivado en este entorno",
+  "b30c8037ef34f420": "Actívalo en los ajustes del servidor para ver el tablero.",
+  "ca1b6e431c0d3056": "No se puede contactar con el motor de delivery",
+  "4c48c5c1f04dd287": "No se pudo leer el tablero",
+  "ef1eb2e0797587a2": "Todavía no hay nada en este tablero",
+  "68cfbd559f6e81cb": "Las tareas creadas en este entorno aparecen aquí.",
+  "fc951d8f78338a65": "No hay tareas en esta columna.",
+  "20d49aa2edfbeecd": "Sin descripción.",
+  "c47f552d764e8d80": "El hilo de esta tarea está en un entorno que este dispositivo no puede abrir."
 }

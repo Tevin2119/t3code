@@ -13985,5 +13985,18 @@
   "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
   "3b4425712658dc07": "Permita que o T3 Code adicione fotos nos Ajustes.",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente."
+  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
+  "5ab2d9394a088141": "Delivery",
+  "3d8ad93f49f2a500": "Quadro",
+  "2186223742b468e4": "Quadros",
+  "468743dbac55cbc0": "Reconecte o ambiente para carregar o quadro.",
+  "20424d8b6b7eeb2c": "O delivery está desativado neste ambiente",
+  "b30c8037ef34f420": "Ative-o nas configurações do servidor para ver o quadro.",
+  "ca1b6e431c0d3056": "Motor do delivery inacessível",
+  "4c48c5c1f04dd287": "Não foi possível ler o quadro",
+  "ef1eb2e0797587a2": "Ainda não há nada neste quadro",
+  "68cfbd559f6e81cb": "As tarefas criadas neste ambiente aparecem aqui.",
+  "fc951d8f78338a65": "Nenhuma tarefa nesta coluna.",
+  "20d49aa2edfbeecd": "Sem descrição.",
+  "c47f552d764e8d80": "A conversa desta tarefa está em um ambiente que este dispositivo não consegue abrir."
 }

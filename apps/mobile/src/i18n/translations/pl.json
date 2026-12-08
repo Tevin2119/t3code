@@ -15103,5 +15103,18 @@
   "ee904ce2d9eb12e8": "Nie udało się wczytać tego obrazu.",
   "3b4425712658dc07": "Zezwól aplikacji T3 Code na dodawanie zdjęć w Ustawieniach.",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
-  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska."
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "5ab2d9394a088141": "Dostarczanie",
+  "3d8ad93f49f2a500": "Tablica",
+  "2186223742b468e4": "Tablice",
+  "468743dbac55cbc0": "Połącz ponownie środowisko, aby wczytać tablicę.",
+  "20424d8b6b7eeb2c": "Dostarczanie jest wyłączone w tym środowisku",
+  "b30c8037ef34f420": "Włącz je w ustawieniach serwera, aby zobaczyć tablicę.",
+  "ca1b6e431c0d3056": "Silnik dostarczania jest nieosiągalny",
+  "4c48c5c1f04dd287": "Nie udało się odczytać tablicy",
+  "ef1eb2e0797587a2": "Na tej tablicy jeszcze nic nie ma",
+  "68cfbd559f6e81cb": "Tu pojawiają się zadania utworzone w tym środowisku.",
+  "fc951d8f78338a65": "Brak zadań w tej kolumnie.",
+  "20d49aa2edfbeecd": "Brak opisu.",
+  "c47f552d764e8d80": "Wątek tego zadania jest w środowisku, którego to urządzenie nie może otworzyć."
 }
