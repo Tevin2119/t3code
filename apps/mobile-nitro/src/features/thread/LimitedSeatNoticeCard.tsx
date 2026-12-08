@@ -127,14 +127,19 @@ function LimitedSeatNotice(props: {
     if (action?.type !== "swap") return;
     setSwapping(true);
     setError(null);
-    const result = await runAtomCommand(appAtomRegistry, deliveryEnvironment.swapLimitedSeat, {
-      environmentId: props.environmentId,
-      input: {
-        threadId: props.threadId,
-        seat: view.notice.seat,
-        modelSelection: action.substitute,
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      deliveryEnvironment.swapLimitedSeat,
+      {
+        environmentId: props.environmentId,
+        input: {
+          threadId: props.threadId,
+          seat: view.notice.seat,
+          modelSelection: action.substitute,
+        },
       },
-    });
+      { reportFailure: false, reportDefect: false },
+    );
     setSwapping(false);
     if (result._tag === "Failure") {
       setError(

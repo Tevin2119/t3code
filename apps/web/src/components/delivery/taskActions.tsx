@@ -1,17 +1,25 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { minutesLeft, parseDeliveryEngineHealth } from "../../lib/deliveryEngineControl";
 import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
 import {
   ACTION_LABEL,
   CLOSE_REASON_LIMIT,
-  closeKindOf,
   isCloseReasonRefusal,
   LANE_TITLE,
   moveIntent,
 } from "@t3tools/client-runtime/delivery/delivery-board";
+import {
+  approvalMinutesLeft,
+  closeRequest,
+  decisionRequest,
+  moveRequest,
+  moveStep,
+  reviewedAsPart,
+  taskActionStep,
+  type DecisionAction,
+} from "@t3tools/client-runtime/delivery/task-actions";
 
 import {
   useBoardStore,
@@ -34,7 +42,6 @@ import { Textarea } from "../ui/textarea";
 import { ApprovalKeyInput } from "./ApprovalKeyInput";
 import { toastManager } from "../ui/toast";
 import { wholeName } from "@t3tools/client-runtime/delivery/task-detail";
-import { reviewedAsPart } from "./partOf.logic";
 
 const ACTION_HELP: Record<string, string> = {
   "accept-artifacts":
@@ -89,10 +96,8 @@ type Target = Pick<
 >;
 type Decision = {
   readonly card: Target;
-  readonly decision: "approve" | "reject" | "publish" | "accept-artifacts";
+  readonly decision: DecisionAction;
 };
-/** Steps that end or redo work: a drop on a column asks before taking them. */
-const ASKED_FIRST = new Set(["close", "deliver", "retriage"]);
 type Confirming = { readonly card: Target; readonly action: string; readonly lane: string };
 
 /**
@@ -184,11 +189,8 @@ export function useTaskActions(
   };
 
   const closeWithReason = async (card: Target, reason: string) => {
-    const result = await sendDecision(`/api/tasks/${card.id}/control`, {
-      action: "close",
-      reason,
-      by: person,
-    });
+    const request = closeRequest(card, person, reason);
+    const result = await sendDecision(request.path, request.body);
     if (!result.current) return;
     if (result.ok) return setClosing(null);
     // The dialog stays open with the reason, so it can be changed and sent again.
@@ -197,42 +199,34 @@ export function useTaskActions(
   };
 
   const run = (card: Target, action: string) => {
+    const step = taskActionStep(card, action, person);
     // A decision, and publishing what was approved, each need a person's name and the key.
-    if (
-      action === "approve" ||
-      action === "reject" ||
-      action === "publish" ||
-      action === "accept-artifacts"
-    ) {
+    if (step.kind === "decision") {
       setProblem(null);
       setRequireKey(false);
       refreshHealth();
-      setDecision({ card, decision: action });
+      setDecision({ card, decision: step.decision });
       return;
     }
+    // Work closed before it is done needs a reason, so it is asked for before anything is sent.
+    if (step.kind === "close-reason") return openClose(card);
+    if (step.kind === "none") return;
+    const { path, body } = step.request;
     if (action === "close") {
-      // Work closed before it is done needs a reason, so it is asked for before anything is sent.
-      if (closeKindOf(card) === "unfinished") return openClose(card);
-      void sendDecision(`/api/tasks/${card.id}/control`, { action, by: person }).then((result) => {
+      void sendDecision(path, body).then((result) => {
         if (result.why !== null && isCloseReasonRefusal(result.why)) openClose(card);
       });
-    } else if (action === "submit") void send(`/api/tasks/${card.id}/submit`, { by: person });
-    else if (action === "deliver") {
-      void send(`/api/tasks/${card.id}/control`, { action, by: person });
     } else if (action === "discard") {
-      void sendDecision(`/api/tasks/${card.id}/discard`, {}).then(
+      void sendDecision(path, body).then(
         (result) => result.ok && result.current && onDiscarded?.(card.id),
       );
-    } else if (action === "first" || action === "not-first") {
-      void send(`/api/tasks/${card.id}/first`, { on: action === "first", by: person });
-    } else if (action === "stop") {
-      if (card.run) void send(`/api/runs/${card.run.id}/stop`, {});
-    } else void send(`/api/tasks/${card.id}/control`, { action, by: person });
+    } else void send(path, body);
   };
 
-  const move = (card: Pick<DeliveryCard, "id" | "lane">, lane: string, before: string | null) =>
-    // Where the card was seen: if it stands elsewhere now, the engine refuses the move.
-    send(`/api/tasks/${card.id}/move`, { lane, before, by: person, seen: card.lane });
+  const move = (card: Pick<DeliveryCard, "id" | "lane">, lane: string, before: string | null) => {
+    const request = moveRequest(card, lane, before, person);
+    return send(request.path, request.body);
+  };
 
   /**
    * A card taken to a column, by a drop or by choosing the column. A column a step leads to is
@@ -244,17 +238,15 @@ export function useTaskActions(
     lane: string,
     before: string | null,
   ) => {
-    const intent = moveIntent(card, lane);
-    if (intent.kind === "move") return void move(card, lane, before);
-    if (intent.kind === "refused") return setProblem(intent.why);
-    // The reason dialog is itself the confirmation.
-    if (intent.action === "close" && closeKindOf(card) === "unfinished") return openClose(card);
-    if (ASKED_FIRST.has(intent.action)) {
+    const step = moveStep(card, moveIntent(card, lane));
+    if (step.kind === "move") return void move(card, lane, before);
+    if (step.kind === "refused") return setProblem(step.why);
+    if (step.confirm) {
       setProblem(null);
-      setConfirming({ card, action: intent.action, lane });
+      setConfirming({ card, action: step.action, lane });
       return;
     }
-    run(card, intent.action);
+    run(card, step.action);
   };
 
   return {
@@ -319,34 +311,10 @@ export function useTaskActions(
         busy={busy}
         problem={problem}
         onClose={() => setDecision(null)}
-        onDecide={(input) =>
-          decision.decision === "accept-artifacts"
-            ? decide(`/api/tasks/${decision.card.id}/control`, {
-                action: "accept-artifacts",
-                run: decision.card.run?.id,
-                by: input.actor,
-                key: input.key,
-              })
-            : decision.decision === "publish"
-              ? decide(`/api/tasks/${decision.card.id}/publish`, {
-                  by: input.actor,
-                  ...(input.key === undefined ? {} : { key: input.key }),
-                  // The commit the dialog names: if another is approved now, nothing is pushed.
-                  ...(decision.card.run?.candidate
-                    ? { candidate: decision.card.run.candidate }
-                    : {}),
-                })
-              : decision.card.run
-                ? decide(`/api/runs/${decision.card.run.id}/decide`, {
-                    decision: decision.decision,
-                    // The candidate the person was shown: if another is waiting now, nothing is decided.
-                    ...(decision.card.run.candidate
-                      ? { candidate: decision.card.run.candidate }
-                      : {}),
-                    ...input,
-                  })
-                : Promise.resolve(false)
-        }
+        onDecide={(input) => {
+          const request = decisionRequest(decision.card, decision.decision, input);
+          return request ? decide(request.path, request.body) : Promise.resolve(false);
+        }}
       />
     ) : null,
   };
@@ -417,15 +385,14 @@ function DecisionDialog(props: {
   const now = useMinuteClock();
   const setPerson = useBoardStore((state) => state.setPerson);
   const [actor, setActor] = useState(person);
-  const window = parseDeliveryEngineHealth(props.healthBody, actor.trim()).approvalWindow;
-  const windowUntil =
-    !props.requireKey &&
-    props.decision.decision !== "accept-artifacts" &&
-    window?.open &&
-    window.by === actor.trim()
-      ? window.until
-      : null;
-  const windowOpen = windowUntil !== null && minutesLeft(windowUntil, now) > 0;
+  const windowMinutes = approvalMinutesLeft({
+    health: props.healthBody,
+    actor: actor.trim(),
+    decision: props.decision.decision,
+    requireKey: props.requireKey,
+    now,
+  });
+  const windowOpen = windowMinutes !== null;
   const [approvalKey, setApprovalKey] = useState("");
   const [notes, setNotes] = useState("");
   const { card, decision } = props.decision;
@@ -514,8 +481,7 @@ function DecisionDialog(props: {
             />
             {windowOpen ? (
               <p data-approvals-open>
-                Approvals are open; no passphrase needed. {minutesLeft(windowUntil, now)} minutes
-                left.
+                Approvals are open; no passphrase needed. {windowMinutes} minutes left.
               </p>
             ) : (
               <ApprovalKeyInput value={approvalKey} onChange={setApprovalKey} />

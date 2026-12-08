@@ -286,6 +286,8 @@ const Preferences = Schema.Struct({
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** The delivery board chosen for each environment; absent means its default board. */
   deliveryBoardChoices: Schema.Record(Schema.String, Schema.String),
+  /** The name delivery actions are recorded under, as web's board keeps it. */
+  deliveryPerson: Schema.String,
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),
   /** Whether iOS Live Activities / Android ongoing agent activity updates are enabled. */
@@ -335,6 +337,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
   deliveryBoardChoices: {},
+  deliveryPerson: "",
   microphones: [],
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
@@ -512,6 +515,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Record(Schema.String, Schema.String),
       record.deliveryBoardChoices,
       DEFAULT_PREFERENCES.deliveryBoardChoices,
+    ),
+    deliveryPerson: fieldOr(
+      Schema.String,
+      record.deliveryPerson,
+      DEFAULT_PREFERENCES.deliveryPerson,
     ),
     microphones: Array.isArray(record.microphones)
       ? record.microphones.filter(Schema.is(MicrophoneEntrySchema))

@@ -3,8 +3,9 @@ import { EllipsisIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { parseTarget, type TaskView } from "@t3tools/client-runtime/delivery/delivery";
-import { BOARD_LANES, boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
-import { boardMoveIntent, LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
+import { boardLaneOf } from "@t3tools/client-runtime/delivery/board-lanes";
+import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";
+import { laneMoveChoices } from "@t3tools/client-runtime/delivery/task-actions";
 import { boardChoiceKind, type MoveBoard } from "@t3tools/client-runtime/delivery/delivery-move";
 import { cn } from "../../lib/utils";
 import { useDeliveryAct, useDeliveryRead, usePersonName } from "../../state/delivery";
@@ -166,46 +167,42 @@ export function TaskMenu(props: {
                 <MenuItemDetail>{LANE_TITLE[here] ?? task.state}</MenuItemDetail>
               </MenuSubTrigger>
               <MenuSubPopup>
-                {BOARD_LANES.filter((item) => item.id !== "draft" && item.id !== "closed-not-done")
-                  .map((item) => [item.id, LANE_TITLE[item.id] ?? item.id] as const)
-                  .map(([lane, title]) => {
-                    const intent = boardMoveIntent(card, lane).intent;
-                    // What choosing it does, or why it cannot be chosen, is said to every reader.
-                    const said =
-                      intent.kind === "refused"
-                        ? intent.why
-                        : intent.kind === "action"
-                          ? actionLabel(intent.action, card)
-                          : lane === here
-                            ? "Here now"
-                            : intent.label;
-                    return (
-                      <Action
-                        key={lane}
-                        disabled={lane === here}
-                        onClick={() =>
-                          taskActions.moveTo(card, boardMoveIntent(card, lane).lane, null)
-                        }
-                        label={
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1.5",
-                              intent.kind === "refused" && "text-muted-foreground",
-                            )}
-                          >
-                            <span className={cn("size-2 rounded-full", laneTone(lane).bar)} />
-                            {title}
-                          </span>
-                        }
-                        help={
-                          lane !== here && intent.kind === "refused"
-                            ? "not from here, choose to see why"
-                            : said
-                        }
-                        data-move={intent.kind}
-                      />
-                    );
-                  })}
+                {laneMoveChoices(task).map(({ lane, target, here: isHere, intent }) => {
+                  const title = LANE_TITLE[lane] ?? lane;
+                  // What choosing it does, or why it cannot be chosen, is said to every reader.
+                  const said =
+                    intent.kind === "refused"
+                      ? intent.why
+                      : intent.kind === "action"
+                        ? actionLabel(intent.action, card)
+                        : isHere
+                          ? "Here now"
+                          : intent.label;
+                  return (
+                    <Action
+                      key={lane}
+                      disabled={isHere}
+                      onClick={() => taskActions.moveTo(card, target, null)}
+                      label={
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5",
+                            intent.kind === "refused" && "text-muted-foreground",
+                          )}
+                        >
+                          <span className={cn("size-2 rounded-full", laneTone(lane).bar)} />
+                          {title}
+                        </span>
+                      }
+                      help={
+                        !isHere && intent.kind === "refused"
+                          ? "not from here, choose to see why"
+                          : said
+                      }
+                      data-move={intent.kind}
+                    />
+                  );
+                })}
               </MenuSubPopup>
             </MenuSub>
           ) : null}
