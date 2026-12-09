@@ -328,6 +328,7 @@ interface Wake {
   readonly first: string | undefined;
   readonly children: Set<string>;
   readonly awaited: Set<string>;
+  readonly needsUserAction: Set<string>;
   /** Held shell launches whose end report arrived first; the report already cleared their status. */
   readonly ended: Map<
     string,
@@ -1064,6 +1065,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         command: string;
         running: boolean;
         awaited?: boolean;
+        needsUserAction?: boolean;
         stopping?: boolean;
         output: string;
         cursor: number;
@@ -1903,6 +1905,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             kind: "command",
             description: shell.command,
             ...(shell.awaited === true ? { awaited: true } : {}),
+            ...(shell.needsUserAction === true ? { needsUserAction: true } : {}),
             ...(shell.state.subagent === undefined
               ? {}
               : { parentTaskId: shell.state.subagent.call.nativeId }),
@@ -1932,6 +1935,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             task.taskId === allTasks[index]?.taskId &&
             task.description === allTasks[index]?.description &&
             task.awaited === allTasks[index]?.awaited &&
+            task.needsUserAction === allTasks[index]?.needsUserAction &&
             (task.kind === "subagent" ? task.childThreadId : undefined) ===
               (allTasks[index]?.kind === "subagent" ? allTasks[index]?.childThreadId : undefined),
         )
@@ -2105,6 +2109,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               delete state.publishedBackgroundWork;
             }
             const target = requestTurn(owner.sessionId);
+            const marked = state.providerThread.pendingBackgroundTasks?.find(
+              (task) => task.taskId === info.id,
+            );
+            const held = wakeLaunchingShell(state, info.id);
             shells.set(info.id, {
               state: owner,
               ...(target === undefined
@@ -2123,10 +2131,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                     tool: { name: "shell", input: { command: info.command } },
                   }),
               command: info.command,
-              awaited:
-                state.providerThread.pendingBackgroundTasks?.some(
-                  (task) => task.taskId === info.id && task.awaited === true,
-                ) === true || wakeLaunchingShell(state, info.id)?.awaited.has(info.id) === true,
+              awaited: marked?.awaited === true || held?.awaited.has(info.id) === true,
+              ...(marked?.needsUserAction === true || held?.needsUserAction.has(info.id) === true
+                ? { needsUserAction: true }
+                : {}),
               running: true,
               output: "",
               cursor: 0,
@@ -3027,6 +3035,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               tool,
               command: stringField(tool.input, "command") ?? "Shell command",
               ...(replaying?.awaited.has(shellId) === true ? { awaited: true } : {}),
+              ...(replaying?.needsUserAction.has(shellId) === true
+                ? { needsUserAction: true }
+                : {}),
               running: true,
               output: "",
               cursor: 0,
@@ -3178,6 +3189,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         first: leading ?? delivered[0]?.inboxId,
         children: new Set(),
         awaited: new Set(),
+        needsUserAction: new Set(),
         ended: new Map(),
       };
       state.wakes.push(wake);
@@ -4749,9 +4761,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
         }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        t3OrchestrationSystemPrompt(
+          mcpAvailable,
+          mcpSession?.capabilities?.has("device") === true,
+          mcpSession?.capabilities?.has("preview") === true,
+        ),
         mcpAvailable
-          ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. Do not mark work you leave running, or PRs.'
+          ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.'
           : undefined,
       ]
         .filter((part) => part !== undefined && part.length > 0)
@@ -5645,7 +5661,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           ),
       ),
       awaitBackgroundTasks: Effect.fn("OpenCode2Adapter.awaitBackgroundTasks")(
-        function* ({ providerThread, taskIds, awaited }) {
+        function* ({ providerThread, taskIds, awaited, needsUserAction }) {
+          const userAction = awaited && needsUserAction === true;
           const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
           const state = nativeThreadId == null ? undefined : threads.get(nativeThreadId);
           if (state === undefined) return { matched: [] };
@@ -5660,12 +5677,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           for (const taskId of matched) {
             const shell = shells.get(taskId);
             if (shell === undefined) {
-              const held = wakeLaunchingShell(state, taskId)!.awaited;
-              if (awaited) held.add(taskId);
-              else held.delete(taskId);
+              const wake = wakeLaunchingShell(state, taskId)!;
+              if (awaited) wake.awaited.add(taskId);
+              else wake.awaited.delete(taskId);
+              if (userAction) wake.needsUserAction.add(taskId);
+              else wake.needsUserAction.delete(taskId);
               continue;
             }
             shell.awaited = awaited;
+            shell.needsUserAction = userAction;
             yield* syncRosterAncestors(shell.state);
           }
           return { matched };
