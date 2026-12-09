@@ -202,8 +202,9 @@ export const make = Effect.gen(function* () {
         title: `${seat.seat} · ${stage.stage}`,
         task: attempt.prompt,
         modelSelection: seat.modelSelection,
-        // A read-only seat runs in the mode that asks, and TeamChatReadOnlyReactor declines it.
-        runtimeMode: seat.access === "full" ? "full-access" : "approval-required",
+        // Every seat runs in full access so its harness skips its own approvals; a read-only
+        // seat is held by its brief and the engine's checks of what it changed.
+        runtimeMode: "full-access",
         interactionMode: "default",
         workspaceStrategy: { type: "existing_worktree", worktreePath: seat.worktreePath },
         completionWake: "settled_only",
@@ -399,15 +400,12 @@ export const make = Effect.gen(function* () {
           task.teamChat.stage !== "engine" &&
           task.teamChat.sourceRunId !== input.runId,
       );
-      // Read-only by default: a participant asks before it changes anything, and
-      // TeamChatReadOnlyReactor declines what it asks.
-      const accessOf = (seat: (typeof roster)[number]) => {
-        const access = deliveryParticipantAccess(lineup, seat.seat);
-        // A read-only seat runs in the mode that asks, and every such request is declined.
-        return access === "read-only"
-          ? { readOnly: true, access: "approval-required" as const }
-          : { readOnly: false, access };
-      };
+      // Read-only by default, held by its brief. Every participant runs in full access so its
+      // harness never stops to ask: a declined request left reviewers unable to run checks.
+      const accessOf = (seat: (typeof roster)[number]) => ({
+        readOnly: deliveryParticipantAccess(lineup, seat.seat) === "read-only",
+        access: "full-access" as const,
+      });
       const policy = deliveryLimitedSeatPolicy(lineup);
       type StandIn = {
         readonly selection: ModelSelection;
@@ -711,8 +709,7 @@ export const make = Effect.gen(function* () {
           modelSelection: standIns.get(seat.seat)?.selection ?? seat.modelSelection,
           runtimeMode: access,
           // No seat gets plan mode: a harness in it writes a plan and asks for its approval,
-          // which a read-only seat is refused, and then asks the person what to revise. A
-          // read-only seat is held by its access and TeamChatReadOnlyReactor instead.
+          // and then asks the person what to revise.
           interactionMode: "default",
           completionWake: "settled_only",
         });

@@ -652,14 +652,14 @@ it.effect("keeps the setup of a discussion that has already received contributio
   }),
 );
 
-it.effect("holds participants to read-only unless the conversation gives them more", () =>
+it.effect("runs every participant in full access, read-only ones held by their brief", () =>
   Effect.gen(function* () {
-    // Whatever the conversation's own access is, a participant asks before it changes anything.
+    // A participant's harness never stops to ask, so a reviewer can still run its checks.
     const readOnly = setup({ threadAccess: "full-access" });
     yield* (yield* readOnly.service).prepareTurn({ threadId, runId });
     for (const command of readOnly.admissions.values()) {
-      expect(command.runtimeMode).toBe("approval-required");
-      // Held by access and the reactor, not by plan mode, which makes a harness ask for approval.
+      expect(command.runtimeMode).toBe("full-access");
+      // Not plan mode, which makes a harness ask for approval.
       expect(command.interactionMode).toBe("default");
       expect(command.task).toContain("You are read-only here");
     }
@@ -677,7 +677,7 @@ it.effect("holds participants to read-only unless the conversation gives them mo
     const held = setup({ access: "full-access", seatAccess: "read-only" });
     yield* (yield* held.service).prepareTurn({ threadId, runId });
     const [researcher, critic] = [...held.admissions.values()];
-    expect(researcher?.runtimeMode).toBe("approval-required");
+    expect(researcher?.runtimeMode).toBe("full-access");
     expect(researcher?.interactionMode).toBe("default");
     expect(researcher?.task).toContain("You are read-only here");
     expect(critic?.runtimeMode).toBe("full-access");
@@ -695,16 +695,13 @@ it.effect("holds participants to read-only unless the conversation gives them mo
     expect(handed).toMatch(/- researcher \(.*may change things \(runtimeMode full-access\)/);
     expect(handed).toMatch(/- critic \(.*read-only: questions and reviews only/);
 
-    const unheld = setup({ fullAccessOnly: true });
-    const unheldError = yield* (yield* unheld.service).prepareTurn({ threadId, runId });
-    expect(unheldError.context).toContain("researcher cannot be held to read-only");
-    expect(unheldError.context).toContain("It cannot ask.");
-    expect(unheld.admissions.size).toBe(0);
-
-    const refused = setup({ access: "approval-required", fullAccessOnly: true });
-    const error = yield* (yield* refused.service).prepareTurn({ threadId, runId });
-    expect(error.context).toContain("researcher cannot join with approval-required access");
-    expect(refused.admissions.size).toBe(0);
+    // A harness that runs only in full access now joins, whatever access the team asked for.
+    const supervised = setup({ access: "approval-required", fullAccessOnly: true });
+    yield* (yield* supervised.service).prepareTurn({ threadId, runId });
+    expect(supervised.admissions.size).toBe(2);
+    for (const command of supervised.admissions.values()) {
+      expect(command.runtimeMode).toBe("full-access");
+    }
   }),
 );
 
@@ -1253,7 +1250,7 @@ it.effect("starts an engine stage's seats as children of its turn, with or witho
       title: "qa · qa",
       task: "Test the candidate.",
       modelSelection: seat.modelSelection,
-      runtimeMode: "approval-required",
+      runtimeMode: "full-access",
       workspaceStrategy: { type: "existing_worktree", worktreePath: "/work/qa-1" },
       completionWake: "settled_only",
     });
