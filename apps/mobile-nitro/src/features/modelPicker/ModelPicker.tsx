@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import {
   DEFAULT_SERVER_SETTINGS,
   managedRuntimeModeDenial,
@@ -143,19 +144,20 @@ export function useThreadPicks(ref: ThreadRef | null) {
   const draft = useAtomValue(newChatDraftAtom);
   const draftProjectId =
     shell === null && draft !== null && draft.threadId === ref?.threadId ? draft.projectId : null;
-  const draftProject = useAtomValue(
-    ref && draftProjectId
-      ? environmentProjects.projectAtom({
-          environmentId: ref.environmentId,
-          projectId: draftProjectId,
-        })
+  const projectId = shell?.projectId ?? draftProjectId;
+  const project = useAtomValue(
+    ref && projectId
+      ? environmentProjects.projectAtom({ environmentId: ref.environmentId, projectId })
       : NO_PROJECT,
   );
-  const projectId = shell?.projectId ?? draftProjectId;
   const selection: ModelSelection | null =
     settings.modelSelection ??
-    shell?.modelSelection ??
-    (draftProjectId ? defaultNewThreadModel(config, draftProject) : null);
+    (shell
+      ? resolveUnstartedThreadModelSelection(shell, config?.providers ?? [], () =>
+          defaultNewThreadModel(config, project),
+        )
+      : null) ??
+    (draftProjectId ? defaultNewThreadModel(config, project) : null);
   const binding = useDeliveryModelBinding(shell === null ? null : ref);
   const options = withDeliveryModelLock(buildModelOptions(config, selection, projectId), binding);
   const current = findModelOption(config, options, selection);
@@ -168,7 +170,7 @@ export function useThreadPicks(ref: ThreadRef | null) {
     runtimeMode:
       settings.runtimeMode ??
       shell?.runtimeMode ??
-      (draftProjectId ? defaultNewThreadRuntimeMode(config, draftProject) : "full-access"),
+      (draftProjectId ? defaultNewThreadRuntimeMode(config, project) : "full-access"),
   };
 }
 const NO_SHELL = Atom.make(null);
