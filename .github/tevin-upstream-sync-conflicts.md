@@ -1,0 +1,100 @@
+<!-- tevin-upstream-sync-conflicts -->
+
+# Upstream sync conflicts
+
+Written by the upstream sync workflow. Resolve the conflicts on this branch, delete this file, and push.
+
+- Failed while merging `pingdotgg/t3code` main into `automation/upstream-sync-2026-12-11`.
+- Upstream range: `20c6be0f7184b0c0d8ee508e44b226d0c6e781c1`..`8d1497d40095b50ca7f81549cbff423b25c2ab09`
+
+## Conflicting files (89)
+
+- `.github/workflows/ci.yml`
+- `apps/mobile-nitro/src/features/modelPicker/ModelPicker.tsx`
+- `apps/mobile/src/features/threads/ThreadComposer.tsx`
+- `apps/mobile/src/i18n/translations/de.json`
+- `apps/mobile/src/i18n/translations/en.json`
+- `apps/mobile/src/i18n/translations/es.json`
+- `apps/mobile/src/i18n/translations/fr.json`
+- `apps/mobile/src/i18n/translations/ja.json`
+- `apps/mobile/src/i18n/translations/ko.json`
+- `apps/mobile/src/i18n/translations/pl.json`
+- `apps/mobile/src/i18n/translations/pt-BR.json`
+- `apps/mobile/src/i18n/translations/ru.json`
+- `apps/mobile/src/i18n/translations/sv.json`
+- `apps/mobile/src/i18n/translations/zh.json`
+- `apps/server/src/mcp/McpHttpServer.test.ts`
+- `apps/server/src/mcp/McpHttpServer.ts`
+- `apps/server/src/mcp/McpInvocationContext.ts`
+- `apps/server/src/mcp/OrchestratorMcpService.ts`
+- `apps/server/src/mcp/toolkits/orchestrator/tools.ts`
+- `apps/server/src/mcp/toolkits/project/handlers.ts`
+- `apps/server/src/mcp/toolkits/thread/handlers.ts`
+- `apps/server/src/mcp/toolkits/workflow/handlers.ts`
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`
+- `apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts`
+- `apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.test.ts`
+- `apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts`
+- `apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts`
+- `apps/server/src/orchestration-v2/RunFinalizationQueue.test.ts`
+- `apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts`
+- `apps/server/src/orchestration-v2/ThreadFork.execution.test.ts`
+- `apps/server/src/orchestration-v2/ThreadForkService.ts`
+- `apps/server/src/orchestration-v2/ThreadLaunchService.ts`
+- `apps/server/src/orchestration-v2/ThreadStop.test.ts`
+- `apps/server/src/orchestration-v2/runtimeLayer.test.ts`
+- `apps/server/src/orchestration-v2/runtimeLayer.ts`
+- `apps/server/src/orchestration-v2/testkit/ProviderReplayHarness.ts`
+- `apps/server/src/peer/PeerLinks.testkit.ts`
+- `apps/server/src/peer/PeerLinks.ts`
+- `apps/server/src/peer/handoff/ThreadHandoff.test.ts`
+- `apps/server/src/persistence/Migrations.ts`
+- `apps/server/src/persistence/reconcileV2PreviewMigration.test.ts`
+- `apps/server/src/provider/Drivers/AntigravityRuntimeHealth.test.ts`
+- `apps/server/src/provider/Drivers/CodexDriver.ts`
+- `apps/server/src/provider/agentContextBudget.json`
+- `apps/server/src/scheduledTasks/ScheduledTaskService.ts`
+- `apps/server/src/workflows/WorkflowAgentLinks.ts`
+- `apps/server/src/ws.ts`
+- `apps/web/src/components/ChatView.browser.test.tsx`
+- `apps/web/src/components/ChatView.tsx`
+- `apps/web/src/components/Sidebar.tsx`
+- `apps/web/src/components/chat/BackgroundWorkDetails.tsx`
+- `apps/web/src/components/chat/MessagesTimeline.tsx`
+- `apps/web/src/components/chat/ModelPickerContent.tsx`
+- `apps/web/src/components/chat/ModelPickerSidebar.tsx`
+- `apps/web/src/components/chat/QueuedRunsControl.tsx`
+- `apps/web/src/components/chat/ThreadDetailsCard.tsx`
+- `apps/web/src/components/chat/ThreadRelationshipsControl.browser.test.tsx`
+- `apps/web/src/components/chat/ThreadRelationshipsControl.tsx`
+- `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`
+- `apps/web/src/components/chat/threadDetailsItems.test.ts`
+- `apps/web/src/components/sidebar/SidebarThreadRow.tsx`
+- `apps/web/src/components/threadActionMenu.logic.ts`
+- `apps/web/src/components/ui/sheet.tsx`
+- `apps/web/src/components/usage/UsageLimitsPooled.tsx`
+- `apps/web/src/hooks/useHandleNewThread.test.ts`
+- `apps/web/src/hooks/useHandleNewThread.ts`
+- `apps/web/src/hooks/useThreadActionMenu.test.ts`
+- `apps/web/src/hooks/useThreadActionMenu.ts`
+- `apps/web/src/i18n/translations/de.json`
+- `apps/web/src/i18n/translations/en.json`
+- `apps/web/src/i18n/translations/es.json`
+- `apps/web/src/i18n/translations/fr.json`
+- `apps/web/src/i18n/translations/ja.json`
+- `apps/web/src/i18n/translations/ko.json`
+- `apps/web/src/i18n/translations/pl.json`
+- `apps/web/src/i18n/translations/pt-BR.json`
+- `apps/web/src/i18n/translations/ru.json`
+- `apps/web/src/i18n/translations/sv.json`
+- `apps/web/src/i18n/translations/zh.json`
+- `apps/web/src/routes/__root.tsx`
+- `apps/web/test/fakeEnvironment.ts`
+- `docs/operations/00_development.md`
+- `evals/mcp-tool-use/backgroundWait.ts`
+- `evals/mcp-tool-use/cases/orchestration.ndjson`
+- `packages/client-runtime/src/state/threadShell.test.ts`
+- `packages/client-runtime/src/state/threadShell.ts`
+- `packages/contracts/src/orchestratorMcp.ts`
+- `packages/provider-acp/src/server/adapter.ts`
+- `packages/provider-pi/src/server/adapter.ts`
