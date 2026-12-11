@@ -77,6 +77,7 @@ import {
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
@@ -158,6 +159,7 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import {
+  assertSendableThread,
   assertTargetWithinLimits,
   isLiveCallerShell,
   resolveThreadReference,
@@ -995,12 +997,20 @@ function threadTitle(input: {
       ?.trim();
   if (!detail) return placeholderThreadTitle(input.parentTitle, input.index);
   if (detail.length <= 80) return detail;
-  let prefix = "";
+  const kept: string[] = [];
+  let length = 0;
+  let next = "";
   for (const { segment } of titleGraphemes.segment(detail)) {
-    if (prefix.length + segment.length > 77) break;
-    prefix += segment;
+    if (length + segment.length > 77) {
+      next = segment;
+      break;
+    }
+    kept.push(segment);
+    length += segment.length;
   }
-  return `${prefix}...`;
+  // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
+  while (kept.length > 0 && /^\p{M}/u.test(next)) next = kept.pop() ?? "";
+  return `${kept.join("")}...`;
 }
 
 function threadSettlement(
@@ -1123,6 +1133,7 @@ function listItemFromShell(
     waitingForInput: shell.pendingRuntimeRequest !== null,
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
+    ...orchestratorMcpThreadReadOnly(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
@@ -1192,6 +1203,7 @@ function threadDetail(
     worktreePath: projection.thread.worktreePath,
     parentThreadId: projection.thread.lineage.parentThreadId,
     relationshipToParent: projection.thread.lineage.relationshipToParent,
+    ...orchestratorMcpThreadReadOnly(projection.thread),
     ...(projection.thread.delegatedFrom == null
       ? {}
       : { delegatedFrom: projection.thread.delegatedFrom }),
@@ -2768,17 +2780,23 @@ const make = Effect.gen(function* () {
             (projectId === undefined || task.projectId === projectId) &&
             (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
         );
-        if (!isLinkedDeliveryCaller(scope)) {
-          return { tasks: matching.map((task) => scheduledTaskSummary(task, false)) };
-        }
-        const owned = yield* filterPeerScheduledTasks(
-          scope,
-          matching,
-          scheduledTasks,
-          threadManagement,
-          delivery,
-        );
-        return { tasks: owned.map((task) => scheduledTaskSummary(task, false)) };
+        const owned = isLinkedDeliveryCaller(scope)
+          ? yield* filterPeerScheduledTasks(
+              scope,
+              matching,
+              scheduledTasks,
+              threadManagement,
+              delivery,
+            )
+          : matching;
+        return {
+          tasks: owned.map((task) => {
+            const summary = scheduledTaskSummary(task, false);
+            if (input.scheduledTaskId !== undefined) return summary;
+            const { prompt: _prompt, ...row } = summary;
+            return row;
+          }),
+        };
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
@@ -4126,6 +4144,7 @@ const make = Effect.gen(function* () {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
+      yield* assertSendableThread(target.thread, parent?.thread.id);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
@@ -4161,7 +4180,8 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             isThreadManagementError(error)
               ? threadManagementFailure(error)
-              : error._tag === "OrchestratorSteerBlockedByQuestionError"
+              : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
+                  error._tag === "OrchestratorSubagentThreadReadOnlyError"
                 ? failure("thread_not_sendable", error.message)
                 : failure(
                     "orchestration_error",

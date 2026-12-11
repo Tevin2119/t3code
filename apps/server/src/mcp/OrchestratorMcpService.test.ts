@@ -2946,6 +2946,11 @@ describe("OrchestratorMcpService provider resolution", () => {
               expected: "a".repeat(80),
             },
             {
+              // Segmenter splits the Myanmar vowel sign ာ off its letter, so the letter goes too.
+              prompt: `${"a".repeat(76)}\u1000\u102c and more work.`,
+              expected: `${"a".repeat(76)}...`,
+            },
+            {
               title: "Auth review",
               prompt: "Review the auth flow\nmore",
               expected: "Auth review",
@@ -3549,6 +3554,26 @@ describe("OrchestratorMcpService provider resolution", () => {
           listed.tasks.map((summary) => [summary.webhookUrl, summary.webhookSignature]),
           [[undefined, "none"]],
         );
+      }),
+    );
+
+    it.effect("lists tasks without their prompts unless one task is named", () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make(0);
+        const named = task({});
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([named], null, upserted)),
+        );
+        const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
+        assert.deepEqual(
+          listed.tasks.map((summary) => [summary.scheduledTaskId, summary.prompt]),
+          [[named.id, undefined]],
+        );
+        const one = yield* mcp.listScheduledTasks(supervisedClient, {
+          projectId,
+          scheduledTaskId: named.id,
+        });
+        assert.equal(one.tasks[0]?.prompt, named.prompt);
       }),
     );
 
@@ -4299,7 +4324,6 @@ describe("OrchestratorMcpService thread lookup", () => {
     client: { sessionId: "thread-lookup", label: "Claude Code", access: "full-access" },
     capabilities: new Set(["orchestration"]),
     issuedAt: 1,
-    linkedEnvironments: false,
   };
   const service = (
     shells: ReadonlyArray<OrchestrationV2ThreadShell>,
@@ -4433,6 +4457,8 @@ describe("OrchestratorMcpService thread lookup", () => {
     }),
   );
 
+  const linksHint =
+    " Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one.";
   it.effect.each(["unknown", "deleted", "deleted-exact", "empty", "malformed"] as const)(
     "keeps the original not-found wording for a prefixed %s id",
     (kind) =>
@@ -4453,7 +4479,7 @@ describe("OrchestratorMcpService thread lookup", () => {
               : [];
         const { read, send, wait, sends } = yield* failuresFor(shells, threadId);
         // An exact deleted match is not resolved past, but the live thread it names is hinted.
-        const hint = kind === "deleted-exact" ? ` Did you mean \`${bareId}\`?` : "";
+        const hint = `${kind === "deleted-exact" ? ` Did you mean \`${bareId}\`?` : ""}${linksHint}`;
         assert.equal(read.code, "thread_not_found");
         assert.equal(read.message, `Thread ${threadId} is no longer available.${hint}`);
         for (const error of [send, wait]) {
