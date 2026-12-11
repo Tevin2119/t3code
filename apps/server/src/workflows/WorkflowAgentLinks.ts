@@ -227,11 +227,8 @@ export const make = Effect.gen(function* () {
         reason: "A linked workflow can run agent steps only on this machine.",
       });
     }
-    if (!(yield* links.enabled)) {
-      return yield* new WorkflowAgentError({
-        reason:
-          "Linked environments is off on this machine, so an agent step cannot run in another one. Turn it on in Settings → Labs.",
-      });
+    if (links.disabled !== undefined) {
+      return yield* new WorkflowAgentError({ reason: links.disabled });
     }
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };

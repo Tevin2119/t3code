@@ -184,11 +184,11 @@ export class PeerForwarding extends Context.Service<
   }
 >()("t3/peer/PeerForwarding") {}
 
-/** What an agent hears when it names another machine while the beta is off here. */
+/** What an agent hears when it names another machine while a managed policy turns links off. */
 export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
-    "Linked environments is off on this machine, so no tool can act on another machine. Leave out environmentId to work here; the user can turn it on in Settings → Labs.",
+    "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
 const isRuntimeMode = Schema.is(RuntimeMode);
@@ -340,7 +340,7 @@ const make = Effect.gen(function* () {
   ) {
     const { peerEnvironmentId: environmentId } = target;
     if (!isLinkedRequest(request)) return noLinkedResult(environmentId, "refused");
-    if (!(yield* links.enabled)) return noLinkedResult(environmentId, "not-linked");
+    if (links.disabled !== undefined) return noLinkedResult(environmentId, "not-linked");
     const stored = yield* links.get(environmentId).pipe(Effect.result);
     if (stored._tag === "Failure") return noLinkedResult(environmentId, "offline");
     if (Option.isNone(stored.success)) return noLinkedResult(environmentId, "not-linked");
@@ -451,10 +451,10 @@ const make = Effect.gen(function* () {
         detail: "A peer cannot forward a hand-off.",
       });
     }
-    if (!(yield* links.enabled)) {
+    if (links.disabled !== undefined) {
       return yield* new DeliveryError({
         reason: "disabled",
-        detail: "Linked environments are turned off.",
+        detail: links.disabled,
       });
     }
     const found = yield* links.get(environmentId).pipe(
@@ -543,7 +543,7 @@ const make = Effect.gen(function* () {
     sessionId: string,
     expectedPeer?: EnvironmentId,
   ) {
-    if (!(yield* links.enabled)) return null;
+    if (links.disabled !== undefined) return null;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const environmentId = yield* environment.getEnvironmentId;
     const challenge = yield* newId;
@@ -619,7 +619,7 @@ const make = Effect.gen(function* () {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
     if (
       McpInvocationContext.isLinkedDeliveryCaller(Option.getOrUndefined(scope)) ||
-      !(yield* links.enabled)
+      links.disabled !== undefined
     )
       return null;
     return yield* provePeer(peer, expectedPeer);
@@ -650,7 +650,7 @@ const make = Effect.gen(function* () {
   const listLinkedBoards = Effect.fn("PeerForwarding.listLinkedBoards")(function* (input: {
     readonly fresh?: boolean | undefined;
   }) {
-    if (!(yield* links.enabled)) return { links: [], diagnostic: "not-linked" as const };
+    if (links.disabled !== undefined) return { links: [], diagnostic: "not-linked" as const };
     const listed = yield* links.listStored.pipe(Effect.result);
     if (listed._tag === "Failure") return { links: [], diagnostic: "offline" as const };
     const statuses = yield* Effect.forEach(
@@ -890,11 +890,10 @@ const make = Effect.gen(function* () {
       true,
     );
 
-  // While the beta is off, agents start nothing over links. Tasks already running there keep
-  // following through readThread, waitForThread and interruptThread, so they still finish.
-  const requireEnabled = links.enabled.pipe(
-    Effect.flatMap((enabled) => (enabled ? Effect.void : Effect.fail(linkedEnvironmentsOff))),
-  );
+  // While a policy turns links off, agents start nothing over them. Tasks already running there
+  // keep following through readThread, waitForThread and interruptThread, so they still finish.
+  const requireEnabled =
+    links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);
 
   // Older peers page some cursorless reads forward; ask for the newest page, as a read here gets.
   const newestPage = (toolName: string, params: unknown) => {
