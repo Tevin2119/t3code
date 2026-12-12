@@ -112,9 +112,10 @@ const alternateChatGptProvider = (provider: string) =>
 export const selectPiModel = Effect.fnUntraced(function* (
   request: PiRpcConnection["request"],
   model: { readonly provider: string; readonly modelId: string },
+  timeoutMs?: number,
 ) {
   const select = (provider: string) =>
-    request({ type: "set_model", provider, modelId: model.modelId }).pipe(
+    request({ type: "set_model", provider, modelId: model.modelId }, timeoutMs).pipe(
       Effect.map((response) => ({ response, model: `${provider}/${model.modelId}` })),
     );
   const selected = select(model.provider);

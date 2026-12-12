@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - asserts the platform-specific credential path.
+// oxlint-disable effecttsgo/node-builtin-import -- asserts the platform-specific credential path.
 import * as NodeAssert from "node:assert/strict";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";

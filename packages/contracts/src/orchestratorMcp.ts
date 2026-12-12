@@ -651,6 +651,8 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
         "Present only for queued delivery. When true, use t3_queue action 'resume' to release the held queue.",
     }),
   ),
+  /** With `steered`: whether the provider has read the message yet. */
+  read: Schema.optional(Schema.Boolean),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 

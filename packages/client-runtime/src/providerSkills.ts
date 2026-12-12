@@ -340,7 +340,7 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
         get(statusAtom);
         // `once`: unrelated provider updates must not trigger a check.
         const provider = findProvider(get.once(input.providers(environmentId)));
-        // @effect-diagnostics-next-line globalDate:off
+        // oxlint-disable-next-line effecttsgo/global-date -- atom read functions are synchronous, so the refresh plan reads the wall clock directly
         const now = Date.now();
         const previous = get.self<ProviderWorkspaceSnapshotRefreshState>();
         const plan = planProviderWorkspaceSnapshotRefresh(
@@ -361,7 +361,7 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
           const node = registry.getNodes().get(refreshAtom);
           if (node === undefined || node.canBeRemoved) return;
           registry.set(refreshAtom, (state) =>
-            // @effect-diagnostics-next-line globalDate:off
+            // oxlint-disable-next-line effecttsgo/global-date -- the retry callback runs outside Effect and stamps when the failure happened
             failProviderWorkspaceSnapshotRefresh(state, now, Date.now(), cooldownMs),
           );
         };
@@ -377,7 +377,7 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
           const snapshot =
             refreshedProvider && resolveProviderWorkspaceSnapshot(refreshedProvider, cwd);
           // A new server timestamp proves progress even when the client clock is ahead.
-          // @effect-diagnostics-next-line globalDate:off
+          // oxlint-disable-next-line effecttsgo/global-date
           const completedAt = Date.now();
           // Global discovery has no workspace timestamp in the wire contract.
           const refreshed =

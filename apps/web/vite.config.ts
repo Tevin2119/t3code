@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the build config runs git once, at build time, to name the build.
+// oxlint-disable effecttsgo/node-builtin-import -- the build config runs git once, at build time, to name the build.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeZlib from "node:zlib";
 
@@ -446,13 +446,7 @@ export default defineConfig(({ command, mode }) => {
       : pkg.version);
   return {
     run: {
-      tasks: {
-        // A local tsbuildinfo is leftover build state, not a typecheck input.
-        typecheck: {
-          command: "effect-tsgo tsrs --noEmit",
-          cache: { input: [{ auto: true }, "!*.tsbuildinfo"] },
-        },
-      },
+      tasks: {},
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [

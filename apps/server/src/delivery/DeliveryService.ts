@@ -335,6 +335,9 @@ const decodeEngine = <A>(schema: Schema.Decoder<A>, options?: SchemaAST.ParseOpt
       schema,
       options,
     )(body).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("The linked delivery response is incompatible.", { cause }),
+      ),
       Effect.mapError(
         () =>
           new DeliveryError({
@@ -883,6 +886,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
           ),
         )
         .pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("Delivery settings could not be read.", { cause }),
+          ),
           Effect.mapError(
             () =>
               new DeliveryError({
@@ -949,6 +955,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
             )
           : response.json
       ).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("The engine identity response is incompatible.", { cause }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -1115,6 +1124,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
               }),
             ),
           ),
+          Effect.tapError((cause) =>
+            Effect.logDebug("The engine identity response is incompatible.", { cause }),
+          ),
           Effect.mapError(
             () =>
               new DeliveryError({
@@ -1188,6 +1200,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
       const response = yield* httpClient.execute(prepared).pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.timeout(bounded ? "4 seconds" : "30 seconds"),
+        Effect.tapError((cause) =>
+          Effect.logDebug("The delivery engine did not answer.", { cause }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -1254,6 +1269,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
                 data: bytes.toString("base64"),
               }
             : yield* decodeLinkedJson(bytes.toString("utf8")).pipe(
+                Effect.tapError((cause) =>
+                  Effect.logDebug("The linked delivery response is incompatible.", { cause }),
+                ),
                 Effect.mapError(
                   () =>
                     new DeliveryError({
@@ -1298,6 +1316,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
             )
           : response.json
       ).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("The delivery engine answered with something that is not JSON.", {
+            cause,
+          }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -1343,6 +1366,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
     generation: request("GET", "/api/generation", undefined, true).pipe(
       Effect.flatMap((response) => decodeGeneration(response.body)),
       Effect.map(({ generation }) => generation),
+      Effect.tapError((cause) =>
+        Effect.logDebug("The engine generation is unreadable.", { cause }),
+      ),
       Effect.mapError(
         () =>
           new DeliveryError({ reason: "invalid", detail: "The engine generation is unreadable." }),
@@ -1528,6 +1554,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
         });
       case "import": {
         const encoded = yield* encodeBundleJson(input.bundle).pipe(
+          Effect.tapError((cause) => Effect.logDebug("The hand-off bundle is invalid.", { cause })),
           Effect.mapError(
             () =>
               new DeliveryError({ reason: "invalid", detail: "The hand-off bundle is invalid." }),
@@ -1579,6 +1606,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
   ) {
     const response = yield* request("GET", `/api/repository?folder=${encodeURIComponent(folder)}`);
     const repository = yield* decodeRepository(response.body).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("The delivery engine could not describe the working folder.", { cause }),
+      ),
       Effect.mapError(
         () =>
           new DeliveryError({
@@ -1782,6 +1812,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
       since,
       why: null,
     }).pipe(
+      Effect.tapError((cause) => Effect.logDebug("The team choice is not complete.", { cause })),
       Effect.mapError(
         () => new DeliveryError({ reason: "invalid", detail: "The team choice is not complete." }),
       ),
@@ -1827,6 +1858,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
           tools: identity.tools,
           project: identity.project,
           boundAt: opened.readAt,
+        }),
+      ),
+      Effect.tapError((cause) =>
+        Effect.logDebug("The delivery engine opened a session without a usable receipt.", {
+          cause,
         }),
       ),
       Effect.mapError(
@@ -1953,6 +1989,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
         ),
       );
       const checked = yield* decodeRepositoryCheck(response.body).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("The repository check response is incompatible.", { cause }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -2306,6 +2345,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
         observedHealth = { engineUrl: settings.engineUrl, response };
       readTimes.push(response.readAt);
       return yield* Schema.decodeUnknownEffect(schema)(response.body).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("The engine discovery response is incompatible.", { cause }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -2663,6 +2705,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
     const launch = yield* request("GET", `/api/sessions/${binding.session}/launch`).pipe(
       Effect.flatMap((response) =>
         decodeLaunch(response.body).pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("The delivery engine returned a team setup that cannot be read.", {
+              cause,
+            }),
+          ),
           Effect.mapError(
             () =>
               new DeliveryError({

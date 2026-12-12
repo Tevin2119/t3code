@@ -47,7 +47,13 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked, callerLinkOrigin } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { readCaller, unavailable } from "../mcp/threadAccess.ts";
+import {
+  DEFAULT_WAIT_TIMEOUT_MS,
+  MAX_WAIT_TIMEOUT_MS,
+  readCaller,
+  unavailable,
+  validateThreadWaitTimeoutMs,
+} from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -55,10 +61,6 @@ import * as DeliveryService from "../delivery/DeliveryService.ts";
 import { makeLinkedHandoffs, type LinkedHandoffs } from "../delivery/linkedHandoffs.ts";
 import { linkedReturnPeer } from "../delivery/linkedReturn.ts";
 import { emptyDiscovery, invalidDiscoveryCards } from "../delivery/deliveryDiscovery.ts";
-
-// Match local waits: return before MCP client timeouts and T3 Connect's ~100 s idle drop.
-const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
-const MAX_WAIT_TIMEOUT_MS = 45_000;
 
 type Scope = McpInvocationContext.McpInvocationScope;
 
@@ -458,6 +460,7 @@ const make = Effect.gen(function* () {
       });
     }
     const found = yield* links.get(environmentId).pipe(
+      Effect.tapError((cause) => Effect.logDebug("The peer link could not be read.", { cause })),
       Effect.mapError(
         () =>
           new DeliveryError({
@@ -510,6 +513,9 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.timeout(carriesBundle || !acting ? READ_TIMEOUT : "15 seconds"),
+        Effect.tapError((cause) =>
+          Effect.logDebug("The linked machine did not confirm the hand-off phase.", { cause }),
+        ),
         Effect.mapError(
           () =>
             new DeliveryError({
@@ -637,6 +643,7 @@ const make = Effect.gen(function* () {
     (environmentId) => handoffLink(environmentId, true),
     links.listStored.pipe(
       Effect.map((stored) => stored.map((link) => link.environmentId)),
+      Effect.tapError((cause) => Effect.logDebug("The peer links could not be read.", { cause })),
       Effect.mapError(
         () =>
           new DeliveryError({ reason: "unreachable", detail: "The peer links could not be read." }),
@@ -927,10 +934,13 @@ const make = Effect.gen(function* () {
       Tool.Success<typeof tool>,
       OrchestratorMcpFailure
     > = tool.name === "t3_thread_wait"
-      ? (waitForThread(
-          scope,
-          environmentId,
-          params as OrchestratorMcpThreadWaitInput,
+      ? (validateThreadWaitTimeoutMs((params as OrchestratorMcpThreadWaitInput).timeoutMs).pipe(
+          Effect.flatMap((timeoutMs) =>
+            waitForThread(scope, environmentId, {
+              ...(params as OrchestratorMcpThreadWaitInput),
+              timeoutMs,
+            }),
+          ),
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
       : newest === undefined
         ? forwardTool(params)

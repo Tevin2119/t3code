@@ -26,6 +26,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -63,6 +64,7 @@ import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
@@ -100,7 +102,6 @@ const layerCommandReceiptStoreProvided = CommandReceiptStore.layerFromApplicatio
 const layerStores = Layer.mergeAll(
   layerEventInfrastructure,
   layerEventStoreProvided,
-  ProjectionStore.layer,
   ProjectStore.layer,
   layerCommandReceiptStoreProvided,
   EffectOutbox.layer,
@@ -109,7 +110,7 @@ const layerStores = Layer.mergeAll(
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
-  Layer.provide(Layer.merge(layerStores, ThreadViewers.layer)),
+  Layer.provide(Layer.mergeAll(layerStores, ProjectionStore.layer, ThreadViewers.layer)),
 );
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
@@ -135,7 +136,6 @@ const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
     Layer.mergeAll(
       layerEventSink,
       IdAllocator.layer,
-      ProjectionStore.layer,
       ThreadCommandExecutor.layer,
       GitVcsDriver.layer,
     ),
@@ -149,23 +149,12 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
 );
 
-const layerProviderSwitchServiceProvided = ProviderSwitchService.layer.pipe(
-  Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
-);
-
-const layerCommandOutputHubProvided = CommandOutputHub.layer.pipe(
-  Layer.provide(Layer.merge(layerEventSink, ProjectionStore.layer)),
-);
-
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerCommandOutputHubProvided,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
-      ProjectionStore.layer,
       ProviderInstallationGate.layer,
       ThreadCommandExecutor.layer,
     ),
@@ -173,7 +162,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
 );
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
-  Layer.provide(Layer.merge(ProjectionStore.layer, layerProviderSessionManagerProvided)),
+  Layer.provide(layerProviderSessionManagerProvided),
 );
 
 const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
@@ -193,16 +182,11 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 
 const layerProviderTurnControlServiceProvided = ProviderTurnControlService.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      layerEventSink,
-      McpAppModelContext.layer,
-      ProjectionStore.layer,
-      layerProviderSessionManagerProvided,
-    ),
+    Layer.mergeAll(layerEventSink, McpAppModelContext.layer, layerProviderSessionManagerProvided),
   ),
 );
 const layerRuntimeRequestServiceProvided = RuntimeRequestService.layer.pipe(
-  Layer.provide(Layer.merge(ProjectionStore.layer, layerProviderSessionManagerProvided)),
+  Layer.provide(layerProviderSessionManagerProvided),
 );
 const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.pipe(
   Layer.provide(
@@ -211,10 +195,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
       layerCheckpointServiceProvided,
       layerEventSink,
       IdAllocator.layer,
-      ProjectionStore.layer,
       layerProviderSessionManagerProvided,
       ThreadCommandExecutor.layer,
-      layerRuntimePolicyProvided,
     ),
   ),
 );
@@ -224,13 +206,12 @@ const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pip
       layerCheckpointServiceProvided,
       layerEventSink,
       IdAllocator.layer,
-      ProjectionStore.layer,
       ThreadCommandExecutor.layer,
     ),
   ),
 );
 const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
-  Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
+  Layer.provide(layerCheckpointCaptureServiceProvided),
 );
 
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
@@ -245,13 +226,9 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       IdAllocator.layer,
       ProjectStore.layer,
       TaskFolderStore.layer,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-      // Reuse the continuation worker's layer reference so memoization shares one request queue.
-      ProviderContinuationRequests.layer,
       layerProviderEventIngestorProvided,
-      layerRuntimePolicyProvided,
       layerProviderSessionManagerProvided,
-      layerProviderSwitchServiceProvided,
+      ProviderSwitchService.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
     ),
@@ -271,7 +248,6 @@ const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
       layerEventSink,
       IdAllocator.layer,
       ProviderSessionRuntime.layer,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
       ThreadCommandExecutor.layer,
       layerProjectionMaintenanceProvided,
     ),
@@ -285,20 +261,12 @@ const layerThreadManagementProvided = ThreadManagementService.layerWithLegacyImp
       layerLegacyV1ThreadImporterProvided,
       layerCommandReceiptStoreProvided,
       layerProviderSessionManagerProvided,
-      layerThreadWorktreeRestore,
     ),
   ),
 );
-const layerLimitedSeatsProvided = LimitedSeats.layer.pipe(Layer.provide(ProjectionStore.layer));
 const layerLimitedSeatSwapProvided = LimitedSeatSwap.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      BoardThreadRows.layer,
-      layerLimitedSeatsProvided,
-      layerThreadManagementProvided,
-      ProjectionStore.layer,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-    ),
+    Layer.mergeAll(BoardThreadRows.layer, LimitedSeats.layer, layerThreadManagementProvided),
   ),
 );
 const layerNativeTeamChatProvided = NativeTeamChat.layer.pipe(
@@ -306,29 +274,24 @@ const layerNativeTeamChatProvided = NativeTeamChat.layer.pipe(
     Layer.mergeAll(
       layerEventSink,
       layerThreadManagementProvided,
-      ProjectionStore.layer,
       ProjectStore.layer,
       IdAllocator.layer,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-      layerLimitedSeatsProvided,
+      LimitedSeats.layer,
     ),
   ),
 );
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      BackgroundCompactionService.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
-      ProjectionStore.layer,
       layerProviderSessionManagerProvided,
       layerProviderAuthServiceProvided,
       layerRunExecutionServiceProvided,
-      layerRuntimePolicyProvided,
       TurnItemPositionStore.layer,
       layerNativeTeamChatProvided,
-      // The same instance as thread management's, which hands over send-time recreations.
-      layerThreadWorktreeRestore,
     ),
   ),
 );
@@ -348,7 +311,6 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
       layerThreadManagementProvided,
       layerCommandReceiptStoreProvided,
       layerEventSink,
-      ProjectionStore.layer,
       IdAllocator.layer,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
@@ -381,6 +343,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
+      ProcessRunner.layer,
     ),
   ),
 );
@@ -394,29 +357,15 @@ const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   ),
 );
 const layerProviderContinuationWorkerProvided = ProviderContinuationService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      ProviderContinuationRequests.layer,
-      layerThreadManagementProvided,
-      IdAllocator.layer,
-    ),
-  ),
+  Layer.provide(Layer.merge(layerThreadManagementProvided, IdAllocator.layer)),
 );
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadManagementProvided,
-      ProjectStore.layer,
-      TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
-    ),
-  ),
+  Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectStore.layer)),
 );
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
   Layer.provide(
     Layer.mergeAll(
-      SendFailureNotice.layer.pipe(
-        Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerEventSink, IdAllocator.layer)),
-      ),
+      SendFailureNotice.layer.pipe(Layer.provide(Layer.merge(layerEventSink, IdAllocator.layer))),
       layerRunFinalizationServiceProvided,
       layerCheckpointRollbackServiceProvided,
       layerProviderSessionManagerProvided,
@@ -425,7 +374,6 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerRuntimeRequestServiceProvided,
       layerThreadTitleRegenerationProvided,
       layerThreadManagementProvided,
-      ProjectionStore.layer,
       layerProjectionMaintenanceProvided,
     ),
   ),
@@ -435,13 +383,7 @@ const layerEffectWorkerProvided = EffectWorker.layer.pipe(
 );
 const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(
-      layerEffectWorkerProvided,
-      layerStores,
-      layerEventSink,
-      IdAllocator.layer,
-      ProjectionStore.layer,
-    ),
+    Layer.mergeAll(layerEffectWorkerProvided, layerStores, layerEventSink, IdAllocator.layer),
   ),
 );
 
@@ -461,16 +403,19 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
     Layer.mergeAll(
       layerThreadManagementProvided,
       layerProviderSessionManagerProvided,
-      ProjectionStore.layer,
-      McpSignInNotices.layer.pipe(
-        Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerEventSink, IdAllocator.layer)),
-      ),
+      McpSignInNotices.layer.pipe(Layer.provide(Layer.merge(layerEventSink, IdAllocator.layer))),
     ),
   ),
 );
 
-export const layer = Layer.mergeAll(
-  layerCommandOutputHubProvided,
+/**
+ * The orchestration graph over the services it reads and drives but does not own: provider
+ * adapters and their continuation queue, runtime policy, projections, command output, text
+ * generation, and worktree restore.
+ * Production provides them with `layerLeaves`; tests provide their own, so both run this graph.
+ */
+export const layerCore = Layer.mergeAll(
+  BackgroundCompactionService.layer,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
@@ -481,13 +426,29 @@ export const layer = Layer.mergeAll(
   layerProviderRuntimeRecoveryProvided,
   layerProjectionMaintenanceProvided,
   layerLegacyV1ThreadImporterProvided,
+  layerProviderContinuationWorkerProvided,
+  layerThreadTitleRegenerationProvided,
 );
 
+const layerLeaves = Layer.mergeAll(
+  ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+  // The adapters' drivers take this same layer, so memoization shares one queue.
+  ProviderContinuationRequests.layer,
+  layerRuntimePolicyProvided,
+  ProjectionStore.layer,
+  CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(layerEventSink, ProjectionStore.layer))),
+  TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
+  // Terminal launch restores through it, so turn start still runs setup.
+  layerThreadWorktreeRestore,
+);
+
+export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));
+
+export const layerScheduledTask = layerScheduledTaskProvided.pipe(Layer.provide(layerLeaves));
+
 export const layerProduction = Layer.mergeAll(
-  WorktreeBranchSync.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
-  ),
-  layer,
+  WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+  layerCore,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerThreadImportProvided,
@@ -496,30 +457,20 @@ export const layerProduction = Layer.mergeAll(
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
-  GuestShareService.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
-  ),
+  GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
   UsageLimitRecoveryWorker.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerOrchestratorProvided,
-      ),
-    ),
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   layerLimitedSeatSwapProvided,
   LimitedSeatSwap.layerWorker.pipe(
     Layer.provide(Layer.merge(layerLimitedSeatSwapProvided, layerOrchestratorProvided)),
   ),
-  layerProviderContinuationWorkerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
-  // Terminal launch restores through it, so turn start still runs setup.
-  layerThreadWorktreeRestore,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
+  Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalConsole:off - a launcher outside the server's runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/global-console -- a launcher outside the server's runtime.
 /**
  * Runs a T3 server from a git checkout and replaces it with a newer commit when
  * a person asks from T3.
