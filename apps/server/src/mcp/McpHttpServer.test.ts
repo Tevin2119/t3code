@@ -1313,7 +1313,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("hides tools for links and Delivery while off, and refuses another environment", () =>
+it.effect("hides Delivery tools while off and marks a caller launched from a link", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const token = "linksToken";
@@ -1460,19 +1460,12 @@ it.effect("hides tools for links and Delivery while off, and refuses another env
         );
       const elsewhere = EnvironmentId.make("environment-elsewhere");
 
-      expect(yield* listed()).toEqual(["where"]);
-      expect(yield* ranIn(elsewhere)).toMatchObject({
-        isError: true,
-        content: [{ text: expect.stringContaining("Linked environments is off on this machine") }],
-      });
+      expect(yield* listed()).toEqual(["links", "where"]);
       expect((yield* ranIn(environmentId)).structuredContent).toEqual({
         ranIn: "here",
         linked: true,
       });
-
-      yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
-      expect(yield* listed()).toEqual(["links", "where"]);
-      // On, the call goes on to the forwarding, which this server lacks.
+      // Another environment goes on to the forwarding, which this server lacks.
       expect(yield* ranIn(elsewhere)).toMatchObject({
         isError: true,
         content: [{ text: expect.stringContaining("cannot reach linked environments") }],

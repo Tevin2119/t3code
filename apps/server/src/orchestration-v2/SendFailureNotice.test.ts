@@ -17,7 +17,10 @@ const stores = Layer.mergeAll(
   EventStore.layer,
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
 );
-const infra = Layer.mergeAll(EventSink.layer, IdAllocator.layer).pipe(Layer.provideMerge(stores));
+const infra = Layer.mergeAll(EventSink.layer, IdAllocator.layer).pipe(
+  Layer.provide(NodeCrypto.layerSecureRandom),
+  Layer.provideMerge(stores),
+);
 const layer = SendFailureNotice.layer.pipe(
   Layer.provideMerge(infra),
   Layer.provideMerge(SqlitePersistence.layerMemory),

@@ -2,7 +2,7 @@
 // board and other environments list them. A side chat that is open here is the task's related
 // thread, role "side"; once archived or deleted its link is removed, and restoring it puts the
 // link back. Removing a link never changes the task, and nothing here touches a thread.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest: a link's key is compared while a pass reads its cards.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest: a link's key is compared while a pass reads its cards.
 import * as NodeCrypto from "node:crypto";
 
 import { type EnvironmentId, type OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";

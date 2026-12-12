@@ -129,7 +129,7 @@ const layerTest = Layer.mergeAll(
   IdAllocator.layer,
   layerProjectionMaintenanceProvided,
   layerProjectionReplayProvided,
-);
+).pipe(Layer.provide(NodeCrypto.layerSecureRandom));
 
 const providerInstanceId = ProviderInstanceId.make("codex");
 const providerDriver = ProviderDriverKind.make("codex");
@@ -3796,7 +3796,7 @@ it.effect.each([false, true])(
           EventStore.layer,
           ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
           EffectOutbox.layer,
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         );
         const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
         return SendFailureNotice.layer.pipe(

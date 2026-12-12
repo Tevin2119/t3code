@@ -199,7 +199,11 @@ it.effect("prepared team instructions and stdio tools reach the V2 native provid
           );
           // Codex config overrides address each server by its own dotted key.
           assert.property(
-            codexThreadRuntimeParams({ mcpSession: undefined, threadId }).config,
+            codexThreadRuntimeParams({
+              mcpSession: undefined,
+              threadId,
+              backgroundCompaction: false,
+            }).config,
             "mcp_servers.qualified",
           );
           return yield* new ProviderAdapterOpenSessionError({

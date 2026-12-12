@@ -45,7 +45,7 @@ vi.mock("@t3tools/client-runtime/state/delivery", () => ({
   }),
 }));
 vi.mock("../connection/runtime", () => ({
-  connectionAtomRuntime: {},
+  connectionAtomRuntime: { atom: () => ({}) },
   WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS: {},
 }));
 // The environment catalog is built from the runtime at load; nothing here reads it.

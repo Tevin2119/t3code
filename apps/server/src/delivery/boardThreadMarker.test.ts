@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the source tree synchronously, once.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the source tree synchronously, once.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

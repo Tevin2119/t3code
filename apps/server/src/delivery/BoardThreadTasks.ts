@@ -423,7 +423,7 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.andThen(cancel),
           Effect.andThen(Deferred.await(answered)),
-          Effect.onExit((exit) => (exit._tag === "Success" ? Effect.void : cancel)),
+          Effect.onError(() => cancel),
         );
       }).pipe(
         Effect.ensuring(
