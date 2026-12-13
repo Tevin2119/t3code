@@ -1272,7 +1272,10 @@ export function acpMcpContext(
   callLauncher: string | undefined,
   resolveCommand: (server: string, command: string) => string = (_server, command) => command,
 ): AcpMcpContext {
-  const team = threadId === null ? [] : DeliveryThreadSession.deliveryAcpServers(threadId);
+  // ACP wants an absolute command, and the team's servers come as typed (`docker`, `npx`).
+  const team = (threadId === null ? [] : DeliveryThreadSession.deliveryAcpServers(threadId)).map(
+    (server) => ({ ...server, command: resolveCommand(server.name, server.command) }),
+  );
   if (session === undefined) {
     return { servers: team, acpServers: [], httpServers: [] };
   }
@@ -1280,11 +1283,16 @@ export function acpMcpContext(
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
   // Both lists carry them: an agent that takes T3's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
+  // A user server named like a team server is left out: the team's is the one the seat is
+  // told about, and agents such as Hermes refuse a list that names a server twice.
+  const teamNames = new Set(team.map((server) => server.name));
+  const sourceServers = (session.tools?.servers ?? []).filter(
+    (server) => !teamNames.has(server.name),
+  );
+  const userServers = acpUserMcpServers(sourceServers, resolveCommand);
   // The MCP gateway serves servers T3 signed in to at `<endpoint>/up/<name>`, with the session's
   // own bearer. Agents without HTTP MCP drop those, so they reach them through the stdio bridge.
   const gatewayPrefix = `${session.endpoint}/up/`;
-  const sourceServers = session.tools?.servers ?? [];
   const isRouted = (server: ResolvedMcpServer) =>
     server.transport.type === "http" && server.transport.url.startsWith(gatewayPrefix);
   const bridgedUserServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
@@ -2682,17 +2690,36 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostPlatform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
-  // Absolute paths for the user's stdio servers; one not found is sent as typed.
-  // Each server's own env (a PATH of its own, say) applies to finding its command.
-  const resolveCommands = (session: McpProviderSession.McpProviderSessionConfig | undefined) =>
+  // Absolute paths for the team's and the user's stdio servers; one not found is sent as
+  // typed. Each server's own env (a PATH of its own, say) applies to finding its command.
+  const resolveCommands = (
+    session: McpProviderSession.McpProviderSessionConfig | undefined,
+    threadId: ThreadId,
+  ) =>
     Effect.forEach(
-      (session?.tools?.servers ?? []).flatMap((server) =>
-        server.transport.type === "stdio" ? [{ name: server.name, ...server.transport }] : [],
-      ),
+      [
+        ...(session?.tools?.servers ?? []).flatMap((server) =>
+          server.transport.type === "stdio"
+            ? [
+                {
+                  name: server.name,
+                  command: server.transport.command,
+                  env: mcpServerVariableRecord(server.transport.env),
+                },
+              ]
+            : [],
+        ),
+        // Last, so a team server's path wins over a user server of the same name.
+        ...DeliveryThreadSession.deliveryAcpServers(threadId).map((server) => ({
+          name: server.name,
+          command: server.command,
+          env: Object.fromEntries(server.env.map((item) => [item.name, item.value])),
+        })),
+      ],
       ({ name, command, env }) =>
         Effect.promise(async () => {
           try {
-            const environment = { ...hostEnvironment, ...mcpServerVariableRecord(env) };
+            const environment = { ...hostEnvironment, ...env };
             return [
               name,
               (await resolveExecutable(command, hostPlatform, environment)) ?? command,
@@ -2716,7 +2743,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         )
       : Effect.gen(function* () {
           const session = yield* mcpSessions.read(threadId);
-          const commands = yield* resolveCommands(session);
+          const commands = yield* resolveCommands(session, threadId);
           return acpMcpContext(
             session,
             self,
