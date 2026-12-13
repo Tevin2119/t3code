@@ -11,6 +11,7 @@ import {
 describe("decodePreferences", () => {
   it("defaults a missing or unreadable file", () => {
     expect(DEFAULT_PREFERENCES.streamingHapticsEnabled).toBe(false);
+    expect(DEFAULT_PREFERENCES.resizeImageAttachments).toBe(true);
     expect(decodePreferences(undefined)).toEqual(DEFAULT_PREFERENCES);
     expect(decodePreferences(JSON.stringify({})).streamingHapticsEnabled).toBe(false);
     expect(decodePreferences("{not json")).toEqual(DEFAULT_PREFERENCES);
@@ -132,8 +133,11 @@ describe("decodePreferences", () => {
       deliveryBoardChoices: { "env-1": "pilot" },
       deliveryPerson: "Ada",
       microphones: [{ kind: "bluetooth", uid: "bt-1", name: "AirPods Pro" }, { kind: "builtIn" }],
+      dictationEnabled: false,
       liveActivitiesEnabled: false,
+      notificationsOnlyWhenNeeded: true,
       streamingHapticsEnabled: true,
+      resizeImageAttachments: false,
       usageLimitsShowUsed: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);

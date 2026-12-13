@@ -1,5 +1,5 @@
 import { FetchHttpClient } from "effect/http";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import { leadHandoffCommands, leadHandoffThreadId } from "../delivery/LimitedSeatSwap.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
