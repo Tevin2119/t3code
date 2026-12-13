@@ -31,14 +31,13 @@ then critique the findings before the lead brings the results together. The crit
 threads and results stay linked to the conversation. Follow-up messages use the
 same team with the conversation's context. Participants only
 discuss: the orchestrator decides who does what, does the work itself or hands each
-piece to one participant, and checks the result. Participants are read-only unless
-you say otherwise, so the orchestrator can hand them questions and reviews only. Set
-**Participants' access** to full access, or to ask you before each change, to let the
-orchestrator hand them work that changes things. Each
-participant also has its own access beside its name, which comes first: give full
-access only to the seats that should build. A seat the team's profile keeps read-only
-stays read-only until you change it there. A provider
-that cannot be held to read-only says so in the setup: leave it out or use full access.
+piece to one participant, and checks the result. Participants have full access unless
+you say otherwise, so the orchestrator can hand them work that changes things. Set
+**Participants' access** to read-only to keep them to questions and reviews. Each
+participant also has its own access beside its name, which comes first. A seat the
+team's profile keeps read-only stays read-only until you change it there. Every
+participant runs without stopping for approvals; a read-only one is told not to change
+files.
 The lead uses the project's folder and your selected access
 settings. Use **Use ordinary chat** to leave Orchestrator before starting.
 

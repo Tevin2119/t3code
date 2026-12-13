@@ -289,8 +289,9 @@ it("sets a seat's access from its glyphs and names every icon-only control", asy
   expect(screen.container.textContent).not.toContain("\u2014");
 
   const access = page.getByRole("radiogroup", { name: "Access of Scout" });
-  await expect.element(access.getByRole("radio", { name: "Read-only" })).toBeChecked();
-  await access.getByRole("radio", { name: "Full access" }).click();
+  // A seat with no access of its own starts in full access.
+  await expect.element(access.getByRole("radio", { name: "Full access" })).toBeChecked();
+  await access.getByRole("radio", { name: "Read-only" }).click();
   await vi.waitFor(() => {
     expect(testState.setLineup).toHaveBeenCalledWith({
       environmentId: "env-a",
@@ -298,7 +299,7 @@ it("sets a seat's access from its glyphs and names every icon-only control", asy
         threadId: "t1",
         orchestration: {
           participants: LINEUP_OF_THREE.participants.map((participant) =>
-            participant.seat === "scout" ? { ...participant, access: "full-access" } : participant,
+            participant.seat === "scout" ? { ...participant, access: "read-only" } : participant,
           ),
         },
       },
