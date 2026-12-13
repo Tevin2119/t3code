@@ -140,11 +140,12 @@ const KIMI_DRIVER_KIND = ProviderDriverKind.make("kimi");
 const HERMES_DRIVER_KIND = ProviderDriverKind.make("hermes");
 const DEEPSEEK_DRIVER_KIND = ProviderDriverKind.make("deepseek");
 
-export const DEFAULT_MODEL = "gpt-6-astra";
+export const DEFAULT_MODEL = "gpt-6.2-astra";
 
 /** First model present in model/list wins; otherwise use Codex's isDefault. */
 export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   DEFAULT_MODEL,
+  "gpt-6-astra",
   "gpt-5.6-sol",
   "gpt-5.6-terra",
 ];
@@ -175,7 +176,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, strin
   [KIRO_DRIVER_KIND]: "default",
   [MUSE_DRIVER_KIND]: MUSE_DEFAULT_MODEL,
   [ACP_REGISTRY_DRIVER_KIND]: "default",
-  [OPENCODE_DRIVER_KIND]: "openai/gpt-5",
+  [OPENCODE_DRIVER_KIND]: "openai/gpt-6.2-astra",
   [ProviderDriverKind.make("antigravity")]: ANTIGRAVITY_DEFAULT_MODEL,
   // `kimi provider list` reports this as the account default model alias.
   [KIMI_DRIVER_KIND]: "kimi-code/kimi-for-coding",

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T09:00:00Z",
+  "updatedAt": "2026-12-13T12:00:00Z",
   "compatibility": [
     {
       "driver": "codex",
@@ -124,6 +124,9 @@
   ],
   "currentModels": {
     "codex": [
+      "gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
       "gpt-6-astra",
       "gpt-6.1-sol",
       "gpt-6-luna",
@@ -144,6 +147,9 @@
     "codex": {
       "profiles": {},
       "models": [
+        { "slug": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "status": "current" },
+        { "slug": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "status": "current" },
+        { "slug": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "status": "current" },
         {
           "slug": "gpt-6.1-sol",
           "name": "GPT-6.1 Sol",
