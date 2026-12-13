@@ -123,6 +123,81 @@ describe("CodexAdapterV2 context usage", () => {
   });
 });
 
+describe("CodexAdapterV2 delivery MCP servers", () => {
+  // regression: a url server named like a team server merged into a stdio one Codex refused to load
+  it("gives a team server a name neither Codex's config nor T3 already uses", () => {
+    const threadId = ThreadId.make("thread-codex-delivery-name-clash");
+    const teamServer = (name: string) => ({ command: "node", args: [`${name}.mjs`], env: {} });
+    DeliveryThreadSession.setDeliveryThreadSession({
+      threadId,
+      team: "research",
+      role: "researcher",
+      configuration: "research@1",
+      instructions: "Research brief",
+      servers: {
+        browser: teamServer("browser"),
+        "pm-browser": teamServer("pm-browser"),
+        local: teamServer("local"),
+        supabase: teamServer("supabase"),
+        "t3-code": teamServer("t3-code"),
+        docs: teamServer("docs"),
+      },
+    });
+    try {
+      const configMcpServers = CodexAdapterV2.codexConfigMcpServers({
+        browser: { url: "http://127.0.0.1:9000/mcp" },
+        local: { command: "node", args: ["local.mjs"] },
+      });
+      assert.deepEqual(configMcpServers, { configured: ["browser", "local"], stdio: ["local"] });
+      const userServer = {
+        name: "supabase",
+        transport: { type: "stdio" as const, command: "npx", args: ["supabase"], env: [] },
+      };
+      const { config } = CodexAdapterV2.codexThreadRuntimeParams({
+        threadId,
+        configMcpServers,
+        mcpSession: {
+          environmentId: EnvironmentId.make("environment-delivery-name-clash"),
+          threadId,
+          providerSessionId: "mcp-session-delivery-name-clash",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer token",
+          browserToolsAvailable: true,
+          tools: { servers: [userServer], disabledSkills: [], fingerprint: "a" },
+        },
+      });
+      const servers = Object.keys(config).filter(
+        (key) => key.startsWith("mcp_servers.") && key.split(".").length === 2,
+      );
+      assert.sameMembers(servers, [
+        "mcp_servers.pm-browser",
+        "mcp_servers.pm-pm-browser",
+        "mcp_servers.pm-local",
+        "mcp_servers.pm-supabase",
+        "mcp_servers.pm-t3-code",
+        "mcp_servers.docs",
+        "mcp_servers.supabase",
+        "mcp_servers.t3-code",
+        "mcp_servers.t3-code-direct",
+      ]);
+      assert.deepEqual(config["mcp_servers.pm-browser"], teamServer("browser"));
+      assert.deepEqual(config["mcp_servers.pm-pm-browser"], teamServer("pm-browser"));
+      assert.deepEqual(config["mcp_servers.pm-local"], teamServer("local"));
+      assert.deepEqual(config["mcp_servers.docs"], teamServer("docs"));
+      assert.deepEqual(config["mcp_servers.supabase"], {
+        command: "npx",
+        args: ["supabase"],
+        env: {},
+      });
+      // The config's own stdio server still gets the thread id, under its own name.
+      assert.equal(config[`mcp_servers.local.env.${PortScanner.AGENT_THREAD_ENV}`], threadId);
+    } finally {
+      DeliveryThreadSession.clearDeliveryThreadSession(threadId);
+    }
+  });
+});
+
 describe("CodexAdapterV2 assistant message streaming", () => {
   it.effect("flushes buffered text synchronously before item and turn completion", () =>
     Effect.gen(function* () {
