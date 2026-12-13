@@ -53,11 +53,12 @@ export const DeliveryThreadLineup = Schema.Struct({
 });
 export type DeliveryThreadLineup = typeof DeliveryThreadLineup.Type;
 
-/** The access one seat joins with: its own, else the conversation's, else read-only. */
+/** The access one seat joins with: its own, else the conversation's, else full access. */
 export const deliveryParticipantAccess = (
   lineup: Pick<DeliveryOrchestrationConfig, "access" | "participants">,
   seat: string,
-) => lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "read-only";
+) =>
+  lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "full-access";
 
 export const deliveryLimitedSeatPolicy = (
   lineup: Pick<DeliveryOrchestrationConfig, "limitedSeat">,
