@@ -140,3 +140,14 @@ it.effect.each(["live", "unknown", "deleted", "empty", "malformed"] as const)(
       }
     }),
 );
+
+it.effect("tells callers when an environmentId was passed as threadId", () =>
+  Effect.gen(function* () {
+    const error = yield* readBare([], client, ThreadId.make(client.environmentId));
+
+    expect(error.code).toBe("thread_not_found");
+    expect(error.message).toContain("this environment's id, not a thread id");
+    expect(error.message).toContain("t3-thread://v2/<environmentId>/<threadId>");
+    expect(error.message).not.toContain("t3_environment_links");
+  }),
+);

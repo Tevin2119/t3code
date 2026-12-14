@@ -75,6 +75,7 @@ export type DetailRoutes = FlowRoutes & {
   PullRequest: {
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
+    readonly fromLinkedList?: true;
     readonly host?: string;
     readonly repository: string;
     readonly number: number;
@@ -210,6 +211,7 @@ export type DetailRoutes = FlowRoutes & {
       readonly sizeBytes: number;
     };
   };
+  VideoPreview: { readonly url: string; readonly name: string; readonly mimeType: string };
   /** One image or a multi-image swipe gallery full screen, like apps/mobile's image preview. */
   ImagePreview: {
     readonly environmentId: EnvironmentId;

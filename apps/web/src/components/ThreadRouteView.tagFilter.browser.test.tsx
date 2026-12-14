@@ -29,11 +29,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 // The reverse of the board-thread probe in ThreadRouteView.browser.test.tsx: what that work must
 // not have loosened for ordinary threads. Its own file, since the shell rows of a file's first
 // test stay for the rest of it.

@@ -10,9 +10,9 @@ import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// v19 is the fork attribution layout over upstream's v18. The fork's own v18 was it over
-// upstream's v17, and v12 over upstream's v11.
-const USAGE_SCAN_CACHE_VERSION = 19 as const;
+// v20 is the fork attribution layout over upstream's v19. The fork's own v19 and v18 were it
+// over upstream's v18 and v17, and v12 over upstream's v11.
+const USAGE_SCAN_CACHE_VERSION = 20 as const;
 const SPEED_COMPATIBLE_SINCE_VERSION = 4;
 /** Serialised as the index into this list. */
 const PROVIDER_SOURCE_CODES = [null, "recorded", "harness"] as const;
@@ -22,8 +22,9 @@ const PROVIDER_SOURCE_CODES = [null, "recorded", "harness"] as const;
  * replace it, dropping saved usage for deleted transcripts. Separate files keep
  * the newer one; older files are removed once it is saved.
  */
-export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v19.json";
+export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v20.json";
 export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  "usage-scan-cache-v19.json",
   "usage-scan-cache-v18.json",
   "usage-scan-cache-v17.json",
   "usage-scan-cache-v16.json",
@@ -429,9 +430,10 @@ export function decodeScanCache(
     }
     // Keep history for deleted rollouts, but re-parse incompatible reducer state:
     // v13 1h cache writes, v14 Codex ledgers, v15 rewound Codex counters,
-    // v17 time-keyed Grok turns, v18 (the fork's v19) Grok modelCalls for per-call context tiers.
+    // v17 time-keyed Grok turns, v18 (the fork's v19) Grok modelCalls, v19 (the fork's v20)
+    // Claude thinking tokens.
     const legacy =
-      (entry.p === "claude" && version < 13) ||
+      (entry.p === "claude" && version < 20) ||
       (entry.p === "grok" && version < 19) ||
       (format.state !== undefined &&
         (version < 6 ||

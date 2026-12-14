@@ -516,7 +516,7 @@ export function AppSidebarLayout({
                   <>
                     <SidebarChromeHeader isElectron={isElectron} boardControls />
                     <BoardSidebarPanel />
-                    <SidebarChromeFooter />
+                    <SidebarChromeFooter isElectron={isElectron} />
                   </>
                 ) : (
                   <ThreadSidebar routeReveal={sidebarRouteReveal} />
