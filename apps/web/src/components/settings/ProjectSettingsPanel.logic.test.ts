@@ -122,21 +122,33 @@ describe("project removal confirmation", () => {
       hasOtherMembers: false,
       displayName: "Repo",
       threads: [
-        { environmentId: local.environmentId, projectId: local.id, lineage: listed },
+        { id: parentId, environmentId: local.environmentId, projectId: local.id, lineage: listed },
         {
+          id: ThreadId.make("subagent"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "subagent" },
         },
         {
+          id: ThreadId.make("side-chat"),
           environmentId: local.environmentId,
           projectId: local.id,
           lineage: { ...child, relationshipToParent: "fork", sideChat: true },
         },
-        { environmentId: remote.environmentId, projectId: remote.id, lineage: listed },
+        {
+          id: ThreadId.make("remote"),
+          environmentId: remote.environmentId,
+          projectId: remote.id,
+          lineage: listed,
+        },
       ],
+      snapshotSequence: (environmentId) => (environmentId === local.environmentId ? 7 : undefined),
     });
     expect(plan.projectThreads).toHaveLength(3);
+    expect(plan.confirmedThreads(local)).toEqual({
+      expectedThreadIds: [parentId, ThreadId.make("subagent"), ThreadId.make("side-chat")],
+      snapshotSequence: 7,
+    });
     expect(plan.confirmationMessage).toBe(
       'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
     );
@@ -144,7 +156,12 @@ describe("project removal confirmation", () => {
 
   it("says how many board task conversations a removal archives, which no list shows", () => {
     const boardTask = { ...listed, engineIntake: "board-task:board-1:task-7" };
-    const held = { environmentId: local.environmentId, projectId: local.id, lineage: boardTask };
+    const held = {
+      id: ThreadId.make("board-task"),
+      environmentId: local.environmentId,
+      projectId: local.id,
+      lineage: boardTask,
+    };
     // Each environment counts its own projects, and these two share a project id.
     const counted = (count: number) => (environmentId: EnvironmentId) => [
       { projectId: local.id, count: environmentId === local.environmentId ? count : 9 },
@@ -168,7 +185,10 @@ describe("project removal confirmation", () => {
       groupMemberCount: 1,
       hasOtherMembers: false,
       displayName: "Repo",
-      threads: [{ environmentId: local.environmentId, projectId: local.id, lineage: listed }, held],
+      threads: [
+        { id: parentId, environmentId: local.environmentId, projectId: local.id, lineage: listed },
+        held,
+      ],
       serverOwnedThreadCount: 3,
     });
     expect(plan.confirmationMessage).toBe(

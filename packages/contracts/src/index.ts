@@ -78,6 +78,7 @@ export * from "./deployments.ts";
 export * from "./deploymentAgentTools.ts";
 export * from "./boardDelivery.ts";
 export * from "./scheduledTask.ts";
+export * from "./homeWidget.ts";
 export * from "./milestones.ts";
 export * from "./workflow.ts";
 export * from "./worktreeMcp.ts";

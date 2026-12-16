@@ -18,6 +18,7 @@ import type {
 import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import type { ServerConfig } from "../../config.ts";
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 
 import { piUsageFormat, piUsageReader } from "@t3tools/provider-pi/server/usage";
@@ -117,7 +118,7 @@ export const attributedClaudeUsageReader: ProviderUsageReader<ClaudeSettings, Pa
 
 export const attributedCodexUsageReader: ProviderUsageReader<
   CodexSettings,
-  Path.Path | CodexUsageHistory.CodexUsageHistory
+  Path.Path | CodexUsageHistory.CodexUsageHistory | ServerConfig
 > = withFormat(codexUsageReader, attributedCodexUsageFormat as TranscriptUsageFormat<unknown>);
 
 /**

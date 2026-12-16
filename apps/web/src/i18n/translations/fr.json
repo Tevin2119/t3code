@@ -61,10 +61,12 @@
     ["organization"],
     " n’autorise pas les commandes de disposition des worktrees des projets."
   ],
-  "7f077a6f7a5a8548": [
+  "b13dfb8a465528df": [
     "Prépare le contexte pendant que l’agent travaille avec ",
     ["providers"],
-    ". Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
+    ". Pour ",
+    ["openCode"],
+    ", les changements prennent effet au prochain démarrage du serveur par T3 Code. Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
   ],
   "5d32a2f2dc3fa825": "Utiliser la valeur par défaut",
   "9166fb07e13f1ba7": "À votre retour",
@@ -3513,6 +3515,8 @@
     "."
   ],
   "bea831d808c58a30": "Échec de la mise à jour du serveur :",
+  "806f44c2bf6a1aa6": "Outils T3 Code",
+  "4794fd5ae2302a97": ["Toujours autorisés : ", ["count"]],
   "7d58eea9b7b3617b": "Impossible de synchroniser les données de l’environnement.",
   "1f18ce565b54190e": [
     [
@@ -3554,6 +3558,7 @@
       }
     ]
   ],
+  "cb0cedce492117a7": "En cache",
   "37c2334897cd002b": ["Phase ", ["number"]],
   "9549028c19657d3b": "Workflow",
   "8d8b53f61fcb4f53": [
@@ -3637,6 +3642,429 @@
   "d6e16bc660376879": ["En cours · ", ["label"]],
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
+  "4b4347a583a51a97": "Attend ton action",
+  "037a7d6dca7c1f84": "Pas encore envoyée, donc pas dans la file",
+  "0ff42ee083e3c19b": [
+    [
+      "place",
+      "selectordinal",
+      {
+        "one": [["place"], "er dans la file"],
+        "other": [["place"], "e dans la file"]
+      }
+    ]
+  ],
+  "62be8a4e0c806a83": [["busy"], " sur ", ["cap"], " emplacements occupés"],
+  "a8d1250d64f0ce76": "Occupent les emplacements",
+  "e7cc57567cebc067": "En reprise",
+  "e5d8c6ba563903d6": ["Reprise, tour ", ["rounds"]],
+  "e8685b5b90063b67": "Last changed",
+  "09658dbb145c1ac9": ["What can be done with #", ["number"]],
+  "412e50010c97c57f": "Ce moteur n'indique pas encore les emplacements ni qui les occupe. L'ordre est le sien.",
+  "e1e2853fd9b5414d": ["Fold ", ["title"]],
+  "0bbd6c52b6b70fd3": "Shared with linked machines",
+  "6d2ab206b5f394ee": "Board visibility for linked machines",
+  "52d06e856c3ed277": "Machines associées",
+  "b383ca29c24ee6e9": "Shared with linked machines means anyone on a machine linked to this one can see and act on this board. Private means no linked machine is shown it.",
+  "9c638fc860071788": "This connection cannot change the board's visibility.",
+  "e104c56352e49d0b": "The engine did not answer.",
+  "a41feddd5b7bd068": "Reading the task...",
+  "6dc4a22603102086": "There is no such task.",
+  "e7c7ac22e46f735b": "Retour au tableau",
+  "83d49d8a918d8449": ["Siège ", ["seat"]],
+  "d60b6b409d88cae5": "Fusionnée",
+  "6193d5f981ba147d": "L'hôte n'a pas signalé de commit de fusion.",
+  "227c63e074be5510": "Déployée",
+  "a375dcd0b23c850d": "Aperçu",
+  "594c5908a935e365": "Journaux",
+  "f76f6a5c1e4fa97d": "Publication",
+  "7ddf4a4e111c2b09": "défini sur cette tâche",
+  "479099f490172ef4": ["défini sur la tâche parente ", ["id"]],
+  "5e775b1e73b7049d": ["défini sur le tableau ", ["id"]],
+  "29fc2fc32d639737": "défini pour tout le moteur",
+  "439a4e5234dcf3a1": "rien de défini, donc désactivé par défaut",
+  "e9e2a61a8576fb7e": "Fusion automatique désactivée",
+  "3f4d77db812242b7": "Fusion automatique activée, non éligible",
+  "8e52c5831b759fe9": "aucune raison donnée",
+  "3e423b68de17c790": "Fusion automatique activée",
+  "1af470c5a031a50a": "Fusion en cours",
+  "3cb2fb1d5c7ab3d5": "Fusion bloquée",
+  "86cf03f87eccc496": "Résultat de la fusion incertain",
+  "d96c6d5b607804fc": "Fusion pas encore évaluée",
+  "e7cf731b6b9b15de": "État de la fusion",
+  "258114837be820e8": "Delivery est désactivé",
+  "d3421428fe423812": "Activez delivery dans les paramètres du serveur de cet environnement pour lire le tableau.",
+  "9ef5644d3ec1d3cc": "Les paramètres de delivery ont changé pendant la lecture",
+  "ca6692683f17d4f7": "La réponse a été écartée car elle venait des anciens paramètres. Actualisez.",
+  "c407b23f1998acc3": "Le moteur a refusé cette connexion",
+  "21ae4e969adc690b": "Cette connexion n'est pas autorisée à lire le tableau. Vérifiez son accès à delivery.",
+  "ca1b6e431c0d3056": "Moteur de delivery injoignable",
+  "f9e8bfc58c04809d": "Rien de ce qui est affiché ici n'est à jour tant que le moteur ne répond pas à nouveau.",
+  "1bb73984907a5ed9": "Ce moteur ne prend pas en charge cet écran",
+  "fc2c355b9edd35da": "Il a répondu sous une forme que cette version de T3 Code ne sait pas lire. Mettez à jour le moteur.",
+  "b6135a70ba1b541e": "Un autre profil de moteur a répondu",
+  "3f51eef91458a886": "Le moteur à cette adresse n'est pas le profil indiqué par ces paramètres.",
+  "733798e78f09b673": "La réponse du moteur était trop volumineuse",
+  "023205c7cc336573": "Elle n'a pas été lue. Restreignez le tableau ou la vue et réessayez.",
+  "ade34e5eda3b64c0": "Le moteur a refusé la requête comme non valide",
+  "8a8f09b1336f9a05": "Rien n'a été modifié. Actualisez le tableau avant de réessayer.",
+  "f2bc2292aa5c44ab": "Tâche introuvable",
+  "0c30a4311598edd9": "Le moteur n'a aucune tâche avec cet id. Elle a peut-être été supprimée ou déplacée.",
+  "82913e4cb98ccdb6": "Ce tableau n'a pas de cible",
+  "10200f9eb8bd5c81": "Il n'indique ni dépôt ni branche de base, donc rien ne peut en être publié.",
+  "d5175caf18b4979b": "Aucun projet de déploiement utilisable",
+  "a5e63eba67bf8633": "Le lien de déploiement du tableau est absent ou n'est plus valide.",
+  "f12480632ac849db": "Dépôt non enregistré auprès du moteur",
+  "9ce5654933d57ae1": "Enregistrez le dépôt du tableau auprès du moteur avant de lier un déploiement.",
+  "8bd7c4a230951341": "Tableau",
+  "3cd0c3ec69c24550": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
+  ],
+  "bc0b31890e09dc07": [" · ", ["count"], " waiting on you"],
+  "cb563a66f756bff1": [" · ", ["count"], " questions"],
+  "2b2b4a84516ac6a5": " · shared boards",
+  "e7a16603afd75e38": "This link is read-only.",
+  "f14e6f595602b66a": "This environment is unavailable. Choose an added environment or open Connections settings.",
+  "584a3bfeed5ad428": "The linked machines could not be read. ",
+  "93e7f9e0ce7084a4": [
+    "Boards ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " shares with machines linked to it. The machine that owns a board chooses whether to share it."
+  ],
+  "b491d506b917e568": [
+    "Reading ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s boards..."
+  ],
+  "2a065a84563acb4d": [
+    "No boards are shared with this machine. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chooses which boards it shares."
+  ],
+  "b4e1c41c8deed03a": "Read the machines again",
+  "016bc24407015f6b": "Recherche...",
+  "c9266e305ae713eb": "No matching tasks.",
+  "a04207a73a3211ce": "Task moved.",
+  "5233ac0b2075a620": "The task was restored on its source machine.",
+  "36f99824e6c069db": [["source"], " holds the frozen source task."],
+  "c9f95215bdf7b44b": [["source"], " has not confirmed the source task's state."],
+  "ee2a266a22c093a2": [["destination"], " holds the paused copy."],
+  "89ec16f896f5ea96": [["destination"], " confirmed the task did not arrive."],
+  "52464b833c14e2fd": [["destination"], " already holds work with these task IDs."],
+  "794e870787dd930e": [["destination"], " has not confirmed receipt."],
+  "b32c882b26b6aaef": "You can finish the move later from Task moves on the Board.",
+  "9eb29a84a959b323": "Task moved",
+  "fa585b89be248085": "Bring to this machine",
+  "31cf16b43be22b3d": "Destination board",
+  "81727c036a490084": "Choose a board",
+  "e91a9fd009e1baa6": "Destination machine",
+  "2693233804804325": "Choose a shared board",
+  "d5ed178ee0d53340": [" It will become visible to machines linked to ", ["machine"], "."],
+  "9714db3d51db6f19": "Task moves",
+  "98f8e2275e5a9811": [["task"], " · from ", ["machine"]],
+  "abac660a56ddc39b": [["task"], " · to ", ["machine"]],
+  "5c6885854008746e": "Retry move",
+  "eecffa823b02eb9d": "Settle move",
+  "6522c3322092bdd1": "Try sending the task again.",
+  "13951b82c1b6f79d": "Check which machine holds the task. If it never arrived, restore it on the source machine.",
+  "a3385bc3bd67537c": "Use the approval passphrase or terminal key for this machine.",
+  "0b8084c125eb1207": "Bring to this machine",
+  "e211a89882377520": [
+    "The task will arrive paused on",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "and take its visibility (",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ")."
+  ],
+  "4aa4720e0ed97a08": "The delivery engine returned an incompatible board list.",
+  "c3cf9a6388ced893": "This machine has no destination boards.",
+  "f2ed4fff3c94994f": "Send back",
+  "81c727916404fb7a": "Send to linked machine",
+  "f187e54e90500224": "Finding the original board…",
+  "b28d8064e30e2024": "The original machine or board is unknown or unreachable.",
+  "3450a88379693001": [
+    "Original board ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "ade69df6b4e69a5d": "The destination machine is unreachable or no longer linked.",
+  "8e4d6441c0d1065c": "No linked machines are available.",
+  "ba7b5220931f242c": [
+    "The link to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is read-only."
+  ],
+  "c51bc15963444033": "The original board is unavailable. It may be private.",
+  "c8ed9ae812212b2a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " has no Shared boards."
+  ],
+  "9cd8eafdd9c3e9d6": [
+    "The task will arrive paused on",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on",
+    " ",
+    {
+      "t": "strong",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ", Shared with linked machines."
+  ],
+  "e246ad25787de0d6": "This task is Hidden from linked machines here.",
+  "85edb498fdbb0d87": "Task moves",
+  "35f741a9206a7ddf": "Reading task moves…",
+  "77f77fd9f72e02d3": "There are no interrupted moves on the machines that answered.",
+  "e993c92d36c22074": [
+    "Could not read moves from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "efb0f64eb34557ae": "The link is read-only.",
+  "7bf80b0f25115d02": "Tâche",
+  "46abb930ec82c3c9": "Refresh task",
+  "19bfc19da7b23ae3": "This environment is unavailable. Choose an added environment.",
+  "4df92e5076c5428f": "This link is read-only.",
+  "cdf8116f6f578333": "This connection cannot act on tasks on that machine.",
+  "667be825b872299d": "Étape",
+  "a4627c1533e29c7d": "Priority",
+  "22f257d19888e1d5": "Now",
+  "f3a47f83516118ad": "Blocked by",
+  "a9c744b211a180ea": "Tags",
+  "82e51b23022c7c0d": "Owner",
+  "61462b5563ac81a0": ["Reply to question ", ["question"]],
+  "81b87f9528cf2474": [["author"], ", team"],
+  "9d15c103a2067c13": "Write to the task",
+  "e0e7a6116406d630": "Write to the task: a message for the record, or an instruction for the work",
+  "85f00c37ec048927": "The task could not be read. ",
+  "ba4f61d54be0e36c": "Back to the board",
+  "26fd2dba1aa7dec3": "Questions",
+  "2a30fc2634766ea1": "Conversation",
+  "82f70a50364b9d1d": "Chronologie",
+  "c0300038fa9672dd": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " asked · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "23cedadd195e727a": "Answer in my own words",
+  "b8591f901daf77a1": "Send reply",
+  "2750acd6cf1c03c1": "Envoyer le message",
+  "76d2be8ba55dd53e": "Give the instruction",
+  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
+  "738467071f3cb273": "Remplacer automatiquement",
+  "a471f547dc7e37c5": "Me demander",
+  "6822d06206d9c433": "Le laisser de côté",
+  "b7e24047353233f7": "Quand un siège est limité",
+  "cfd14647e3f1dd80": "un siège dont le modèle a atteint sa limite d'utilisation passe au premier modèle libre de vos Favoris, attend votre choix ou ne participe pas au message. Cela s'applique à partir de votre prochain message. Un modèle que vous avez choisi à la main pour un siège n'est jamais remplacé sans demander.",
+  "36fff6eb0fde020c": "Chaque siège enregistre son modèle et son niveau de raisonnement. La fenêtre de contexte est affichée à partir du modèle et n'est pas enregistrée : les réglages de siège du moteur n'ont pas encore de champ pour la fenêtre de contexte. Un niveau de raisonnement que le harness ou le modèle refuse est rejeté à l'enregistrement, avec la raison donnée par le moteur.",
+  "9b98332053d8bd83": [
+    "T3 restarted and cut ",
+    ["seat"],
+    "'s ",
+    ["stage"],
+    " step short. It needs a person to check it before the work goes on."
+  ],
+  "c0c768f537c8756a": "La conversation de l'équipe commence quand cette tâche obtient un emplacement. Il n'y a encore rien à répondre.",
+  "645140d9b0337e49": "La conversation de l'équipe commence quand cette tâche est démarrée. Il n'y a encore rien à répondre.",
+  "dc462ed785509064": "Cette tâche est traitée sur une autre machine, ou elle est en route vers celle-ci.",
+  "d63d8e4baad83065": "La conversation n'a pas pu être affichée.",
+  "fda39de5403e2dc7": "Écrire à cette tâche",
+  "8b2f484239013d56": "Envoyer",
+  "9e78ee11a2a039e4": "T3 n'est pas en cours d'exécution, la conversation n'est donc pas disponible. Elle reprend quand T3 revient. Le moteur continue d'enregistrer et rien n'est annulé.",
+  "da9ec23cab2968aa": "Chargement de la conversation...",
+  "e65500ba907c26a5": "Cette conversation est en cours de chargement ou n'est pas disponible ici. Les faits de la tâche à côté restent valables.",
+  "5550bd2105eb449e": "Aucune conversation n'est encore liée à cette tâche. Le journal du moteur en tient lieu jusque-là.",
+  "3fddd95f4d4dcd2a": "Ouvrir le journal du moteur",
+  "148d69b34dc15d66": "Tâche",
+  "367c84a2b3e3d2b7": "L’activité n’est plus répliquée depuis le déplacement de la conversation vers un autre environnement.",
+  "3f225cccb28ff1cd": "en pause",
+  "bf1eaad21319e24e": "Équipe",
+  "27a963bcf8150522": "Ceci est clos. Ce qui a été dit est conservé.",
+  "ce593ece0b398555": "Voir la proposition",
+  "7c7f82b77e6dd09b": "Où elle en est",
+  "4d00064e5eeefda8": "Ceci est la dernière lecture. Le moteur n'a pas répondu depuis.",
+  "015b3c3f36d05590": "Panneaux",
+  "e4a8231595b1df3b": "Éléments de preuve",
+  "d0de69e9ab69e01d": "Discussion annexe",
+  "59c34cdab4f5caec": "En discuter dans un fil",
+  "200832540cbf78cf": "Critères d’acceptation",
+  "d0db4188279b7f0e": "Journal du moteur",
+  "462615ad702c433a": [
+    "Résultats QA : ",
+    ["pass"],
+    " réussis, ",
+    ["fail"],
+    " échoués, ",
+    ["blocked"],
+    " bloqués"
+  ],
+  "4d089f4ed9d16e61": ["Résultats QA (", ["count"], ")"],
+  "9c4725a6ad89e768": "Fils associés",
+  "80eea8bf570080ab": "Revue",
+  "440ab8099f450e00": "QA",
+  "11c933698f4f06c9": "Passages de relais",
+  "ea13bfbcba4de5de": ["Confié à ", ["seat"]],
+  "f289f3b0f435f0d0": ["Terminé par ", ["seat"]],
+  "b12504e7ca34b07e": ["Retour au flux automatique (", ["reason"], ")"],
+  "977c83b86c315340": "Retour au flux automatique",
+  "0e88dac7ddf70b5d": "Réussi",
+  "2d89c37551be35d8": "Échoué",
+  "e2409a74e480d0c1": "Bloqué",
+  "d8cf2efd2a0e2280": "Attesté",
+  "69b7ee669eb02875": "Sélectionné",
+  "14fd81855a61e821": "Demandé",
+  "4678db6c83320e27": [["model"], " (", ["source"], ")"],
+  "db9839e56320efa9": "Indépendance non vérifiée",
+  "b02ef5131344edd3": "Déposé pour une version antérieure du critère",
+  "28c1a87b0aa235ff": "Aucun résultat",
+  "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
+  "1a574617bc31ba56": "La tâche n’a pas accepté votre message",
+  "5b30491d8a233d99": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 siège dans l’équipe de cette tâche",
+        "other": [["count"], " sièges dans l’équipe de cette tâche"]
+      }
+    ]
+  ],
+  "f155fb9610fae889": "L’équipe de cette tâche",
+  "f68f7b7c0ed2d717": "Le tableau choisit ces sièges et leurs modèles. Tant que le moteur fait le travail de la tâche, vos messages ici vont uniquement au responsable de la tâche.",
+  "7e49419afadf9043": "Impossible de démarrer une discussion annexe",
+  "621b675eb71535d7": "Clé d'approbation du tableau effacée",
+  "10014fc1ef25eb23": "Clé d'approbation du tableau enregistrée",
+  "1d929f67cdf632f2": "T3_DELIVERY_BOARD_THREAD_KEY est toujours défini sur le serveur et l'emporte.",
+  "5456a16708e80af7": [
+    "Les tâches du tableau sur ",
+    ["environment"],
+    " ne peuvent pas s'exécuter dans T3 tant qu'aucune clé n'est définie."
+  ],
+  "6a72605ccfaba210": [
+    "Les tâches du tableau sur ",
+    ["environment"],
+    " peuvent maintenant s'exécuter dans T3."
+  ],
+  "61986b654180d25e": "Impossible d'enregistrer la clé d'approbation du tableau",
+  "e5ca77aa3a310c1f": ["Tableau sur ", ["environment"]],
+  "698597bad982455f": "La phrase d'approbation du moteur de livraison. T3 s'en sert pour lier les tâches du tableau à leurs fils et exécuter leurs étapes. Elle est conservée dans le coffre de secrets de ce serveur et n'est plus jamais affichée.",
+  "830e116495edcaec": "La clé enregistrée est remplacée par la variable d'environnement T3_DELIVERY_BOARD_THREAD_KEY.",
+  "a660e37b661e1ff4": "Définie par T3_DELIVERY_BOARD_THREAD_KEY sur le serveur, qui l'emporte sur une clé enregistrée ici.",
+  "44aef424b723c4f5": "Non définie",
+  "bde73fb356d24c39": "Définie",
+  "8de8310c03e94e48": "Seule une personne qui maintient cet environnement peut modifier cette clé.",
+  "44b35526644a4fe0": "Remplacer",
+  "cb575bc2593643cb": "Définir la clé",
+  "3ec5fb24a1d31358": "Effacer",
+  "4723dfd06bfc7237": "Remplacer la clé d'approbation du tableau",
+  "703a51a6cef6dda7": "Définir la clé d'approbation du tableau",
+  "a0742a3c2477f011": [
+    "Utilisez la phrase d'approbation du moteur de livraison sur ",
+    ["environment"],
+    ". T3 l'enregistre sur ce serveur et ne l'affiche plus jamais."
+  ],
+  "bd3e71fcc3727a1c": "Clé d'approbation du tableau",
+  "6da1d3435d76ceb8": "Phrase d'approbation",
+  "c532e0e615c22afe": "Effacer la clé d'approbation du tableau ?",
+  "71ce1c1dcb801949": [
+    "Les tâches du tableau sur ",
+    ["environment"],
+    " ne sont plus liées à des fils et leurs étapes ne s'exécutent plus dans T3 tant qu'une clé n'est pas redéfinie."
+  ],
+  "e7ae6d8969a4a210": "Effacer la clé",
+  "5854749f2e87fc15": "Modèles favoris, premier choix en premier",
+  "7610f9d5a26948e6": "Modèles favoris",
+  "dac271105416aae0": "Vos modèles favoris, premier choix en premier. Dans une conversation d'équipe, un siège dont le modèle a atteint sa limite d'utilisation passe au premier modèle libre.",
+  "9052c64e209ec8fc": "Ajoutez une étoile à un modèle dans la liste des modèles d'un fournisseur pour l'ajouter ici.",
+  "ffbd25290db0ed99": "moteur livraison tableau tâches phrase secret approbation clé",
+  "15884a743c9a1d73": "Ordre des favoris",
+  "9aff94de4a3b4056": "modèles favoris réorganiser remplacer siège limité substitut limite d'utilisation",
+  "387d0fa9555ef66d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " session de ces harnesses"],
+        "other": [["formatted"], " sessions de ces harnesses"]
+      }
+    ]
+  ],
+  "1d6248cce88a81ca": [
+    "La publication a échoué (tentative ",
+    ["attempts"],
+    ") : ",
+    ["error"],
+    ". Rien n'a été fusionné."
+  ],
+  "44989c4bcbee3faa": "Fusionné sur l'hébergeur du dépôt.",
+  "cd723514daea232d": "Fermé sur l'hébergeur du dépôt sans fusion.",
+  "bd02d8f07802a6d1": "Ouvert pour revue. La fusion se fait sur l'hébergeur du dépôt, pas par l'équipe.",
+  "2b33fbdee40824e8": "Attend ton action",
+  "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "d0a56145cb89b208": "En attente d’un sous-agent",
   "b20c254fc4f4c948": "Exécution d’un sous-agent",
   "70e182db5b885c48": "En attente d’une commande",
@@ -3697,6 +4125,7 @@
     ]
   ],
   "a413c99814db28ad": "Approbation des hooks de push",
+  "c28f422543af48ca": "Toujours autoriser dans ce projet",
   "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
   "cd0fd292769f4198": "Fichier de hook",
   "86fd5e56fce46f08": "Hook configuré",
@@ -8032,7 +8461,6 @@
   "109d9b2e249f0b3b": "Certains fils n’ont pas pu être mis à jour",
   "44ef83b3044fe629": "Le groupe du fil n’a pas pu être mis à jour",
   "69b4919df47f81df": "Vérifiez la connexion et réessayez.",
-  "e383e5fef833243b": "Renommer le groupe",
   "016a8894ec3445da": "Dissocier les fils",
   "3f6d72fd4277b411": "Ajouter à un groupe",
   "1d712cbfb1c36bc6": "Nom du groupe",
@@ -8953,7 +9381,6 @@
   "8df2dbefb38f01e9": "Paramètre non enregistré",
   "98fbae839ccbf26f": ["Impossible d’enregistrer sur ", ["label"], " : ", ["error"]],
   "b17960a16cc445b4": "L’enregistrement a échoué. Essayez de vous reconnecter puis d’enregistrer à nouveau.",
-  "917a4fde1c0f4874": "Mettez à jour les anciens serveurs pour enregistrer ce paramètre.",
   "80d6f348b2263cd0": "Paramètre enregistré sur certains environnements",
   "e75521c17d51ef09": ["Enregistré sur ", ["environments"], "."],
   "5ddd22b70b76ed3e": "Ouvrir dans le panneau latéral",
@@ -9481,6 +9908,7 @@
   "a296bc3c238859b9": "commande",
   "b6ef047cb7b6c0dd": "moniteur",
   "c3395b0598ed5d35": "tâche en arrière-plan",
+  "9aea90dd2673afd1": "Redimensionner la sortie de la commande",
   "87d9fff2bd603dde": "Commande",
   "014fa4b777e09303": "En attente",
   "d3287679a6193a80": "En cours",
@@ -9715,9 +10143,6 @@
   "a8175464e9a87042": "Plus d’options d’approbation",
   "6c11f1262e9345cf": "Afficher la question et ses options",
   "8d81f55316b149aa": "Masquer la question et ses options",
-  "4664bc74668eba7f": "Question",
-  "495fcf43280549d1": [["provider"], " attend une réponse"],
-  "f2491d1cd8ba6272": "L’agent attend une réponse",
   "2b5e43938bc6c7cf": "Ignorer la question sans répondre",
   "22fd06b218d9da8a": "Envoi...",
   "90fb00d7799dd2a1": "Envoyer",
@@ -10181,8 +10606,6 @@
   "06eaa31e4413f4f0": "Ouvrir le fil parent",
   "54667f9a590bed16": "Charger les tours précédents",
   "95e434270986b514": "Chargement des tours précédents…",
-  "d4f75b155683fe16": "Chargement des tours ignorés…",
-  "d97ed11658559960": "Charger les tours ignorés",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " jetons"],
   "be8f34b3eb795bd9": "Impossible de charger le travail. Cliquez pour réessayer.",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
@@ -10225,6 +10648,9 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Interrompu par une réorientation",
+  "4e3942af3dfcf2dc": "Synchroniser la minicarte avec le son du système",
+  "73b77a70fe8f8de2": "Quand la minicarte est visible, elle suit automatiquement tous les sons de cet appareil, y compris les appels et les alertes. L’accès à l’écran est requis au démarrage. La vidéo s’arrête immédiatement. Le son reste sur cet appareil et n’est jamais enregistré.",
+  "823d3d690f50920d": "Impossible de démarrer la synchronisation avec l’audio du système. Vérifiez les autorisations d’accès à l’écran et à l’audio du système.",
   "a060187e70ab99ff": "Nouveau modèle",
   "9c02cb24883723b8": "Nouveau",
   "6be60e9733a1cef6": "Retirer des favoris",
@@ -10508,6 +10934,7 @@
   "aae1e87a3919b642": "Il manque peut-être de mémoire. Forcer l’arrêt tue ses processus.",
   "e9d48e7c2bae2f68": "Arrêt forcé...",
   "b9a547b1936fb658": "Forcer l’arrêt",
+  "b1ce6149856a7fd3": "En attente de toi",
   "3ec95125ff90f5aa": [
     "En attente · ",
     {
@@ -11425,7 +11852,7 @@
   "782f53e41d8cb118": "Accès complet",
   "6420d1b544e25bc0": "Autoriser les commandes et les modifications sans demander.",
   "f3e628efe079a3fc": [["organization"], " limite les fils au mode ", ["mode"], "."],
-  "cbe29abb29b7b6e7": "Environnement et worktree",
+  "d7cb45af5c78b157": "Checkout local ou worktree",
   "4a5b2fa42b4f00e5": "Branche et pull request",
   "aa3c0b142e86e0b7": "Modifications",
   "89b47ad6c14843e3": "Serveurs",
@@ -15485,6 +15912,7 @@
   "7b11edc242a29002": "En revue",
   "5fdab46eb9ca236f": "Créées par moi",
   "bfe64d19a9ab2aa8": "Prête à fusionner",
+  "414c9ade40857df8": "Numéro",
   "b6edb2d330721604": "Bloquées par moi",
   "331f9006b4859f9c": "Plus récentes affichées",
   "982b7558f3bba684": "Plus anciennes affichées",
@@ -15632,6 +16060,11 @@
     ]
   ],
   "095a31bac63ac346": "Impossible de mettre à jour la pull request du fil",
+  "9ac86d9a92dfda2c": "actuel",
+  "bbfee7d6375fc94b": [["position"], " sur ", ["count"]],
+  "f52752fa2ecef485": "Actuel",
+  "1def7da6605df6de": "Fils récents",
+  "8e36744e6d4d7f62": "Relâchez pour ouvrir",
   "8ea93270a64cab1d": "Rechercher dans le contenu du projet…",
   "3a69e037cacc240b": ["Rechercher dans le contenu des fichiers de ", ["project"]],
   "add8167a1410648f": "Respecter la casse",
@@ -17495,6 +17928,8 @@
   "2f33fd4ba878579a": "File d’attente : envoyer le premier message en attente",
   "f86dc7ceaa1160a9": "File d’attente : modifier le dernier message en attente",
   "7becdc6f3255bcdb": "Barre latérale : afficher/masquer",
+  "a18ad75272919742": "Fils récents : suivant",
+  "ce5ca2a15e248983": "Fils récents : précédent",
   "1f7a97cb2d7aeefd": "Navigation : précédent",
   "c772c85d5f2f8eea": "Navigation : suivant",
   "4cedf35251137750": "Terminal : afficher/masquer",
@@ -17545,6 +17980,7 @@
   "7e162f5e585f704e": "Fil : arrêter",
   "fc6b079f314157b8": "Fil : précédent",
   "1c49865d3474a6fc": "Fil : suivant",
+  "30d79ff11cedf981": "Fil : Basculer entre lu et non lu",
   "f3d8f81de0f3f663": "Fil : clore",
   "81af34b9e2bb4ed7": "Fil : épingler",
   "8298dd9ebe225f36": "Fil : régénérer le titre",
@@ -17626,6 +18062,9 @@
   "5e44213d3518a6cd": "bêta groupe fils liés barre latérale machines ajouter à un groupe déplacer vers un groupe organiser par sujet projets forks sous-agents",
   "d15c3375b72fa1de": "Afficher les fils des dossiers sur deux lignes : le titre, puis les éléments que vous placez sur la carte de fil de la barre latérale dans Apparence.",
   "6601877529f4e924": "Lignes de dossier sur deux lignes",
+  "ce10c93218c1a0df": "Teinte un groupe de fils et ses fils avec la couleur de l'icône du groupe.",
+  "76d55f86413808ad": "Fond à la couleur du groupe",
+  "0fe6e693462795bc": "beta groupe fils teinte couleur fond surlignage barre latérale tint colour background",
   "53d1365efb943e75": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect pour utiliser les liens invités.",
   "8d64869059ad6f90": "Liens invités",
   "1c1929d5704758d3": "Environnements associés",
@@ -17635,7 +18074,7 @@
   "a8db80235fa5f820": "Rétablir la valeur par défaut des exécutions ignorées conservées",
   "b02798098387a77e": "Exécutions ignorées conservées",
   "bb45f1f3e73b1a88": "Mixte",
-  "1fdf38562bbcf86e": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour Claude ou Codex. Tab l’utilise. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Nécessite Codex 0.165+. Les fils Claude se mettent à jour au redémarrage.",
+  "8c876bf61f962449": "Affiche un prochain message suggéré dans la zone de saisie vide après un tour, pour les fournisseurs qui le prennent en charge. Tab l’utilise sur le web et le bureau, Espace sur mobile. Chaque suggestion est une requête en cache supplémentaire sur votre forfait. Les fils ouverts peuvent nécessiter un redémarrage pour appliquer un changement.",
   "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
   "4674823505f89562": "Les agents accèdent aux serveurs MCP HTTP via T3 Code, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
@@ -18388,7 +18827,8 @@
   "0cd1d572e8d4d0de": "Arguments CLI supplémentaires passés à pi --mode rpc au démarrage de la session.",
   "5de5b5e2925cbf52": "Limité à un dépôt, un projet ou un espace de travail. Créez-le dans les paramètres Bitbucket de cet élément.",
   "9e5b039959e38eb3": "Avec un jeton d’API au lieu d’un jeton d’accès.",
-  "cdeb60d92a16086a": "Accède à tous les dépôts accessibles à votre compte Atlassian. Accordez-lui l’accès en lecture et en écriture aux dépôts et aux pull requests, ainsi que read:user:bitbucket et read:workspace:bitbucket.",
+  "6a1b4100eb1d93cb": "Accède à tous les dépôts accessibles à votre compte Atlassian.",
+  "f747f15315fb3022": "Créer un jeton d’API",
   "733db4a56e82c7a4": "Un jeton git.cafe, utilisé avant CAFE_TOKEN et la connexion cafe, pour que GitCafe fonctionne sans connexion à la CLI.",
   "cac6fd72a138de86": "p. ex. --chrome",
   "517b443f80c8d58e": "p. ex. 300000",
@@ -19226,6 +19666,8 @@
   "b885cead8901c361": "Titre de fenêtre pour le lecteur d’écran",
   "6e01051c277edcf0": "Affichage progressif des réponses",
   "bcc780e6b128c078": "Vérification des mises à jour des fournisseurs",
+  "43ce31475247915b": "Mettre à jour automatiquement les CLI des fournisseurs",
+  "f1dda22dd1fee9bf": "Installer les CLI des fournisseurs plus récentes lorsqu'aucun agent ne travaille. Nécessite la vérification des mises à jour des fournisseurs ; les CLI épinglées ou installées manuellement ne sont pas modifiées.",
   "57f49234792f5ab8": "Poursuivre les fils après un redémarrage",
   "786cf46a0c226dc5": "Activité en arrière-plan",
   "ed2b58aa84b4ca1c": "Empêcher la mise en veille pendant que les agents travaillent",
@@ -20808,7 +21250,10 @@
   "c8d5543577ecec87": "Réinitialiser les instructions de titre des fils à la valeur par défaut",
   "4a1a459e284d0d3e": "Limiter les titres à quelques mots. Commencer par le sujet principal.",
   "66029954dc3532cb": "Serveurs MCP",
-  "c5f83d20a9dc96d6": "Les serveurs MCP s'appliquent à tout l'environnement. Sélectionnez Tous les projets pour les modifier.",
+  "1ed037385c0ab77b": "Serveurs de ce projet",
+  "c05d6d0dace18dc4": "Seuls les agents qui travaillent dans ce projet les reçoivent.",
+  "a9a28873cfcc18bd": "Ces serveurs s'appliquent à tout l'environnement. Sélectionnez Tous les projets pour les modifier.",
+  "87fb3f6be3f8e816": ["Révoquer l’autorisation de ", ["tool"]],
   "f0636125267e255b": ["Impossible de se déconnecter de ", ["server"]],
   "7f29049c25857579": ["Déconnecté de ", ["server"]],
   "50c4ca8304c74866": ["Impossible de retirer ", ["server"]],
@@ -20844,8 +21289,10 @@
   "56f2dbd498ad43c7": "Impossible de le joindre pour vérifier s’il demande une connexion.",
   "6e26e63dc5feafca": "Utilise des en-têtes",
   "f32721eb9465ffc3": "Utilise les en-têtes définis ici. Chaque agent le reçoit.",
+  "2c61b7165fa9c4bb": "Utilise les en-têtes définis ici. Chaque agent de ce projet le reçoit.",
   "599789f783e8fee1": "Sans connexion",
   "9eac33b5dfe37339": "Aucune connexion requise. Chaque agent le reçoit.",
+  "c81395b5770debd2": "Aucune connexion requise. Chaque agent de ce projet le reçoit.",
   "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
   "9707bea3eb79cb1a": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
@@ -20976,6 +21423,7 @@
     " ; le fichier reste sur le disque"
   ],
   "d810ec7c6078968a": ["Supprimer ", ["name"]],
+  "929573e3cfc82ae9": "Un seul modèle peut être téléchargé ou modifié à la fois. Attendez la fin de l’opération en cours, puis réessayez.",
   "07eef13e9bd59a25": "Ajoutez des mots, séparés par des virgules",
   "79bd76f73cb78738": ["Ajouter un mot ou une expression au ", ["label"]],
   "77c7740b0f77268b": ["Alias de ", ["term"]],
@@ -21617,7 +22065,6 @@
   "dd34a9899eea60c4": "Clore le groupe",
   "1a6b9a352e22522d": "Réactiver le groupe",
   "4f6d4b853f5e7adc": "Mettre le groupe en veille",
-  "9061c9db0c7c9863": "Renommer le groupe",
   "67f766e89d72d0c8": "Dissocier les fils",
   "fff4e0dabbb7668d": "Nouveau fil dans le groupe",
   "3054a3b9fe618eeb": ["Dans le groupe ", ["name"]],
@@ -21683,7 +22130,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Ignorer la notification Réveillé",
   "2e39e8c8279662d7": "Réveiller le fil maintenant",
   "a8f30f631e2b010e": "En attente de synchronisation avec son environnement",
   "374dac09151d4578": "En attente",
@@ -21705,7 +22151,6 @@
   "b0b811c800c8af57": "Désépingler le fil",
   "4851fe12e61ec84b": "Ignorer la notification Réveillé",
   "4fca00950ff1db87": "Régénération du titre",
-  "6bf3499c98fc67f2": "Réveillé",
   "467c8192b9726ba6": "Rouvrir le fil",
   "9e8470dfcf1004d6": "Clore le fil",
   "a50ebf873ed7e8af": [
@@ -22236,40 +22681,41 @@
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",
   "2ddc8e12899a5f25": "Utiliser le crédit",
   "41f3328940bf1211": ["Compte ", ["initials"]],
+  "21fbd82ecb2862c7": "Forfait",
+  "542b6cc324265cb6": "Via",
   "b542cf2e60ab1a0a": "Restant",
-  "b6ce3d3b43671157": "Compte",
-  "b3f11f03195b5d6b": "Par semaine",
-  "9cdef6d684681d39": "Par mois",
-  "bc16681dd895f297": [["ready"], " sur ", ["total"], " disponibles"],
-  "1d3c43da6f19c73b": "Actualisation requise",
-  "e3850871b1b234e2": "Données incomplètes",
-  "fc18083961f52b71": "Certains modèles disponibles",
-  "2b6ecc8373491465": ["Limite de ", ["limit"], " atteinte"],
-  "9977241166f6d901": "Disponible",
-  "8d5e528dbc9f8bd6": [["percent"], " % bloqués"],
-  "6fbe3421e2527dd8": "Heure de réinitialisation inconnue",
-  "c869bd16674a6906": [["ready"], " disponibles · ", ["blocked"], " bloqués"],
-  "c56ece1ac6850be6": [["current"], " sur ", ["accounts"], " avec données"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " disponibles"],
-  "c89b3fb569acc63f": [["current"], " sur ", ["accounts"], " à jour"],
-  "d6139ba34dc6f626": [["percent"], " % disponibles"],
-  "ccef55b7b4072319": [["amount"], " sur ", ["capacity"], " équivalents ", ["plan"]],
-  "de16fd676666f667": [["amount"], "× le quota d’un compte"],
-  "306dd5e42c1a131d": "Pondéré par forfait",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " à jour"],
-  "97c571f70aed6998": "Dernier relevé",
-  "0f0acb687c7477c6": ["Déblocage ", ["time"]],
-  "5fa0a44d11531c75": "Heure de déblocage inconnue",
-  "4bf6211e5871f29b": ["Recharge ", ["time"]],
-  "bb6aa9672acc773d": "Réinitialisation plus tardive que prévu",
-  "864a3c4e018e6a72": "Faible",
-  "ee52e0a89639448b": "Rythme trop élevé",
-  "5cbeab7bc06cd98b": "Déblocage",
-  "8f9fffc1bb483d73": [["count"], " machines"],
-  "194095a54a185d97": ["Dernier relevé de ", ["machine"]],
-  "70fa821e7d835c51": "Crédits de réinitialisation",
+  "d842db45f35ec58e": "Réinitialisation",
+  "e686e0ac1986b577": "Rythme régulier",
+  "9915572f1f5d2fac": [["timeLeft"], " % restant à ce stade"],
+  "1c882890d60a10ff": "Restaure",
+  "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
+  "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
+  "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
+  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
   "809a44f7d19a7a67": "Gérer l’utilisation",
+  "a00e74aaa421c524": "restant",
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "dans ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "2bebb2c9c65ced7b": "T3 Code ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
@@ -22312,6 +22758,7 @@
   "956bbf714c7aa12a": "Actualiser l’utilisation",
   "d2da9b34a4ad54f6": "Connectez un environnement pour voir les limites.",
   "7c77c69eb7aa0d05": "Connectez un environnement pour voir l’utilisation.",
+  "748868c96e771b99": "Sélectionnez un environnement pour voir les limites.",
   "9f69134e21a5865e": "Sélectionnez un environnement pour voir l’utilisation.",
   "451292eabe8e5d5a": [["environment"], " : ", ["error"]],
   "fb8d1b27c581abb5": [
@@ -23467,6 +23914,7 @@
   "c3a48b9bbe9004ae": "Afficher la consommation",
   "3c6389b97a0c96f7": "Remplir les barres de limites de 0 % à 100 % utilisés au lieu de vider le quota restant.",
   "c63e9a5eafa16acb": "utilisation limites barres sens utilisé restant quota pourcentage",
+  "8df7cab528d61531": "utilisés",
   "e0baa87d79ec7ed5": [["label"], " : ", ["used"], " % utilisé, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
   "cdf3d054142d3cdc": [
@@ -23487,9 +23935,11 @@
     " % de la fenêtre restant"
   ],
   "1ce8ed8a85af072d": [["used"], " % utilisé · ", ["timeLeft"], " % de la fenêtre restant"],
+  "aaece382549a115a": [["name"], " : ", ["used"], " % utilisé"],
   "ca834f7ebabb9f37": [["label"], " : ", ["used"], " % utilisé sur ", ["accounts"], " comptes"],
   "39b83a62239554fc": "Réinitialiser le sens des barres de limite d’utilisation à la valeur par défaut",
   "1d28859f957f9a4b": "Utilisé",
+  "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"],
   "291741e84bb0c0fd": "Redimensionner les images jointes",
   "0385e3e3daecde0e": "Redimensionne les images jointes à 2000px maximum sur le côté le plus long. Désactivez pour conserver les dimensions d’origine jusqu’à 10 Mo ; certains fournisseurs refusent les images trop grandes dans les longs fils. Enregistré sur cet appareil.",
   "1665f300c7036112": "Réinitialiser le redimensionnement des images jointes par défaut",
@@ -23542,6 +23992,12 @@
   "a045b52b2f442f74": "SHA du commit copié",
   "04e228d8ab05eeb2": "Impossible de copier le SHA du commit",
   "10f133661b6c6ca9": "Copier le lien : Panneau droit ou fil",
+  "cb6e80b32c4159b4": "File d’attente",
+  "a49146194dd37d55": "Attend la fin du tour en cours, puis démarre un nouveau tour.",
+  "db00c929f2ff47c0": "Réorienter ou démarrer",
+  "8f978068b714399f": "Réoriente le tour en cours lorsqu’il peut recevoir de nouvelles instructions. Sinon, fonctionne comme « File d’attente », qui démarre un nouveau tour lorsque le fil est inactif.",
+  "7434809c62781474": "En file d’attente",
+  "bbf04c5214fca9bb": "Envoi",
   "0f383e3376d7de0b": ["Vérification de l’accès sur ", ["target"], "…"],
   "375a5129f8602c27": [["target"], " est désactivé dans cette app."],
   "99cddd640ca89e9f": "Activez-le pour associer sans code d’appairage.",
@@ -23573,16 +24029,7 @@
   "1d0c0c1419decff5": "Épingler",
   "aefb74928bd5de6a": "Clore",
   "4412f47232ce48f8": "Transférer",
-  "079c938b15263152": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["shown"], " fil avec une pull request"],
-        "other": [["shown"], " fils avec une pull request"]
-      }
-    ]
-  ],
+  "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
   "41c31c6ea26aba37": "Organiser",
   "cdba86ce40c29852": "Transférer",
   "1957ad8996a70911": [
@@ -23819,425 +24266,176 @@
   "3fed6525eb99f463": "Arrêtée, en attente de votre décision",
   "6f37d9c4a7fab0eb": "En attente de votre envoi",
   "8c11fd0cbfec959b": "En pause jusqu'à votre reprise",
-  "4b4347a583a51a97": "A besoin de vous",
-  "037a7d6dca7c1f84": "Pas encore envoyée, donc pas dans la file",
-  "0ff42ee083e3c19b": [
-    [
-      "place",
-      "selectordinal",
-      {
-        "one": [["place"], "er dans la file"],
-        "other": [["place"], "e dans la file"]
-      }
-    ]
-  ],
-  "62be8a4e0c806a83": [["busy"], " sur ", ["cap"], " emplacements occupés"],
-  "a8d1250d64f0ce76": "Occupent les emplacements",
-  "e7cc57567cebc067": "En reprise",
-  "e5d8c6ba563903d6": ["Reprise, tour ", ["rounds"]],
-  "e8685b5b90063b67": "Last changed",
-  "09658dbb145c1ac9": ["What can be done with #", ["number"]],
-  "412e50010c97c57f": "Ce moteur n'indique pas encore les emplacements ni qui les occupe. L'ordre est le sien.",
-  "e1e2853fd9b5414d": ["Fold ", ["title"]],
-  "0bbd6c52b6b70fd3": "Shared with linked machines",
-  "6d2ab206b5f394ee": "Board visibility for linked machines",
-  "52d06e856c3ed277": "Machines associées",
-  "b383ca29c24ee6e9": "Shared with linked machines means anyone on a machine linked to this one can see and act on this board. Private means no linked machine is shown it.",
-  "9c638fc860071788": "This connection cannot change the board's visibility.",
-  "e104c56352e49d0b": "The engine did not answer.",
-  "a41feddd5b7bd068": "Reading the task...",
-  "6dc4a22603102086": "There is no such task.",
-  "e7c7ac22e46f735b": "Retour au tableau",
-  "83d49d8a918d8449": ["Siège ", ["seat"]],
-  "d60b6b409d88cae5": "Fusionnée",
-  "6193d5f981ba147d": "L'hôte n'a pas signalé de commit de fusion.",
-  "227c63e074be5510": "Déployée",
-  "a375dcd0b23c850d": "Aperçu",
-  "594c5908a935e365": "Journaux",
-  "f76f6a5c1e4fa97d": "Publication",
-  "7ddf4a4e111c2b09": "défini sur cette tâche",
-  "479099f490172ef4": ["défini sur la tâche parente ", ["id"]],
-  "5e775b1e73b7049d": ["défini sur le tableau ", ["id"]],
-  "29fc2fc32d639737": "défini pour tout le moteur",
-  "439a4e5234dcf3a1": "rien de défini, donc désactivé par défaut",
-  "e9e2a61a8576fb7e": "Fusion automatique désactivée",
-  "3f4d77db812242b7": "Fusion automatique activée, non éligible",
-  "8e52c5831b759fe9": "aucune raison donnée",
-  "3e423b68de17c790": "Fusion automatique activée",
-  "1af470c5a031a50a": "Fusion en cours",
-  "3cb2fb1d5c7ab3d5": "Fusion bloquée",
-  "86cf03f87eccc496": "Résultat de la fusion incertain",
-  "d96c6d5b607804fc": "Fusion pas encore évaluée",
-  "e7cf731b6b9b15de": "État de la fusion",
-  "258114837be820e8": "Delivery est désactivé",
-  "d3421428fe423812": "Activez delivery dans les paramètres du serveur de cet environnement pour lire le tableau.",
-  "9ef5644d3ec1d3cc": "Les paramètres de delivery ont changé pendant la lecture",
-  "ca6692683f17d4f7": "La réponse a été écartée car elle venait des anciens paramètres. Actualisez.",
-  "c407b23f1998acc3": "Le moteur a refusé cette connexion",
-  "21ae4e969adc690b": "Cette connexion n'est pas autorisée à lire le tableau. Vérifiez son accès à delivery.",
-  "ca1b6e431c0d3056": "Moteur de delivery injoignable",
-  "f9e8bfc58c04809d": "Rien de ce qui est affiché ici n'est à jour tant que le moteur ne répond pas à nouveau.",
-  "1bb73984907a5ed9": "Ce moteur ne prend pas en charge cet écran",
-  "fc2c355b9edd35da": "Il a répondu sous une forme que cette version de T3 Code ne sait pas lire. Mettez à jour le moteur.",
-  "b6135a70ba1b541e": "Un autre profil de moteur a répondu",
-  "3f51eef91458a886": "Le moteur à cette adresse n'est pas le profil indiqué par ces paramètres.",
-  "733798e78f09b673": "La réponse du moteur était trop volumineuse",
-  "023205c7cc336573": "Elle n'a pas été lue. Restreignez le tableau ou la vue et réessayez.",
-  "ade34e5eda3b64c0": "Le moteur a refusé la requête comme non valide",
-  "8a8f09b1336f9a05": "Rien n'a été modifié. Actualisez le tableau avant de réessayer.",
-  "f2bc2292aa5c44ab": "Tâche introuvable",
-  "0c30a4311598edd9": "Le moteur n'a aucune tâche avec cet id. Elle a peut-être été supprimée ou déplacée.",
-  "82913e4cb98ccdb6": "Ce tableau n'a pas de cible",
-  "10200f9eb8bd5c81": "Il n'indique ni dépôt ni branche de base, donc rien ne peut en être publié.",
-  "d5175caf18b4979b": "Aucun projet de déploiement utilisable",
-  "a5e63eba67bf8633": "Le lien de déploiement du tableau est absent ou n'est plus valide.",
-  "f12480632ac849db": "Dépôt non enregistré auprès du moteur",
-  "9ce5654933d57ae1": "Enregistrez le dépôt du tableau auprès du moteur avant de lier un déploiement.",
-  "8bd7c4a230951341": "Tableau",
-  "3cd0c3ec69c24550": [
+  "280f5129804c69ed": [["label"], " (facultatif)"],
+  "025dcc42eb22e58a": "Ouvrir les fils à votre dernier message",
+  "3b2d9ef9d4799c03": "Ouverture des fils",
+  "a4b4399b75cd2179": "Affiche votre dernier message en haut avec la réponse en dessous, au lieu d’aller directement à la fin.",
+  "1b8cfc667adcf52e": "Réinitialiser l’ouverture des fils à votre dernier message",
+  "e49e4b1059a2797c": "défilement position ancre sauter bas fin dernier message réponse début lire",
+  "f2e105ed82b1ed6f": "Chargement des éléments ignorés…",
+  "6b499328e2821246": "Charger les éléments ignorés",
+  "8e13d7c081a05ceb": "Modifier le groupe",
+  "4ee6b4e9f9d6e111": "Modifiez le nom, l’icône et la couleur du groupe.",
+  "6e2bc642c17e5d14": "Retirer l’icône",
+  "69d1141bccec3edb": "Modifier le groupe",
+  "59ca3b2b117d0f54": "Travail",
+  "afbbef0baf3004c3": "Code",
+  "24d6ed67b6dcbe09": "Fichiers",
+  "a3a314ba1c5a1eb1": "Statut",
+  "ef680014dbe0b225": "Objets",
+  "09836b4f20f745f2": "Lieux",
+  "fa2be7d39b4fcad2": "Travail et technologie",
+  "a20c235845dc6f7e": "Idées et statut",
+  "f98a3eced4876b0c": "Loisirs et vie",
+  "99787fcc8906b220": "Emoji",
+  "9f218771174cc38d": "Monogramme",
+  "d181b3bad4079daa": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " rapport de retour T3 rédigé"],
+        "other": [["count"], " rapports de retour T3 rédigés"]
       }
     ]
   ],
-  "bc0b31890e09dc07": [" · ", ["count"], " waiting on you"],
-  "cb563a66f756bff1": [" · ", ["count"], " questions"],
-  "2b2b4a84516ac6a5": " · shared boards",
-  "e7a16603afd75e38": "This link is read-only.",
-  "f14e6f595602b66a": "This environment is unavailable. Choose an added environment or open Connections settings.",
-  "584a3bfeed5ad428": "The linked machines could not be read. ",
-  "93e7f9e0ce7084a4": [
-    "Boards ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " shares with machines linked to it. The machine that owns a board chooses whether to share it."
-  ],
-  "b491d506b917e568": [
-    "Reading ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "'s boards..."
-  ],
-  "2a065a84563acb4d": [
-    "No boards are shared with this machine. ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " chooses which boards it shares."
-  ],
-  "b4e1c41c8deed03a": "Read the machines again",
-  "016bc24407015f6b": "Recherche...",
-  "c9266e305ae713eb": "No matching tasks.",
-  "a04207a73a3211ce": "Task moved.",
-  "5233ac0b2075a620": "The task was restored on its source machine.",
-  "36f99824e6c069db": [["source"], " holds the frozen source task."],
-  "c9f95215bdf7b44b": [["source"], " has not confirmed the source task's state."],
-  "ee2a266a22c093a2": [["destination"], " holds the paused copy."],
-  "89ec16f896f5ea96": [["destination"], " confirmed the task did not arrive."],
-  "52464b833c14e2fd": [["destination"], " already holds work with these task IDs."],
-  "794e870787dd930e": [["destination"], " has not confirmed receipt."],
-  "b32c882b26b6aaef": "You can finish the move later from Task moves on the Board.",
-  "9eb29a84a959b323": "Task moved",
-  "fa585b89be248085": "Bring to this machine",
-  "31cf16b43be22b3d": "Destination board",
-  "81727c036a490084": "Choose a board",
-  "e91a9fd009e1baa6": "Destination machine",
-  "2693233804804325": "Choose a shared board",
-  "d5ed178ee0d53340": [" It will become visible to machines linked to ", ["machine"], "."],
-  "9714db3d51db6f19": "Task moves",
-  "98f8e2275e5a9811": [["task"], " · from ", ["machine"]],
-  "abac660a56ddc39b": [["task"], " · to ", ["machine"]],
-  "5c6885854008746e": "Retry move",
-  "eecffa823b02eb9d": "Settle move",
-  "6522c3322092bdd1": "Try sending the task again.",
-  "13951b82c1b6f79d": "Check which machine holds the task. If it never arrived, restore it on the source machine.",
-  "a3385bc3bd67537c": "Use the approval passphrase or terminal key for this machine.",
-  "0b8084c125eb1207": "Bring to this machine",
-  "e211a89882377520": [
-    "The task will arrive paused on",
-    " ",
-    {
-      "t": "strong",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de rédaction de ", ["count"], " rapport de retour T3"],
+        "other": ["Tentative de rédaction de ", ["count"], " rapports de retour T3"]
       }
-    },
-    " ",
-    "and take its visibility (",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    ")."
+    ]
   ],
-  "4aa4720e0ed97a08": "The delivery engine returned an incompatible board list.",
-  "c3cf9a6388ced893": "This machine has no destination boards.",
-  "f2ed4fff3c94994f": "Send back",
-  "81c727916404fb7a": "Send to linked machine",
-  "f187e54e90500224": "Finding the original board…",
-  "b28d8064e30e2024": "The original machine or board is unknown or unreachable.",
-  "3450a88379693001": [
-    "Original board ",
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Retour T3 rédigé",
+        "declined": "Refus de rédiger un retour T3",
+        "failed": "Impossible de rédiger un retour T3",
+        "inProgress": "Rédaction d’un retour T3",
+        "other": "Rédaction d’un retour T3",
+        "stopped": "Arrêt de la rédaction d’un retour T3"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Outils T3 recherchés ", ["count"], " fois"],
+        "other": ["Outils T3 recherchés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de recherche d’outils T3 ", ["count"], " fois"],
+        "other": ["Tentative de recherche d’outils T3 ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Outils T3 recherchés",
+        "declined": "Refus de rechercher des outils T3",
+        "failed": "Impossible de rechercher des outils T3",
+        "inProgress": "Recherche d’outils T3",
+        "other": "Recherche d’outils T3",
+        "stopped": "Arrêt de la recherche d’outils T3"
+      }
+    ]
+  ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widget de l’écran d’accueil défini ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil définis ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de définir un widget de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de définir des widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widgets de l’écran d’accueil listés ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil listés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de lister les widgets de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de lister les widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Widget de l’écran d’accueil supprimé ", ["count"], " fois"],
+        "other": ["Widgets de l’écran d’accueil supprimés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de supprimer un widget de l’écran d’accueil ", ["count"], " fois"],
+        "other": ["Tentative de supprimer des widgets de l’écran d’accueil ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Widget de l’écran d’accueil",
+  "f50e3d0a2b067ba7": "Les widgets de l’écran d’accueil ne sont pas pris en charge sur cette plateforme. La prochaine version de l’app T3 Code pour téléphone pourra ajouter ce widget.",
+  "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
+  "6bfbb7478e35f0f6": "dictionnaire",
+  "08af79b31299d04c": [
     {
       "i": 1,
       "v": "v"
     },
-    " on ",
     {
+      "t": "span",
       "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "ade69df6b4e69a5d": "The destination machine is unreachable or no longer linked.",
-  "8e4d6441c0d1065c": "No linked machines are available.",
-  "ba7b5220931f242c": [
-    "The link to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is read-only."
-  ],
-  "c51bc15963444033": "The original board is unavailable. It may be private.",
-  "c8ed9ae812212b2a": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " has no Shared boards."
-  ],
-  "9cd8eafdd9c3e9d6": [
-    "The task will arrive paused on",
-    " ",
-    {
-      "t": "strong",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "on",
-    " ",
-    {
-      "t": "strong",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    ", Shared with linked machines."
-  ],
-  "e246ad25787de0d6": "This task is Hidden from linked machines here.",
-  "85edb498fdbb0d87": "Task moves",
-  "35f741a9206a7ddf": "Reading task moves…",
-  "77f77fd9f72e02d3": "There are no interrupted moves on the machines that answered.",
-  "e993c92d36c22074": [
-    "Could not read moves from",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "efb0f64eb34557ae": "The link is read-only.",
-  "7bf80b0f25115d02": "Tâche",
-  "46abb930ec82c3c9": "Refresh task",
-  "19bfc19da7b23ae3": "This environment is unavailable. Choose an added environment.",
-  "4df92e5076c5428f": "This link is read-only.",
-  "cdf8116f6f578333": "This connection cannot act on tasks on that machine.",
-  "667be825b872299d": "Étape",
-  "a4627c1533e29c7d": "Priority",
-  "22f257d19888e1d5": "Now",
-  "f3a47f83516118ad": "Blocked by",
-  "a9c744b211a180ea": "Tags",
-  "82e51b23022c7c0d": "Owner",
-  "61462b5563ac81a0": ["Reply to question ", ["question"]],
-  "81b87f9528cf2474": [["author"], ", team"],
-  "9d15c103a2067c13": "Write to the task",
-  "e0e7a6116406d630": "Write to the task: a message for the record, or an instruction for the work",
-  "85f00c37ec048927": "The task could not be read. ",
-  "ba4f61d54be0e36c": "Back to the board",
-  "26fd2dba1aa7dec3": "Questions",
-  "2a30fc2634766ea1": "Conversation",
-  "82f70a50364b9d1d": "Chronologie",
-  "c0300038fa9672dd": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " asked · ",
-    {
-      "i": 2,
-      "v": "v"
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
     }
-  ],
-  "23cedadd195e727a": "Answer in my own words",
-  "b8591f901daf77a1": "Send reply",
-  "2750acd6cf1c03c1": "Envoyer le message",
-  "76d2be8ba55dd53e": "Give the instruction",
-  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
-  "738467071f3cb273": "Remplacer automatiquement",
-  "a471f547dc7e37c5": "Me demander",
-  "6822d06206d9c433": "Le laisser de côté",
-  "b7e24047353233f7": "Quand un siège est limité",
-  "cfd14647e3f1dd80": "un siège dont le modèle a atteint sa limite d'utilisation passe au premier modèle libre de vos Favoris, attend votre choix ou ne participe pas au message. Cela s'applique à partir de votre prochain message. Un modèle que vous avez choisi à la main pour un siège n'est jamais remplacé sans demander.",
-  "36fff6eb0fde020c": "Chaque siège enregistre son modèle et son niveau de raisonnement. La fenêtre de contexte est affichée à partir du modèle et n'est pas enregistrée : les réglages de siège du moteur n'ont pas encore de champ pour la fenêtre de contexte. Un niveau de raisonnement que le harness ou le modèle refuse est rejeté à l'enregistrement, avec la raison donnée par le moteur.",
-  "9b98332053d8bd83": [
-    "T3 restarted and cut ",
-    ["seat"],
-    "'s ",
-    ["stage"],
-    " step short. It needs a person to check it before the work goes on."
-  ],
-  "c0c768f537c8756a": "La conversation de l'équipe commence quand cette tâche obtient un emplacement. Il n'y a encore rien à répondre.",
-  "645140d9b0337e49": "La conversation de l'équipe commence quand cette tâche est démarrée. Il n'y a encore rien à répondre.",
-  "dc462ed785509064": "Cette tâche est traitée sur une autre machine, ou elle est en route vers celle-ci.",
-  "d63d8e4baad83065": "La conversation n'a pas pu être affichée.",
-  "fda39de5403e2dc7": "Écrire à cette tâche",
-  "8b2f484239013d56": "Envoyer",
-  "9e78ee11a2a039e4": "T3 n'est pas en cours d'exécution, la conversation n'est donc pas disponible. Elle reprend quand T3 revient. Le moteur continue d'enregistrer et rien n'est annulé.",
-  "da9ec23cab2968aa": "Chargement de la conversation...",
-  "e65500ba907c26a5": "Cette conversation est en cours de chargement ou n'est pas disponible ici. Les faits de la tâche à côté restent valables.",
-  "5550bd2105eb449e": "Aucune conversation n'est encore liée à cette tâche. Le journal du moteur en tient lieu jusque-là.",
-  "3fddd95f4d4dcd2a": "Ouvrir le journal du moteur",
-  "148d69b34dc15d66": "Tâche",
-  "367c84a2b3e3d2b7": "L’activité n’est plus répliquée depuis le déplacement de la conversation vers un autre environnement.",
-  "3f225cccb28ff1cd": "en pause",
-  "bf1eaad21319e24e": "Équipe",
-  "27a963bcf8150522": "Ceci est clos. Ce qui a été dit est conservé.",
-  "ce593ece0b398555": "Voir la proposition",
-  "7c7f82b77e6dd09b": "Où elle en est",
-  "4d00064e5eeefda8": "Ceci est la dernière lecture. Le moteur n'a pas répondu depuis.",
-  "015b3c3f36d05590": "Panneaux",
-  "e4a8231595b1df3b": "Éléments de preuve",
-  "d0de69e9ab69e01d": "Discussion annexe",
-  "59c34cdab4f5caec": "En discuter dans un fil",
-  "200832540cbf78cf": "Critères d’acceptation",
-  "d0db4188279b7f0e": "Journal du moteur",
-  "462615ad702c433a": [
-    "Résultats QA : ",
-    ["pass"],
-    " réussis, ",
-    ["fail"],
-    " échoués, ",
-    ["blocked"],
-    " bloqués"
-  ],
-  "4d089f4ed9d16e61": ["Résultats QA (", ["count"], ")"],
-  "9c4725a6ad89e768": "Fils associés",
-  "80eea8bf570080ab": "Revue",
-  "440ab8099f450e00": "QA",
-  "11c933698f4f06c9": "Passages de relais",
-  "ea13bfbcba4de5de": ["Confié à ", ["seat"]],
-  "f289f3b0f435f0d0": ["Terminé par ", ["seat"]],
-  "b12504e7ca34b07e": ["Retour au flux automatique (", ["reason"], ")"],
-  "977c83b86c315340": "Retour au flux automatique",
-  "0e88dac7ddf70b5d": "Réussi",
-  "2d89c37551be35d8": "Échoué",
-  "e2409a74e480d0c1": "Bloqué",
-  "d8cf2efd2a0e2280": "Attesté",
-  "69b7ee669eb02875": "Sélectionné",
-  "14fd81855a61e821": "Demandé",
-  "4678db6c83320e27": [["model"], " (", ["source"], ")"],
-  "db9839e56320efa9": "Indépendance non vérifiée",
-  "b02ef5131344edd3": "Déposé pour une version antérieure du critère",
-  "28c1a87b0aa235ff": "Aucun résultat",
-  "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
-  "1a574617bc31ba56": "La tâche n’a pas accepté votre message",
-  "5b30491d8a233d99": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "1 siège dans l’équipe de cette tâche",
-        "other": [["count"], " sièges dans l’équipe de cette tâche"]
-      }
-    ]
-  ],
-  "f155fb9610fae889": "L’équipe de cette tâche",
-  "f68f7b7c0ed2d717": "Le tableau choisit ces sièges et leurs modèles. Tant que le moteur fait le travail de la tâche, vos messages ici vont uniquement au responsable de la tâche.",
-  "7e49419afadf9043": "Impossible de démarrer une discussion annexe",
-  "621b675eb71535d7": "Clé d'approbation du tableau effacée",
-  "10014fc1ef25eb23": "Clé d'approbation du tableau enregistrée",
-  "1d929f67cdf632f2": "T3_DELIVERY_BOARD_THREAD_KEY est toujours défini sur le serveur et l'emporte.",
-  "5456a16708e80af7": [
-    "Les tâches du tableau sur ",
-    ["environment"],
-    " ne peuvent pas s'exécuter dans T3 tant qu'aucune clé n'est définie."
-  ],
-  "6a72605ccfaba210": [
-    "Les tâches du tableau sur ",
-    ["environment"],
-    " peuvent maintenant s'exécuter dans T3."
-  ],
-  "61986b654180d25e": "Impossible d'enregistrer la clé d'approbation du tableau",
-  "e5ca77aa3a310c1f": ["Tableau sur ", ["environment"]],
-  "698597bad982455f": "La phrase d'approbation du moteur de livraison. T3 s'en sert pour lier les tâches du tableau à leurs fils et exécuter leurs étapes. Elle est conservée dans le coffre de secrets de ce serveur et n'est plus jamais affichée.",
-  "830e116495edcaec": "La clé enregistrée est remplacée par la variable d'environnement T3_DELIVERY_BOARD_THREAD_KEY.",
-  "a660e37b661e1ff4": "Définie par T3_DELIVERY_BOARD_THREAD_KEY sur le serveur, qui l'emporte sur une clé enregistrée ici.",
-  "44aef424b723c4f5": "Non définie",
-  "bde73fb356d24c39": "Définie",
-  "8de8310c03e94e48": "Seule une personne qui maintient cet environnement peut modifier cette clé.",
-  "44b35526644a4fe0": "Remplacer",
-  "cb575bc2593643cb": "Définir la clé",
-  "3ec5fb24a1d31358": "Effacer",
-  "4723dfd06bfc7237": "Remplacer la clé d'approbation du tableau",
-  "703a51a6cef6dda7": "Définir la clé d'approbation du tableau",
-  "a0742a3c2477f011": [
-    "Utilisez la phrase d'approbation du moteur de livraison sur ",
-    ["environment"],
-    ". T3 l'enregistre sur ce serveur et ne l'affiche plus jamais."
-  ],
-  "bd3e71fcc3727a1c": "Clé d'approbation du tableau",
-  "6da1d3435d76ceb8": "Phrase d'approbation",
-  "c532e0e615c22afe": "Effacer la clé d'approbation du tableau ?",
-  "71ce1c1dcb801949": [
-    "Les tâches du tableau sur ",
-    ["environment"],
-    " ne sont plus liées à des fils et leurs étapes ne s'exécutent plus dans T3 tant qu'une clé n'est pas redéfinie."
-  ],
-  "e7ae6d8969a4a210": "Effacer la clé",
-  "5854749f2e87fc15": "Modèles favoris, premier choix en premier",
-  "7610f9d5a26948e6": "Modèles favoris",
-  "dac271105416aae0": "Vos modèles favoris, premier choix en premier. Dans une conversation d'équipe, un siège dont le modèle a atteint sa limite d'utilisation passe au premier modèle libre.",
-  "9052c64e209ec8fc": "Ajoutez une étoile à un modèle dans la liste des modèles d'un fournisseur pour l'ajouter ici.",
-  "ffbd25290db0ed99": "moteur livraison tableau tâches phrase secret approbation clé",
-  "15884a743c9a1d73": "Ordre des favoris",
-  "9aff94de4a3b4056": "modèles favoris réorganiser remplacer siège limité substitut limite d'utilisation",
-  "387d0fa9555ef66d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " session de ces harnesses"],
-        "other": [["formatted"], " sessions de ces harnesses"]
-      }
-    ]
-  ],
-  "1d6248cce88a81ca": [
-    "La publication a échoué (tentative ",
-    ["attempts"],
-    ") : ",
-    ["error"],
-    ". Rien n'a été fusionné."
-  ],
-  "44989c4bcbee3faa": "Fusionné sur l'hébergeur du dépôt.",
-  "cd723514daea232d": "Fermé sur l'hébergeur du dépôt sans fusion.",
-  "bd02d8f07802a6d1": "Ouvert pour revue. La fusion se fait sur l'hébergeur du dépôt, pas par l'équipe."
+  ]
 }

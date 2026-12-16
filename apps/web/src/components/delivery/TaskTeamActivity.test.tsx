@@ -12,7 +12,7 @@ import { SeatThreadRow, TaskPipelineStrip } from "./TaskTeamActivity";
 const mock = vi.hoisted(() => ({ tooltips: [] as Array<Record<string, unknown>> }));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
-  return { ...gt, useMessages: () => gt.mFallback };
+  return { ...gt, useMessages: () => gt.mSource };
 });
 const catalog = {
   entries: [

@@ -1,4 +1,4 @@
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseCard, parseTask, parseTimeline } from "./delivery.ts";
@@ -98,7 +98,7 @@ describe("taskStageWords", () => {
     ],
     ["a lane the client does not know", { lane: "elsewhere", state: "odd" }, "odd"],
   ])("%s", (_case, patch, words) => {
-    expect(taskStageWords(task(patch), mFallback)).toBe(words);
+    expect(taskStageWords(task(patch), mSource)).toBe(words);
   });
 });
 
@@ -166,7 +166,7 @@ describe("seatModel", () => {
 
 describe("publicationWords", () => {
   const said = (state: string, error: string | null = null) =>
-    publicationWords({ state, attempts: 2, error }, mFallback);
+    publicationWords({ state, attempts: 2, error }, mSource);
   it.each([
     [
       "an open pull request",

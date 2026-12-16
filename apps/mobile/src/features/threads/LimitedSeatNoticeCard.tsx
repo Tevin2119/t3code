@@ -16,7 +16,6 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { m } from "../../i18n/messages";
 import { deliveryEnvironment } from "../../state/delivery";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -87,6 +86,7 @@ function LimitedSeatNotice(props: {
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { view } = props;
   const swap = useAtomCommand(deliveryEnvironment.swapLimitedSeat);
   const [swapping, setSwapping] = useState(false);
@@ -109,7 +109,7 @@ function LimitedSeatNotice(props: {
     setSwapping(false);
     if (AsyncResult.isFailure(result)) {
       setError(
-        errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
           gt`Could not swap the model. Try again.`,
       );
       return;

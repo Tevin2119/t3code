@@ -57,10 +57,12 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "7f077a6f7a5a8548": [
+  "b13dfb8a465528df": [
     "Förbered kontexten medan agenten arbetar med ",
     ["providers"],
-    ". I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+    ". För ",
+    ["openCode"],
+    " börjar ändringarna gälla nästa gång T3 Code startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
   ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
@@ -3459,6 +3461,8 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
+  "806f44c2bf6a1aa6": "T3 Code-verktyg",
+  "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",
   "1f18ce565b54190e": [
     [
@@ -3500,6 +3504,7 @@
       }
     ]
   ],
+  "cb0cedce492117a7": "Cachad",
   "37c2334897cd002b": ["Fas ", ["number"]],
   "9549028c19657d3b": "Arbetsflöde",
   "8d8b53f61fcb4f53": [
@@ -3583,6 +3588,425 @@
   "d6e16bc660376879": ["Kör · ", ["label"]],
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
+  "4b4347a583a51a97": "Behöver dig",
+  "037a7d6dca7c1f84": "Inte inskickad än, så den står inte i kön",
+  "0ff42ee083e3c19b": [
+    [
+      "place",
+      "selectordinal",
+      {
+        "one": [["place"], ":a i kön"],
+        "other": [["place"], ":e i kön"]
+      }
+    ]
+  ],
+  "62be8a4e0c806a83": [["busy"], " av ", ["cap"], " platser upptagna"],
+  "a8d1250d64f0ce76": "Upptar platserna",
+  "e7cc57567cebc067": "I omarbetning",
+  "e5d8c6ba563903d6": ["Omarbetning, runda ", ["rounds"]],
+  "e8685b5b90063b67": "Last changed",
+  "09658dbb145c1ac9": ["What can be done with #", ["number"]],
+  "412e50010c97c57f": "Den här motorn rapporterar inte platserna eller vem som upptar dem ännu. Ordningen är dess egen.",
+  "e1e2853fd9b5414d": ["Fold ", ["title"]],
+  "0bbd6c52b6b70fd3": "Shared with linked machines",
+  "6d2ab206b5f394ee": "Board visibility for linked machines",
+  "52d06e856c3ed277": "Länkade maskiner",
+  "b383ca29c24ee6e9": "Shared with linked machines means anyone on a machine linked to this one can see and act on this board. Private means no linked machine is shown it.",
+  "9c638fc860071788": "This connection cannot change the board's visibility.",
+  "e104c56352e49d0b": "The engine did not answer.",
+  "a41feddd5b7bd068": "Reading the task...",
+  "6dc4a22603102086": "There is no such task.",
+  "e7c7ac22e46f735b": "Tillbaka till tavlan",
+  "83d49d8a918d8449": ["Plats ", ["seat"]],
+  "d60b6b409d88cae5": "Sammanslagen",
+  "6193d5f981ba147d": "Värden har inte rapporterat någon sammanslagningscommit.",
+  "227c63e074be5510": "Driftsatt",
+  "a375dcd0b23c850d": "Förhandsvisning",
+  "594c5908a935e365": "Loggar",
+  "f76f6a5c1e4fa97d": "Publicering",
+  "7ddf4a4e111c2b09": "inställd på den här uppgiften",
+  "479099f490172ef4": ["inställd på överordnad uppgift ", ["id"]],
+  "5e775b1e73b7049d": ["inställd på tavlan ", ["id"]],
+  "29fc2fc32d639737": "inställd för hela motorn",
+  "439a4e5234dcf3a1": "inget inställt, så av som standard",
+  "e9e2a61a8576fb7e": "Automatisk sammanslagning av",
+  "3f4d77db812242b7": "Automatisk sammanslagning på, ej behörig",
+  "8e52c5831b759fe9": "ingen orsak angiven",
+  "3e423b68de17c790": "Automatisk sammanslagning på",
+  "1af470c5a031a50a": "Sammanslagning pågår",
+  "3cb2fb1d5c7ab3d5": "Sammanslagning blockerad",
+  "86cf03f87eccc496": "Sammanslagningens utfall osäkert",
+  "d96c6d5b607804fc": "Sammanslagning ännu inte bedömd",
+  "e7cf731b6b9b15de": "Sammanslagningens status",
+  "258114837be820e8": "Delivery är avstängt",
+  "d3421428fe423812": "Slå på delivery i den här miljöns serverinställningar för att läsa tavlan.",
+  "9ef5644d3ec1d3cc": "Delivery-inställningarna ändrades under läsningen",
+  "ca6692683f17d4f7": "Svaret lades åt sidan eftersom det kom från de gamla inställningarna. Uppdatera.",
+  "c407b23f1998acc3": "Motorn avvisade den här anslutningen",
+  "21ae4e969adc690b": "Den här anslutningen får inte läsa tavlan. Kontrollera dess delivery-behörighet.",
+  "ca1b6e431c0d3056": "Delivery-motorn kan inte nås",
+  "f9e8bfc58c04809d": "Inget som visas här är aktuellt förrän motorn svarar igen.",
+  "1bb73984907a5ed9": "Den här motorn stöder inte den här vyn",
+  "fc2c355b9edd35da": "Den svarade i en form som den här versionen av T3 Code inte kan läsa. Uppdatera motorn.",
+  "b6135a70ba1b541e": "En annan motorprofil svarade",
+  "3f51eef91458a886": "Motorn på den här adressen är inte profilen som inställningarna anger.",
+  "733798e78f09b673": "Motorns svar var för stort",
+  "023205c7cc336573": "Det lästes inte. Avgränsa tavlan eller vyn och försök igen.",
+  "ade34e5eda3b64c0": "Motorn avvisade begäran som ogiltig",
+  "8a8f09b1336f9a05": "Inget ändrades. Uppdatera tavlan innan du försöker igen.",
+  "f2bc2292aa5c44ab": "Uppgiften hittades inte",
+  "0c30a4311598edd9": "Motorn har ingen uppgift med detta id. Den kan ha tagits bort eller flyttats.",
+  "82913e4cb98ccdb6": "Den här tavlan har inget mål",
+  "10200f9eb8bd5c81": "Den anger inget arkiv och ingen basgren, så inget kan publiceras från den.",
+  "d5175caf18b4979b": "Inget användbart driftsättningsprojekt",
+  "a5e63eba67bf8633": "Tavlans driftsättningslänk saknas eller är inte längre giltig.",
+  "f12480632ac849db": "Arkivet är inte registrerat i motorn",
+  "9ce5654933d57ae1": "Registrera tavlans arkiv i motorn innan du länkar en driftsättning.",
+  "8bd7c4a230951341": "Tavla",
+  "3cd0c3ec69c24550": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
+  ],
+  "bc0b31890e09dc07": [" · ", ["count"], " waiting on you"],
+  "cb563a66f756bff1": [" · ", ["count"], " questions"],
+  "2b2b4a84516ac6a5": " · shared boards",
+  "e7a16603afd75e38": "This link is read-only.",
+  "f14e6f595602b66a": "This environment is unavailable. Choose an added environment or open Connections settings.",
+  "584a3bfeed5ad428": "The linked machines could not be read. ",
+  "93e7f9e0ce7084a4": [
+    "Boards ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " shares with machines linked to it. The machine that owns a board chooses whether to share it."
+  ],
+  "b491d506b917e568": [
+    "Reading ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s boards..."
+  ],
+  "2a065a84563acb4d": [
+    "No boards are shared with this machine. ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chooses which boards it shares."
+  ],
+  "b4e1c41c8deed03a": "Read the machines again",
+  "016bc24407015f6b": "Söker...",
+  "c9266e305ae713eb": "No matching tasks.",
+  "a04207a73a3211ce": "Task moved.",
+  "5233ac0b2075a620": "The task was restored on its source machine.",
+  "36f99824e6c069db": [["source"], " holds the frozen source task."],
+  "c9f95215bdf7b44b": [["source"], " has not confirmed the source task's state."],
+  "ee2a266a22c093a2": [["destination"], " holds the paused copy."],
+  "89ec16f896f5ea96": [["destination"], " confirmed the task did not arrive."],
+  "52464b833c14e2fd": [["destination"], " already holds work with these task IDs."],
+  "794e870787dd930e": [["destination"], " has not confirmed receipt."],
+  "b32c882b26b6aaef": "You can finish the move later from Task moves on the Board.",
+  "9eb29a84a959b323": "Task moved",
+  "fa585b89be248085": "Bring to this machine",
+  "31cf16b43be22b3d": "Destination board",
+  "81727c036a490084": "Choose a board",
+  "e91a9fd009e1baa6": "Destination machine",
+  "2693233804804325": "Choose a shared board",
+  "d5ed178ee0d53340": [" It will become visible to machines linked to ", ["machine"], "."],
+  "9714db3d51db6f19": "Task moves",
+  "98f8e2275e5a9811": [["task"], " · from ", ["machine"]],
+  "abac660a56ddc39b": [["task"], " · to ", ["machine"]],
+  "5c6885854008746e": "Retry move",
+  "eecffa823b02eb9d": "Settle move",
+  "6522c3322092bdd1": "Try sending the task again.",
+  "13951b82c1b6f79d": "Check which machine holds the task. If it never arrived, restore it on the source machine.",
+  "a3385bc3bd67537c": "Use the approval passphrase or terminal key for this machine.",
+  "0b8084c125eb1207": "Bring to this machine",
+  "e211a89882377520": [
+    "The task will arrive paused on",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "and take its visibility (",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ")."
+  ],
+  "4aa4720e0ed97a08": "The delivery engine returned an incompatible board list.",
+  "c3cf9a6388ced893": "This machine has no destination boards.",
+  "f2ed4fff3c94994f": "Send back",
+  "81c727916404fb7a": "Send to linked machine",
+  "f187e54e90500224": "Finding the original board…",
+  "b28d8064e30e2024": "The original machine or board is unknown or unreachable.",
+  "3450a88379693001": [
+    "Original board ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "ade69df6b4e69a5d": "The destination machine is unreachable or no longer linked.",
+  "8e4d6441c0d1065c": "No linked machines are available.",
+  "ba7b5220931f242c": [
+    "The link to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is read-only."
+  ],
+  "c51bc15963444033": "The original board is unavailable. It may be private.",
+  "c8ed9ae812212b2a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " has no Shared boards."
+  ],
+  "9cd8eafdd9c3e9d6": [
+    "The task will arrive paused on",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on",
+    " ",
+    {
+      "t": "strong",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ", Shared with linked machines."
+  ],
+  "e246ad25787de0d6": "This task is Hidden from linked machines here.",
+  "85edb498fdbb0d87": "Task moves",
+  "35f741a9206a7ddf": "Reading task moves…",
+  "77f77fd9f72e02d3": "There are no interrupted moves on the machines that answered.",
+  "e993c92d36c22074": [
+    "Could not read moves from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "efb0f64eb34557ae": "The link is read-only.",
+  "7bf80b0f25115d02": "Uppgift",
+  "46abb930ec82c3c9": "Refresh task",
+  "19bfc19da7b23ae3": "This environment is unavailable. Choose an added environment.",
+  "4df92e5076c5428f": "This link is read-only.",
+  "cdf8116f6f578333": "This connection cannot act on tasks on that machine.",
+  "667be825b872299d": "Steg",
+  "a4627c1533e29c7d": "Priority",
+  "22f257d19888e1d5": "Now",
+  "f3a47f83516118ad": "Blocked by",
+  "a9c744b211a180ea": "Tags",
+  "82e51b23022c7c0d": "Owner",
+  "61462b5563ac81a0": ["Reply to question ", ["question"]],
+  "81b87f9528cf2474": [["author"], ", team"],
+  "9d15c103a2067c13": "Write to the task",
+  "e0e7a6116406d630": "Write to the task: a message for the record, or an instruction for the work",
+  "85f00c37ec048927": "The task could not be read. ",
+  "ba4f61d54be0e36c": "Back to the board",
+  "26fd2dba1aa7dec3": "Questions",
+  "2a30fc2634766ea1": "Konversation",
+  "82f70a50364b9d1d": "Tidslinje",
+  "c0300038fa9672dd": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " asked · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "23cedadd195e727a": "Answer in my own words",
+  "b8591f901daf77a1": "Send reply",
+  "2750acd6cf1c03c1": "Skicka meddelande",
+  "76d2be8ba55dd53e": "Give the instruction",
+  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
+  "738467071f3cb273": "Byt automatiskt",
+  "a471f547dc7e37c5": "Fråga mig",
+  "6822d06206d9c433": "Utelämna",
+  "b7e24047353233f7": "När en plats är begränsad",
+  "cfd14647e3f1dd80": "en plats vars modell har nått sin användningsgräns går över till den första lediga modellen i dina Favoriter, väntar på ditt val eller står över meddelandet. Det gäller från ditt nästa meddelande. En modell som du själv har valt för en plats byts aldrig utan att fråga.",
+  "36fff6eb0fde020c": "Varje plats sparar sin modell och sin resonemangsnivå. Kontextfönstret visas från modellen och sparas inte: motorns platsinställningar har ännu inget fält för kontextfönstret. En resonemangsnivå som harnessen eller modellen vägrar avvisas när du sparar, med motorns skäl.",
+  "9b98332053d8bd83": [
+    "T3 restarted and cut ",
+    ["seat"],
+    "'s ",
+    ["stage"],
+    " step short. It needs a person to check it before the work goes on."
+  ],
+  "c0c768f537c8756a": "Teamets konversation börjar när den här uppgiften får en plats. Det finns inget att svara på ännu.",
+  "645140d9b0337e49": "Teamets konversation börjar när den här uppgiften startas. Det finns inget att svara på ännu.",
+  "dc462ed785509064": "Den här uppgiften bearbetas på en annan dator eller är på väg dit.",
+  "d63d8e4baad83065": "Konversationen kunde inte visas.",
+  "fda39de5403e2dc7": "Skriv till uppgiften",
+  "8b2f484239013d56": "Skicka",
+  "9e78ee11a2a039e4": "T3 körs inte, så konversationen är inte tillgänglig. Den återupptas när T3 är tillbaka. Motorn fortsätter att registrera och inget avbryts.",
+  "da9ec23cab2968aa": "Läser in konversationen...",
+  "e65500ba907c26a5": "Den här konversationen läses in eller är inte tillgänglig här. Uppgiftens fakta bredvid gäller fortfarande.",
+  "5550bd2105eb449e": "Ingen konversation är kopplad till den här uppgiften ännu. Tills dess står motorns logg i dess ställe.",
+  "3fddd95f4d4dcd2a": "Öppna motorloggen",
+  "148d69b34dc15d66": "Uppgift",
+  "367c84a2b3e3d2b7": "Aktiviteten speglas inte längre sedan konversationen flyttades till en annan miljö.",
+  "3f225cccb28ff1cd": "pausad",
+  "bf1eaad21319e24e": "Team",
+  "27a963bcf8150522": "Detta är stängt. Det som sades sparas.",
+  "ce593ece0b398555": "Visa förslaget",
+  "7c7f82b77e6dd09b": "Hur det ligger till",
+  "4d00064e5eeefda8": "Detta är den senaste avläsningen. Motorn har inte svarat sedan dess.",
+  "015b3c3f36d05590": "Paneler",
+  "e4a8231595b1df3b": "Underlag",
+  "d0de69e9ab69e01d": "Sidochatt",
+  "59c34cdab4f5caec": "Diskutera i en tråd",
+  "200832540cbf78cf": "Acceptanskriterier",
+  "d0db4188279b7f0e": "Motorlogg",
+  "462615ad702c433a": [
+    "QA-resultat: ",
+    ["pass"],
+    " godkända, ",
+    ["fail"],
+    " underkända, ",
+    ["blocked"],
+    " blockerade"
+  ],
+  "4d089f4ed9d16e61": ["QA-resultat (", ["count"], ")"],
+  "9c4725a6ad89e768": "Relaterade trådar",
+  "80eea8bf570080ab": "Granskning",
+  "440ab8099f450e00": "QA",
+  "11c933698f4f06c9": "Överlämningar till roller",
+  "ea13bfbcba4de5de": ["Överlämnat till ", ["seat"]],
+  "f289f3b0f435f0d0": ["Slutfört av ", ["seat"]],
+  "b12504e7ca34b07e": ["Återgick till arbetsflödet (", ["reason"], ")"],
+  "977c83b86c315340": "Återgick till arbetsflödet",
+  "0e88dac7ddf70b5d": "Godkänt",
+  "2d89c37551be35d8": "Underkänt",
+  "e2409a74e480d0c1": "Blockerat",
+  "d8cf2efd2a0e2280": "Bekräftad",
+  "69b7ee669eb02875": "Vald",
+  "14fd81855a61e821": "Begärd",
+  "4678db6c83320e27": [["model"], " (", ["source"], ")"],
+  "db9839e56320efa9": "Oberoendet ej kontrollerat",
+  "b02ef5131344edd3": "Inlämnat för en tidigare version av kriteriet",
+  "28c1a87b0aa235ff": "Inget resultat",
+  "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
+  "1a574617bc31ba56": "Uppgiften tog inte emot ditt meddelande",
+  "5b30491d8a233d99": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 plats i uppgiftens team",
+        "other": [["count"], " platser i uppgiftens team"]
+      }
+    ]
+  ],
+  "f155fb9610fae889": "Uppgiftens team",
+  "f68f7b7c0ed2d717": "Tavlan väljer de här platserna och deras modeller. Medan motorn gör uppgiftens arbete går dina meddelanden här bara till uppgiftens ledare.",
+  "7e49419afadf9043": "Kunde inte starta en sidochatt",
+  "621b675eb71535d7": "Tavlans godkännandenyckel rensad",
+  "10014fc1ef25eb23": "Tavlans godkännandenyckel sparad",
+  "1d929f67cdf632f2": "Serverns T3_DELIVERY_BOARD_THREAD_KEY är fortfarande satt och vinner.",
+  "5456a16708e80af7": [
+    "Tavlans uppgifter på ",
+    ["environment"],
+    " kan inte köras i T3 förrän en nyckel är satt."
+  ],
+  "6a72605ccfaba210": ["Tavlans uppgifter på ", ["environment"], " kan köras i T3 nu."],
+  "61986b654180d25e": "Det gick inte att spara tavlans godkännandenyckel",
+  "e5ca77aa3a310c1f": ["Tavla på ", ["environment"]],
+  "698597bad982455f": "Leveransmotorns godkännandelösenfras. T3 använder den för att koppla tavlans uppgifter till sina trådar och köra deras steg. Den förvaras i serverns hemlighetsförråd och visas aldrig igen.",
+  "830e116495edcaec": "Den sparade nyckeln åsidosätts av miljövariabeln T3_DELIVERY_BOARD_THREAD_KEY.",
+  "a660e37b661e1ff4": "Satt av serverns T3_DELIVERY_BOARD_THREAD_KEY, som vinner över en nyckel som sparats här.",
+  "44aef424b723c4f5": "Inte satt",
+  "bde73fb356d24c39": "Satt",
+  "8de8310c03e94e48": "Bara den som underhåller miljön kan ändra den här nyckeln.",
+  "44b35526644a4fe0": "Ersätt",
+  "cb575bc2593643cb": "Sätt nyckel",
+  "3ec5fb24a1d31358": "Rensa",
+  "4723dfd06bfc7237": "Ersätt tavlans godkännandenyckel",
+  "703a51a6cef6dda7": "Sätt tavlans godkännandenyckel",
+  "a0742a3c2477f011": [
+    "Använd godkännandelösenfrasen för leveransmotorn på ",
+    ["environment"],
+    ". T3 sparar den på den servern och visar den aldrig igen."
+  ],
+  "bd3e71fcc3727a1c": "Tavlans godkännandenyckel",
+  "6da1d3435d76ceb8": "Godkännandelösenfras",
+  "c532e0e615c22afe": "Rensa tavlans godkännandenyckel?",
+  "71ce1c1dcb801949": [
+    "Tavlans uppgifter på ",
+    ["environment"],
+    " slutar kopplas till trådar och deras steg körs inte i T3 förrän en nyckel sätts igen."
+  ],
+  "e7ae6d8969a4a210": "Rensa nyckel",
+  "5854749f2e87fc15": "Favoritmodeller, förstahandsvalet först",
+  "7610f9d5a26948e6": "Favoritmodeller",
+  "dac271105416aae0": "Dina stjärnmärkta modeller, förstahandsvalet först. I en teamkonversation går en plats vars modell har nått sin användningsgräns över till den första lediga.",
+  "9052c64e209ec8fc": "Stjärnmärk en modell i en leverantörs modellista för att lägga till den här.",
+  "ffbd25290db0ed99": "leveransmotor tavla uppgifter lösenfras hemlighet godkännande nyckel",
+  "15884a743c9a1d73": "Favoriternas ordning",
+  "9aff94de4a3b4056": "stjärnmärkta modeller ordna om byta begränsad plats ersättare användningsgräns",
+  "387d0fa9555ef66d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " session för dessa harnesses"],
+        "other": [["formatted"], " sessioner för dessa harnesses"]
+      }
+    ]
+  ],
+  "1d6248cce88a81ca": [
+    "Publiceringen misslyckades (försök ",
+    ["attempts"],
+    "): ",
+    ["error"],
+    ". Inget slogs ihop."
+  ],
+  "44989c4bcbee3faa": "Sammanslagen på repositoryts värd.",
+  "cd723514daea232d": "Stängd på repositoryts värd utan sammanslagning.",
+  "bd02d8f07802a6d1": "Öppen för granskning. Sammanslagning görs på repositoryts värd, inte av teamet.",
+  "2b33fbdee40824e8": "Behöver dig",
+  "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
   "b20c254fc4f4c948": "Kör en subagent",
   "70e182db5b885c48": "Väntar på ett kommando",
@@ -3643,6 +4067,7 @@
     ]
   ],
   "a413c99814db28ad": "Godkännande av push-hooks",
+  "c28f422543af48ca": "Tillåt alltid i det här projektet",
   "a27e1df3756e7612": "Köra det här repositoryts push-hooks?",
   "cd0fd292769f4198": "Hook-fil",
   "86fd5e56fce46f08": "Konfigurerad hook",
@@ -7923,7 +8348,6 @@
   "109d9b2e249f0b3b": "Vissa trådar kunde inte uppdateras",
   "44ef83b3044fe629": "Trådens grupp kunde inte uppdateras",
   "69b4919df47f81df": "Kontrollera anslutningen och försök igen.",
-  "e383e5fef833243b": "Byt namn på grupp",
   "016a8894ec3445da": "Dela upp gruppen",
   "3f6d72fd4277b411": "Lägg till i grupp",
   "1d712cbfb1c36bc6": "Gruppnamn",
@@ -8850,7 +9274,6 @@
   "8df2dbefb38f01e9": "Inställningen sparades inte",
   "98fbae839ccbf26f": ["Kunde inte spara på ", ["label"], ": ", ["error"]],
   "b17960a16cc445b4": "Det gick inte att spara. Försök att återansluta och spara igen.",
-  "917a4fde1c0f4874": "Uppdatera äldre servrar för att spara den här inställningen.",
   "80d6f348b2263cd0": "Inställningen sparades i vissa miljöer",
   "e75521c17d51ef09": ["Sparat på ", ["environments"], "."],
   "5ddd22b70b76ed3e": "Öppna i sidopanelen",
@@ -9375,6 +9798,7 @@
   "a296bc3c238859b9": "kommando",
   "b6ef047cb7b6c0dd": "övervakare",
   "c3395b0598ed5d35": "bakgrundsuppgift",
+  "9aea90dd2673afd1": "Ändra höjd på kommandots utdata",
   "87d9fff2bd603dde": "Kommando",
   "014fa4b777e09303": "Väntar",
   "d3287679a6193a80": "Körs",
@@ -9609,9 +10033,6 @@
   "a8175464e9a87042": "Fler godkännandealternativ",
   "6c11f1262e9345cf": "Visa frågan och dess alternativ",
   "8d81f55316b149aa": "Dölj frågan och dess alternativ",
-  "4664bc74668eba7f": "Fråga",
-  "495fcf43280549d1": [["provider"], " behöver ett svar"],
-  "f2491d1cd8ba6272": "Agenten behöver ett svar",
   "2b5e43938bc6c7cf": "Stäng frågan utan att svara",
   "22fd06b218d9da8a": "Skickar...",
   "90fb00d7799dd2a1": "Skicka",
@@ -10071,8 +10492,6 @@
   "06eaa31e4413f4f0": "Öppna överordnad tråd",
   "54667f9a590bed16": "Läs in tidigare omgångar",
   "95e434270986b514": "Läser in tidigare omgångar…",
-  "d4f75b155683fe16": "Läser in överhoppade omgångar…",
-  "d97ed11658559960": "Läs in överhoppade omgångar",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
@@ -10115,6 +10534,9 @@
     " token"
   ],
   "5e304d3afa0b58f1": "Avbröts av en omstyrning",
+  "4e3942af3dfcf2dc": "Synkronisera minikartan med systemljudet",
+  "73b77a70fe8f8de2": "När minikartan visas följer den automatiskt allt ljud på enheten, inklusive samtal och aviseringar. Skärmåtkomst krävs för att starta. Videon stoppas omedelbart. Ljudet stannar på enheten och sparas aldrig.",
+  "823d3d690f50920d": "Det gick inte att starta synkroniseringen med systemljudet. Kontrollera behörigheterna för skärmen och systemljudet.",
   "a060187e70ab99ff": "Ny modell",
   "9c02cb24883723b8": "Ny",
   "6be60e9733a1cef6": "Ta bort från favoriter",
@@ -10396,6 +10818,7 @@
   "aae1e87a3919b642": "Den kan ha ont om minne. Tvångsstopp dödar dess processer.",
   "e9d48e7c2bae2f68": "Tvångsstoppar...",
   "b9a547b1936fb658": "Tvångsstoppa",
+  "b1ce6149856a7fd3": "Väntar på dig",
   "3ec95125ff90f5aa": [
     "Väntar · ",
     {
@@ -11313,7 +11736,7 @@
   "782f53e41d8cb118": "Full åtkomst",
   "6420d1b544e25bc0": "Tillåt kommandon och ändringar utan att fråga.",
   "f3e628efe079a3fc": [["organization"], " begränsar trådar till ", ["mode"], "."],
-  "cbe29abb29b7b6e7": "Miljö och worktree",
+  "d7cb45af5c78b157": "Lokal utcheckning eller worktree",
   "4a5b2fa42b4f00e5": "Gren och pull request",
   "aa3c0b142e86e0b7": "Ändringar",
   "89b47ad6c14843e3": "Servrar",
@@ -15343,6 +15766,7 @@
   "7b11edc242a29002": "Granskar",
   "5fdab46eb9ca236f": "Skapade av mig",
   "bfe64d19a9ab2aa8": "Redo för merge",
+  "414c9ade40857df8": "Nummer",
   "b6edb2d330721604": "Väntar på mig",
   "331f9006b4859f9c": "Nyaste visas",
   "982b7558f3bba684": "Äldsta visas",
@@ -15491,6 +15915,11 @@
     ]
   ],
   "095a31bac63ac346": "Det gick inte att uppdatera trådens pull request",
+  "9ac86d9a92dfda2c": "aktuell",
+  "bbfee7d6375fc94b": [["position"], " av ", ["count"]],
+  "f52752fa2ecef485": "Aktuell",
+  "1def7da6605df6de": "Senaste trådar",
+  "8e36744e6d4d7f62": "Släpp för att öppna",
   "8ea93270a64cab1d": "Sök i projektets innehåll…",
   "3a69e037cacc240b": ["Sök i filinnehåll i ", ["project"]],
   "add8167a1410648f": "Matcha versaler/gemener",
@@ -17318,6 +17747,8 @@
   "2f33fd4ba878579a": "Kö: skicka första köade meddelandet",
   "f86dc7ceaa1160a9": "Kö: redigera senaste köade meddelandet",
   "7becdc6f3255bcdb": "Sidofält: växla",
+  "a18ad75272919742": "Senaste trådar: nästa",
+  "ce5ca2a15e248983": "Senaste trådar: föregående",
   "1f7a97cb2d7aeefd": "Navigering: bakåt",
   "c772c85d5f2f8eea": "Navigering: framåt",
   "4cedf35251137750": "Terminal: växla",
@@ -17368,6 +17799,7 @@
   "7e162f5e585f704e": "Tråd: stoppa",
   "fc6b079f314157b8": "Tråd: föregående",
   "1c49865d3474a6fc": "Tråd: nästa",
+  "30d79ff11cedf981": "Tråd: Växla mellan läst och oläst",
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
   "8298dd9ebe225f36": "Tråd: generera om titel",
@@ -17449,6 +17881,9 @@
   "5e44213d3518a6cd": "beta grupp relaterade trådar sidofält datorer lägg till i grupp flytta till grupp organisera efter ämne projekt förgreningar subagenter",
   "d15c3375b72fa1de": "Visa trådar i mappar på två rader: rubriken och därunder de objekt du placerar på sidofältets trådkort under Utseende.",
   "6601877529f4e924": "Mapprader på två rader",
+  "ce10c93218c1a0df": "Tonar en trådgrupp och dess trådar med gruppikonens färg.",
+  "76d55f86413808ad": "Gruppfärg som bakgrund",
+  "0fe6e693462795bc": "beta trådgrupp ton färg bakgrund markering sidofält tint colour background",
   "53d1365efb943e75": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
   "8d64869059ad6f90": "Gästlänkar",
   "1c1929d5704758d3": "Länkade miljöer",
@@ -17458,7 +17893,7 @@
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
   "bb45f1f3e73b1a88": "Blandat",
-  "1fdf38562bbcf86e": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång med Claude eller Codex. Tab använder det. Varje förslag är en extra cachad begäran i ditt abonnemang. Kräver Codex 0.165+. Claude-trådar uppdateras vid omstart.",
+  "8c876bf61f962449": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång, för leverantörer som stöder det. Tab använder det på webben och datorn, mellanslag i mobilen. Varje förslag är en extra cachad begäran i ditt abonnemang. Öppna trådar kan behöva startas om för att ta in en ändring.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
   "4674823505f89562": "Agenter når HTTP MCP-servrar via T3 Code, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
@@ -18197,7 +18632,8 @@
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
   "5de5b5e2925cbf52": "Begränsad till ett repo, projekt eller en arbetsyta. Skapa den i Bitbucket-inställningarna för det objektet.",
   "9e5b039959e38eb3": "Med en API-token i stället för en åtkomsttoken.",
-  "cdeb60d92a16086a": "Når alla repon som ditt Atlassian-konto kan nå. Ge den läs- och skrivåtkomst till repon och pull requests, plus read:user:bitbucket och read:workspace:bitbucket.",
+  "6a1b4100eb1d93cb": "Når alla repon som ditt Atlassian-konto kan nå.",
+  "f747f15315fb3022": "Skapa en API-token",
   "733db4a56e82c7a4": "En git.cafe-token som används före CAFE_TOKEN och cafe-inloggningen, så att GitCafe fungerar utan att CLI:t är inloggat.",
   "cac6fd72a138de86": "t.ex. --chrome",
   "517b443f80c8d58e": "t.ex. 300000",
@@ -19020,6 +19456,8 @@
   "b885cead8901c361": "Fönstertitel för skärmläsare",
   "6e01051c277edcf0": "Strömning av svar",
   "bcc780e6b128c078": "Uppdateringskontroller för leverantörer",
+  "43ce31475247915b": "Uppdatera leverantörs-CLI:er automatiskt",
+  "f1dda22dd1fee9bf": "Installera nyare leverantörs-CLI:er när ingen agent arbetar. Kräver uppdateringskontroller för leverantörer; fästa eller manuellt installerade CLI:er lämnas orörda.",
   "57f49234792f5ab8": "Fortsätt trådar efter omstarter",
   "786cf46a0c226dc5": "Bakgrundsaktivitet",
   "ed2b58aa84b4ca1c": "Håll vaken medan agenter arbetar",
@@ -20593,7 +21031,10 @@
   "c8d5543577ecec87": "Återställ instruktioner för trådtitlar till standard",
   "4a1a459e284d0d3e": "Håll titlarna till några ord. Börja med huvudämnet.",
   "66029954dc3532cb": "MCP-servrar",
-  "c5f83d20a9dc96d6": "MCP-servrar gäller hela miljön. Välj Alla projekt för att ändra dem.",
+  "1ed037385c0ab77b": "Det här projektets servrar",
+  "c05d6d0dace18dc4": "Bara agenter som arbetar i det här projektet får dem.",
+  "a9a28873cfcc18bd": "De här servrarna gäller hela miljön. Välj Alla projekt för att ändra dem.",
+  "87fb3f6be3f8e816": ["Återkalla godkännandet för ", ["tool"]],
   "f0636125267e255b": ["Kunde inte logga ut från ", ["server"]],
   "7f29049c25857579": ["Utloggad från ", ["server"]],
   "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
@@ -20629,8 +21070,10 @@
   "56f2dbd498ad43c7": "Kunde inte nå den för att kontrollera inloggning.",
   "6e26e63dc5feafca": "Använder rubriker",
   "f32721eb9465ffc3": "Använder rubrikerna som anges här. Alla agenter får den.",
+  "2c61b7165fa9c4bb": "Använder rubrikerna som anges här. Alla agenter i det här projektet får den.",
   "599789f783e8fee1": "Ingen inloggning",
   "9eac33b5dfe37339": "Behöver ingen inloggning. Alla agenter får den.",
+  "c81395b5770debd2": "Behöver ingen inloggning. Alla agenter i det här projektet får den.",
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
   "9707bea3eb79cb1a": "Okrypterad HTTP till en annan dator; T3 Code skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
@@ -20757,6 +21200,7 @@
   "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
   "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
   "d810ec7c6078968a": ["Ta bort ", ["name"]],
+  "929573e3cfc82ae9": "Endast en modell kan laddas ned eller ändras åt gången. Vänta tills den pågående åtgärden är klar och försök igen.",
   "07eef13e9bd59a25": "Lägg till ord, avgränsade med kommatecken",
   "79bd76f73cb78738": ["Lägg till ett ord eller en fras i ", ["label"]],
   "77c7740b0f77268b": ["Alias för ", ["term"]],
@@ -21392,7 +21836,6 @@
   "dd34a9899eea60c4": "Avsluta grupp",
   "1a6b9a352e22522d": "Väck grupp",
   "4f6d4b853f5e7adc": "Pausa grupp",
-  "9061c9db0c7c9863": "Byt namn på grupp",
   "67f766e89d72d0c8": "Dela upp gruppen",
   "fff4e0dabbb7668d": "Ny tråd i gruppen",
   "3054a3b9fe618eeb": ["I gruppen ", ["name"]],
@@ -21458,7 +21901,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
   "374dac09151d4578": "Väntar",
@@ -21480,7 +21922,6 @@
   "b0b811c800c8af57": "Lossa tråd",
   "4851fe12e61ec84b": "Stäng aviseringen Väckt",
   "4fca00950ff1db87": "Genererar om titeln",
-  "6bf3499c98fc67f2": "Väckt",
   "467c8192b9726ba6": "Markera tråden som ej klar",
   "9e8470dfcf1004d6": "Markera tråden som klar",
   "a50ebf873ed7e8af": [
@@ -22005,40 +22446,41 @@
   "82f94ffdb2c10992": "Använda en återställningskredit?",
   "2ddc8e12899a5f25": "Använd kredit",
   "41f3328940bf1211": ["Konto ", ["initials"]],
+  "21fbd82ecb2862c7": "Abonnemang",
+  "542b6cc324265cb6": "Via",
   "b542cf2e60ab1a0a": "Kvar",
-  "b6ce3d3b43671157": "Konto",
-  "b3f11f03195b5d6b": "Per vecka",
-  "9cdef6d684681d39": "Per månad",
-  "bc16681dd895f297": [["ready"], " av ", ["total"], " tillgängliga nu"],
-  "1d3c43da6f19c73b": "Uppdatering behövs",
-  "e3850871b1b234e2": "Ofullständig avläsning",
-  "fc18083961f52b71": "Vissa modeller är tillgängliga",
-  "2b6ecc8373491465": ["Gränsen för ", ["limit"], " har nåtts"],
-  "9977241166f6d901": "Tillgängligt nu",
-  "8d5e528dbc9f8bd6": [["percent"], " % låst"],
-  "6fbe3421e2527dd8": "Okänd återställningstid",
-  "c869bd16674a6906": [["ready"], " tillgängliga · ", ["blocked"], " spärrade"],
-  "c56ece1ac6850be6": [["current"], " av ", ["accounts"], " rapporterar"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " tillgängliga"],
-  "c89b3fb569acc63f": [["current"], " av ", ["accounts"], " aktuella"],
-  "d6139ba34dc6f626": [["percent"], " % tillgängligt"],
-  "ccef55b7b4072319": [["amount"], " av ", ["capacity"], " motsvarande ", ["plan"], "-konton"],
-  "de16fd676666f667": [["amount"], "× ett helt kontos kvot"],
-  "306dd5e42c1a131d": "Viktat efter abonnemang",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " aktuella"],
-  "97c571f70aed6998": "Senast rapporterat",
-  "0f0acb687c7477c6": ["Låses upp ", ["time"]],
-  "5fa0a44d11531c75": "Okänd upplåsningstid",
-  "4bf6211e5871f29b": ["Fylls på ", ["time"]],
-  "bb6aa9672acc773d": "Återställs senare än vanligt",
-  "864a3c4e018e6a72": "Lite kvar",
-  "ee52e0a89639448b": "För hög takt",
-  "5cbeab7bc06cd98b": "Låser upp",
-  "8f9fffc1bb483d73": [["count"], " enheter"],
-  "194095a54a185d97": ["Senaste värdet från ", ["machine"]],
-  "70fa821e7d835c51": "Återställningskrediter",
+  "d842db45f35ec58e": "Återställs",
+  "e686e0ac1986b577": "Jämn takt",
+  "9915572f1f5d2fac": [["timeLeft"], " % kvar vid det här laget"],
+  "1c882890d60a10ff": "Återställer",
+  "978ddc74c8ebe025": ["+", ["percent"], " % av poolen"],
+  "1d276746d73a51bd": "Använder återställningskredit…",
+  "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % kvar"],
+  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Tak på 0 $",
   "809a44f7d19a7a67": "Hantera användning",
+  "a00e74aaa421c524": "kvar",
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "om ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "2bebb2c9c65ced7b": "T3 Code kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
   "d57eef71f53204b9": "Kostnad",
   "794c799ae95f95cd": "Utan pris",
@@ -22072,6 +22514,7 @@
   "956bbf714c7aa12a": "Uppdatera användning",
   "d2da9b34a4ad54f6": "Anslut en miljö för att se gränser.",
   "7c77c69eb7aa0d05": "Anslut en miljö för att se användning.",
+  "748868c96e771b99": "Välj en miljö för att se gränser.",
   "9f69134e21a5865e": "Välj en miljö för att se användning.",
   "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "fb8d1b27c581abb5": [
@@ -23200,6 +23643,7 @@
   "c3a48b9bbe9004ae": "Visa förbrukad användning",
   "3c6389b97a0c96f7": "Fyll gränsstaplarna från 0 % till 100 % använt i stället för att tömma den återstående kvoten.",
   "c63e9a5eafa16acb": "användning gränser staplar riktning använt återstående kvot procent",
+  "8df7cab528d61531": "använt",
   "e0baa87d79ec7ed5": [["label"], ": ", ["used"], " % använt, ", ["resetsIn"]],
   "ce5c14971ba74aae": [["label"], ": ", ["used"], " % använt"],
   "cdf3d054142d3cdc": [
@@ -23220,9 +23664,11 @@
     " % av fönstret kvar"
   ],
   "1ce8ed8a85af072d": [["used"], " % använt · ", ["timeLeft"], " % av fönstret kvar"],
+  "aaece382549a115a": [["name"], ": ", ["used"], " % använt"],
   "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % använt över ", ["accounts"], " konton"],
   "39b83a62239554fc": "Återställ riktning för användningsgränsstaplar till standard",
   "1d28859f957f9a4b": "Använt",
+  "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"],
   "291741e84bb0c0fd": "Ändra storlek på bifogade bilder",
   "0385e3e3daecde0e": "Skala bifogade bilder till högst 2000px på den längsta sidan. Stäng av för att behålla originalmåtten upp till 10 MB; vissa leverantörer avvisar för stora bilder i långa trådar. Sparas på den här enheten.",
   "1665f300c7036112": "Återställ storleksändring av bifogade bilder till standard",
@@ -23275,6 +23721,12 @@
   "a045b52b2f442f74": "Commit-SHA kopierat",
   "04e228d8ab05eeb2": "Kunde inte kopiera commit-SHA",
   "10f133661b6c6ca9": "Kopiera länk: Högerpanel eller tråd",
+  "cb6e80b32c4159b4": "Köa",
+  "a49146194dd37d55": "Väntar tills den aktuella omgången är klar och startar sedan en ny omgång.",
+  "db00c929f2ff47c0": "Styr om eller starta",
+  "8f978068b714399f": "Styr om den aktuella omgången när den kan ta emot ny inmatning. Annars fungerar det som ”Köa”, som startar en ny omgång när tråden är inaktiv.",
+  "7434809c62781474": "I kö",
+  "bbf04c5214fca9bb": "Leverans",
   "0f383e3376d7de0b": ["Kontrollerar åtkomst på ", ["target"], "…"],
   "375a5129f8602c27": [["target"], " är avstängd i den här appen."],
   "99cddd640ca89e9f": "Slå på den för att länka utan parkopplingskod.",
@@ -23306,16 +23758,7 @@
   "1d0c0c1419decff5": "Fäst",
   "aefb74928bd5de6a": "Markera som klar",
   "4412f47232ce48f8": "Lämna över",
-  "079c938b15263152": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["shown"], " tråd med pull request"],
-        "other": [["shown"], " trådar med pull request"]
-      }
-    ]
-  ],
+  "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "41c31c6ea26aba37": "Organisera",
   "cdba86ce40c29852": "Lämna över",
   "1957ad8996a70911": [
@@ -23548,421 +23991,176 @@
   "3fed6525eb99f463": "Stoppad i väntan på ditt beslut",
   "6f37d9c4a7fab0eb": "Väntar på att du skickar in den",
   "8c11fd0cbfec959b": "Pausad tills du återupptar den",
-  "4b4347a583a51a97": "Behöver dig",
-  "037a7d6dca7c1f84": "Inte inskickad än, så den står inte i kön",
-  "0ff42ee083e3c19b": [
-    [
-      "place",
-      "selectordinal",
-      {
-        "one": [["place"], ":a i kön"],
-        "other": [["place"], ":e i kön"]
-      }
-    ]
-  ],
-  "62be8a4e0c806a83": [["busy"], " av ", ["cap"], " platser upptagna"],
-  "a8d1250d64f0ce76": "Upptar platserna",
-  "e7cc57567cebc067": "I omarbetning",
-  "e5d8c6ba563903d6": ["Omarbetning, runda ", ["rounds"]],
-  "e8685b5b90063b67": "Last changed",
-  "09658dbb145c1ac9": ["What can be done with #", ["number"]],
-  "412e50010c97c57f": "Den här motorn rapporterar inte platserna eller vem som upptar dem ännu. Ordningen är dess egen.",
-  "e1e2853fd9b5414d": ["Fold ", ["title"]],
-  "0bbd6c52b6b70fd3": "Shared with linked machines",
-  "6d2ab206b5f394ee": "Board visibility for linked machines",
-  "52d06e856c3ed277": "Länkade maskiner",
-  "b383ca29c24ee6e9": "Shared with linked machines means anyone on a machine linked to this one can see and act on this board. Private means no linked machine is shown it.",
-  "9c638fc860071788": "This connection cannot change the board's visibility.",
-  "e104c56352e49d0b": "The engine did not answer.",
-  "a41feddd5b7bd068": "Reading the task...",
-  "6dc4a22603102086": "There is no such task.",
-  "e7c7ac22e46f735b": "Tillbaka till tavlan",
-  "83d49d8a918d8449": ["Plats ", ["seat"]],
-  "d60b6b409d88cae5": "Sammanslagen",
-  "6193d5f981ba147d": "Värden har inte rapporterat någon sammanslagningscommit.",
-  "227c63e074be5510": "Driftsatt",
-  "a375dcd0b23c850d": "Förhandsvisning",
-  "594c5908a935e365": "Loggar",
-  "f76f6a5c1e4fa97d": "Publicering",
-  "7ddf4a4e111c2b09": "inställd på den här uppgiften",
-  "479099f490172ef4": ["inställd på överordnad uppgift ", ["id"]],
-  "5e775b1e73b7049d": ["inställd på tavlan ", ["id"]],
-  "29fc2fc32d639737": "inställd för hela motorn",
-  "439a4e5234dcf3a1": "inget inställt, så av som standard",
-  "e9e2a61a8576fb7e": "Automatisk sammanslagning av",
-  "3f4d77db812242b7": "Automatisk sammanslagning på, ej behörig",
-  "8e52c5831b759fe9": "ingen orsak angiven",
-  "3e423b68de17c790": "Automatisk sammanslagning på",
-  "1af470c5a031a50a": "Sammanslagning pågår",
-  "3cb2fb1d5c7ab3d5": "Sammanslagning blockerad",
-  "86cf03f87eccc496": "Sammanslagningens utfall osäkert",
-  "d96c6d5b607804fc": "Sammanslagning ännu inte bedömd",
-  "e7cf731b6b9b15de": "Sammanslagningens status",
-  "258114837be820e8": "Delivery är avstängt",
-  "d3421428fe423812": "Slå på delivery i den här miljöns serverinställningar för att läsa tavlan.",
-  "9ef5644d3ec1d3cc": "Delivery-inställningarna ändrades under läsningen",
-  "ca6692683f17d4f7": "Svaret lades åt sidan eftersom det kom från de gamla inställningarna. Uppdatera.",
-  "c407b23f1998acc3": "Motorn avvisade den här anslutningen",
-  "21ae4e969adc690b": "Den här anslutningen får inte läsa tavlan. Kontrollera dess delivery-behörighet.",
-  "ca1b6e431c0d3056": "Delivery-motorn kan inte nås",
-  "f9e8bfc58c04809d": "Inget som visas här är aktuellt förrän motorn svarar igen.",
-  "1bb73984907a5ed9": "Den här motorn stöder inte den här vyn",
-  "fc2c355b9edd35da": "Den svarade i en form som den här versionen av T3 Code inte kan läsa. Uppdatera motorn.",
-  "b6135a70ba1b541e": "En annan motorprofil svarade",
-  "3f51eef91458a886": "Motorn på den här adressen är inte profilen som inställningarna anger.",
-  "733798e78f09b673": "Motorns svar var för stort",
-  "023205c7cc336573": "Det lästes inte. Avgränsa tavlan eller vyn och försök igen.",
-  "ade34e5eda3b64c0": "Motorn avvisade begäran som ogiltig",
-  "8a8f09b1336f9a05": "Inget ändrades. Uppdatera tavlan innan du försöker igen.",
-  "f2bc2292aa5c44ab": "Uppgiften hittades inte",
-  "0c30a4311598edd9": "Motorn har ingen uppgift med detta id. Den kan ha tagits bort eller flyttats.",
-  "82913e4cb98ccdb6": "Den här tavlan har inget mål",
-  "10200f9eb8bd5c81": "Den anger inget arkiv och ingen basgren, så inget kan publiceras från den.",
-  "d5175caf18b4979b": "Inget användbart driftsättningsprojekt",
-  "a5e63eba67bf8633": "Tavlans driftsättningslänk saknas eller är inte längre giltig.",
-  "f12480632ac849db": "Arkivet är inte registrerat i motorn",
-  "9ce5654933d57ae1": "Registrera tavlans arkiv i motorn innan du länkar en driftsättning.",
-  "8bd7c4a230951341": "Tavla",
-  "3cd0c3ec69c24550": [
+  "280f5129804c69ed": [["label"], " (valfritt)"],
+  "025dcc42eb22e58a": "Öppna trådar vid ditt senaste meddelande",
+  "3b2d9ef9d4799c03": "Öppna trådar",
+  "a4b4399b75cd2179": "Visar ditt senaste meddelande överst med svaret under, i stället för att hoppa till slutet.",
+  "1b8cfc667adcf52e": "Återställ öppna trådar vid ditt senaste meddelande",
+  "e49e4b1059a2797c": "rulla position ankare hoppa botten slut senaste meddelande svar början läsa",
+  "f2e105ed82b1ed6f": "Läser in överhoppade objekt…",
+  "6b499328e2821246": "Läs in överhoppade objekt",
+  "8e13d7c081a05ceb": "Redigera grupp",
+  "4ee6b4e9f9d6e111": "Ändra gruppens namn, ikon och färg.",
+  "6e2bc642c17e5d14": "Ta bort ikon",
+  "69d1141bccec3edb": "Redigera grupp",
+  "59ca3b2b117d0f54": "Arbete",
+  "afbbef0baf3004c3": "Kod",
+  "24d6ed67b6dcbe09": "Filer",
+  "a3a314ba1c5a1eb1": "Status",
+  "ef680014dbe0b225": "Föremål",
+  "09836b4f20f745f2": "Platser",
+  "fa2be7d39b4fcad2": "Arbete och teknik",
+  "a20c235845dc6f7e": "Idéer och status",
+  "f98a3eced4876b0c": "Fritid och liv",
+  "99787fcc8906b220": "Emoji",
+  "9f218771174cc38d": "Monogram",
+  "d181b3bad4079daa": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": ["Skrev ", ["count"], " T3-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " T3-feedbackrapporter"]
       }
     ]
   ],
-  "bc0b31890e09dc07": [" · ", ["count"], " waiting on you"],
-  "cb563a66f756bff1": [" · ", ["count"], " questions"],
-  "2b2b4a84516ac6a5": " · shared boards",
-  "e7a16603afd75e38": "This link is read-only.",
-  "f14e6f595602b66a": "This environment is unavailable. Choose an added environment or open Connections settings.",
-  "584a3bfeed5ad428": "The linked machines could not be read. ",
-  "93e7f9e0ce7084a4": [
-    "Boards ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " shares with machines linked to it. The machine that owns a board chooses whether to share it."
-  ],
-  "b491d506b917e568": [
-    "Reading ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "'s boards..."
-  ],
-  "2a065a84563acb4d": [
-    "No boards are shared with this machine. ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " chooses which boards it shares."
-  ],
-  "b4e1c41c8deed03a": "Read the machines again",
-  "016bc24407015f6b": "Söker...",
-  "c9266e305ae713eb": "No matching tasks.",
-  "a04207a73a3211ce": "Task moved.",
-  "5233ac0b2075a620": "The task was restored on its source machine.",
-  "36f99824e6c069db": [["source"], " holds the frozen source task."],
-  "c9f95215bdf7b44b": [["source"], " has not confirmed the source task's state."],
-  "ee2a266a22c093a2": [["destination"], " holds the paused copy."],
-  "89ec16f896f5ea96": [["destination"], " confirmed the task did not arrive."],
-  "52464b833c14e2fd": [["destination"], " already holds work with these task IDs."],
-  "794e870787dd930e": [["destination"], " has not confirmed receipt."],
-  "b32c882b26b6aaef": "You can finish the move later from Task moves on the Board.",
-  "9eb29a84a959b323": "Task moved",
-  "fa585b89be248085": "Bring to this machine",
-  "31cf16b43be22b3d": "Destination board",
-  "81727c036a490084": "Choose a board",
-  "e91a9fd009e1baa6": "Destination machine",
-  "2693233804804325": "Choose a shared board",
-  "d5ed178ee0d53340": [" It will become visible to machines linked to ", ["machine"], "."],
-  "9714db3d51db6f19": "Task moves",
-  "98f8e2275e5a9811": [["task"], " · from ", ["machine"]],
-  "abac660a56ddc39b": [["task"], " · to ", ["machine"]],
-  "5c6885854008746e": "Retry move",
-  "eecffa823b02eb9d": "Settle move",
-  "6522c3322092bdd1": "Try sending the task again.",
-  "13951b82c1b6f79d": "Check which machine holds the task. If it never arrived, restore it on the source machine.",
-  "a3385bc3bd67537c": "Use the approval passphrase or terminal key for this machine.",
-  "0b8084c125eb1207": "Bring to this machine",
-  "e211a89882377520": [
-    "The task will arrive paused on",
-    " ",
-    {
-      "t": "strong",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " T3-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " T3-feedbackrapporter"]
       }
-    },
-    " ",
-    "and take its visibility (",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    ")."
+    ]
   ],
-  "4aa4720e0ed97a08": "The delivery engine returned an incompatible board list.",
-  "c3cf9a6388ced893": "This machine has no destination boards.",
-  "f2ed4fff3c94994f": "Send back",
-  "81c727916404fb7a": "Send to linked machine",
-  "f187e54e90500224": "Finding the original board…",
-  "b28d8064e30e2024": "The original machine or board is unknown or unreachable.",
-  "3450a88379693001": [
-    "Original board ",
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev T3-feedback",
+        "declined": "Avböjde att skriva T3-feedback",
+        "failed": "Kunde inte skriva T3-feedback",
+        "inProgress": "Skriver T3-feedback",
+        "other": "Skriver T3-feedback",
+        "stopped": "Slutade skriva T3-feedback"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland T3-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland T3-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland T3-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland T3-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland T3-verktyg",
+        "declined": "Avböjde att söka bland T3-verktyg",
+        "failed": "Kunde inte söka bland T3-verktyg",
+        "inProgress": "Söker bland T3-verktyg",
+        "other": "Söker bland T3-verktyg",
+        "stopped": "Slutade söka bland T3-verktyg"
+      }
+    ]
+  ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ställde in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Ställde in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ställa in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ställa in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listade hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Listade hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte lista hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Försökte lista hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Tog bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ta bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ta bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Hemskärmswidget",
+  "f50e3d0a2b067ba7": "Hemskärmswidgetar stöds inte på den här plattformen. Nästa version av T3 Code-appen för telefonen kan lägga till den här widgeten.",
+  "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
+  "6bfbb7478e35f0f6": "ordlistan",
+  "08af79b31299d04c": [
     {
       "i": 1,
       "v": "v"
     },
-    " on ",
     {
+      "t": "span",
       "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "ade69df6b4e69a5d": "The destination machine is unreachable or no longer linked.",
-  "8e4d6441c0d1065c": "No linked machines are available.",
-  "ba7b5220931f242c": [
-    "The link to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is read-only."
-  ],
-  "c51bc15963444033": "The original board is unavailable. It may be private.",
-  "c8ed9ae812212b2a": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " has no Shared boards."
-  ],
-  "9cd8eafdd9c3e9d6": [
-    "The task will arrive paused on",
-    " ",
-    {
-      "t": "strong",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "on",
-    " ",
-    {
-      "t": "strong",
-      "i": 3,
-      "c": {
-        "i": 4,
-        "v": "v"
-      }
-    },
-    ", Shared with linked machines."
-  ],
-  "e246ad25787de0d6": "This task is Hidden from linked machines here.",
-  "85edb498fdbb0d87": "Task moves",
-  "35f741a9206a7ddf": "Reading task moves…",
-  "77f77fd9f72e02d3": "There are no interrupted moves on the machines that answered.",
-  "e993c92d36c22074": [
-    "Could not read moves from",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "efb0f64eb34557ae": "The link is read-only.",
-  "7bf80b0f25115d02": "Uppgift",
-  "46abb930ec82c3c9": "Refresh task",
-  "19bfc19da7b23ae3": "This environment is unavailable. Choose an added environment.",
-  "4df92e5076c5428f": "This link is read-only.",
-  "cdf8116f6f578333": "This connection cannot act on tasks on that machine.",
-  "667be825b872299d": "Steg",
-  "a4627c1533e29c7d": "Priority",
-  "22f257d19888e1d5": "Now",
-  "f3a47f83516118ad": "Blocked by",
-  "a9c744b211a180ea": "Tags",
-  "82e51b23022c7c0d": "Owner",
-  "61462b5563ac81a0": ["Reply to question ", ["question"]],
-  "81b87f9528cf2474": [["author"], ", team"],
-  "9d15c103a2067c13": "Write to the task",
-  "e0e7a6116406d630": "Write to the task: a message for the record, or an instruction for the work",
-  "85f00c37ec048927": "The task could not be read. ",
-  "ba4f61d54be0e36c": "Back to the board",
-  "26fd2dba1aa7dec3": "Questions",
-  "2a30fc2634766ea1": "Konversation",
-  "82f70a50364b9d1d": "Tidslinje",
-  "c0300038fa9672dd": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " asked · ",
-    {
-      "i": 2,
-      "v": "v"
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
     }
-  ],
-  "23cedadd195e727a": "Answer in my own words",
-  "b8591f901daf77a1": "Send reply",
-  "2750acd6cf1c03c1": "Skicka meddelande",
-  "76d2be8ba55dd53e": "Give the instruction",
-  "4ef37f3ba7c9e6ba": "An instruction reaches every seat at work; the step starts again with it once they have ended.",
-  "738467071f3cb273": "Byt automatiskt",
-  "a471f547dc7e37c5": "Fråga mig",
-  "6822d06206d9c433": "Utelämna",
-  "b7e24047353233f7": "När en plats är begränsad",
-  "cfd14647e3f1dd80": "en plats vars modell har nått sin användningsgräns går över till den första lediga modellen i dina Favoriter, väntar på ditt val eller står över meddelandet. Det gäller från ditt nästa meddelande. En modell som du själv har valt för en plats byts aldrig utan att fråga.",
-  "36fff6eb0fde020c": "Varje plats sparar sin modell och sin resonemangsnivå. Kontextfönstret visas från modellen och sparas inte: motorns platsinställningar har ännu inget fält för kontextfönstret. En resonemangsnivå som harnessen eller modellen vägrar avvisas när du sparar, med motorns skäl.",
-  "9b98332053d8bd83": [
-    "T3 restarted and cut ",
-    ["seat"],
-    "'s ",
-    ["stage"],
-    " step short. It needs a person to check it before the work goes on."
-  ],
-  "c0c768f537c8756a": "Teamets konversation börjar när den här uppgiften får en plats. Det finns inget att svara på ännu.",
-  "645140d9b0337e49": "Teamets konversation börjar när den här uppgiften startas. Det finns inget att svara på ännu.",
-  "dc462ed785509064": "Den här uppgiften bearbetas på en annan dator eller är på väg dit.",
-  "d63d8e4baad83065": "Konversationen kunde inte visas.",
-  "fda39de5403e2dc7": "Skriv till uppgiften",
-  "8b2f484239013d56": "Skicka",
-  "9e78ee11a2a039e4": "T3 körs inte, så konversationen är inte tillgänglig. Den återupptas när T3 är tillbaka. Motorn fortsätter att registrera och inget avbryts.",
-  "da9ec23cab2968aa": "Läser in konversationen...",
-  "e65500ba907c26a5": "Den här konversationen läses in eller är inte tillgänglig här. Uppgiftens fakta bredvid gäller fortfarande.",
-  "5550bd2105eb449e": "Ingen konversation är kopplad till den här uppgiften ännu. Tills dess står motorns logg i dess ställe.",
-  "3fddd95f4d4dcd2a": "Öppna motorloggen",
-  "148d69b34dc15d66": "Uppgift",
-  "367c84a2b3e3d2b7": "Aktiviteten speglas inte längre sedan konversationen flyttades till en annan miljö.",
-  "3f225cccb28ff1cd": "pausad",
-  "bf1eaad21319e24e": "Team",
-  "27a963bcf8150522": "Detta är stängt. Det som sades sparas.",
-  "ce593ece0b398555": "Visa förslaget",
-  "7c7f82b77e6dd09b": "Hur det ligger till",
-  "4d00064e5eeefda8": "Detta är den senaste avläsningen. Motorn har inte svarat sedan dess.",
-  "015b3c3f36d05590": "Paneler",
-  "e4a8231595b1df3b": "Underlag",
-  "d0de69e9ab69e01d": "Sidochatt",
-  "59c34cdab4f5caec": "Diskutera i en tråd",
-  "200832540cbf78cf": "Acceptanskriterier",
-  "d0db4188279b7f0e": "Motorlogg",
-  "462615ad702c433a": [
-    "QA-resultat: ",
-    ["pass"],
-    " godkända, ",
-    ["fail"],
-    " underkända, ",
-    ["blocked"],
-    " blockerade"
-  ],
-  "4d089f4ed9d16e61": ["QA-resultat (", ["count"], ")"],
-  "9c4725a6ad89e768": "Relaterade trådar",
-  "80eea8bf570080ab": "Granskning",
-  "440ab8099f450e00": "QA",
-  "11c933698f4f06c9": "Överlämningar till roller",
-  "ea13bfbcba4de5de": ["Överlämnat till ", ["seat"]],
-  "f289f3b0f435f0d0": ["Slutfört av ", ["seat"]],
-  "b12504e7ca34b07e": ["Återgick till arbetsflödet (", ["reason"], ")"],
-  "977c83b86c315340": "Återgick till arbetsflödet",
-  "0e88dac7ddf70b5d": "Godkänt",
-  "2d89c37551be35d8": "Underkänt",
-  "e2409a74e480d0c1": "Blockerat",
-  "d8cf2efd2a0e2280": "Bekräftad",
-  "69b7ee669eb02875": "Vald",
-  "14fd81855a61e821": "Begärd",
-  "4678db6c83320e27": [["model"], " (", ["source"], ")"],
-  "db9839e56320efa9": "Oberoendet ej kontrollerat",
-  "b02ef5131344edd3": "Inlämnat för en tidigare version av kriteriet",
-  "28c1a87b0aa235ff": "Inget resultat",
-  "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
-  "1a574617bc31ba56": "Uppgiften tog inte emot ditt meddelande",
-  "5b30491d8a233d99": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "1 plats i uppgiftens team",
-        "other": [["count"], " platser i uppgiftens team"]
-      }
-    ]
-  ],
-  "f155fb9610fae889": "Uppgiftens team",
-  "f68f7b7c0ed2d717": "Tavlan väljer de här platserna och deras modeller. Medan motorn gör uppgiftens arbete går dina meddelanden här bara till uppgiftens ledare.",
-  "7e49419afadf9043": "Kunde inte starta en sidochatt",
-  "621b675eb71535d7": "Tavlans godkännandenyckel rensad",
-  "10014fc1ef25eb23": "Tavlans godkännandenyckel sparad",
-  "1d929f67cdf632f2": "Serverns T3_DELIVERY_BOARD_THREAD_KEY är fortfarande satt och vinner.",
-  "5456a16708e80af7": [
-    "Tavlans uppgifter på ",
-    ["environment"],
-    " kan inte köras i T3 förrän en nyckel är satt."
-  ],
-  "6a72605ccfaba210": ["Tavlans uppgifter på ", ["environment"], " kan köras i T3 nu."],
-  "61986b654180d25e": "Det gick inte att spara tavlans godkännandenyckel",
-  "e5ca77aa3a310c1f": ["Tavla på ", ["environment"]],
-  "698597bad982455f": "Leveransmotorns godkännandelösenfras. T3 använder den för att koppla tavlans uppgifter till sina trådar och köra deras steg. Den förvaras i serverns hemlighetsförråd och visas aldrig igen.",
-  "830e116495edcaec": "Den sparade nyckeln åsidosätts av miljövariabeln T3_DELIVERY_BOARD_THREAD_KEY.",
-  "a660e37b661e1ff4": "Satt av serverns T3_DELIVERY_BOARD_THREAD_KEY, som vinner över en nyckel som sparats här.",
-  "44aef424b723c4f5": "Inte satt",
-  "bde73fb356d24c39": "Satt",
-  "8de8310c03e94e48": "Bara den som underhåller miljön kan ändra den här nyckeln.",
-  "44b35526644a4fe0": "Ersätt",
-  "cb575bc2593643cb": "Sätt nyckel",
-  "3ec5fb24a1d31358": "Rensa",
-  "4723dfd06bfc7237": "Ersätt tavlans godkännandenyckel",
-  "703a51a6cef6dda7": "Sätt tavlans godkännandenyckel",
-  "a0742a3c2477f011": [
-    "Använd godkännandelösenfrasen för leveransmotorn på ",
-    ["environment"],
-    ". T3 sparar den på den servern och visar den aldrig igen."
-  ],
-  "bd3e71fcc3727a1c": "Tavlans godkännandenyckel",
-  "6da1d3435d76ceb8": "Godkännandelösenfras",
-  "c532e0e615c22afe": "Rensa tavlans godkännandenyckel?",
-  "71ce1c1dcb801949": [
-    "Tavlans uppgifter på ",
-    ["environment"],
-    " slutar kopplas till trådar och deras steg körs inte i T3 förrän en nyckel sätts igen."
-  ],
-  "e7ae6d8969a4a210": "Rensa nyckel",
-  "5854749f2e87fc15": "Favoritmodeller, förstahandsvalet först",
-  "7610f9d5a26948e6": "Favoritmodeller",
-  "dac271105416aae0": "Dina stjärnmärkta modeller, förstahandsvalet först. I en teamkonversation går en plats vars modell har nått sin användningsgräns över till den första lediga.",
-  "9052c64e209ec8fc": "Stjärnmärk en modell i en leverantörs modellista för att lägga till den här.",
-  "ffbd25290db0ed99": "leveransmotor tavla uppgifter lösenfras hemlighet godkännande nyckel",
-  "15884a743c9a1d73": "Favoriternas ordning",
-  "9aff94de4a3b4056": "stjärnmärkta modeller ordna om byta begränsad plats ersättare användningsgräns",
-  "387d0fa9555ef66d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " session för dessa harnesses"],
-        "other": [["formatted"], " sessioner för dessa harnesses"]
-      }
-    ]
-  ],
-  "1d6248cce88a81ca": [
-    "Publiceringen misslyckades (försök ",
-    ["attempts"],
-    "): ",
-    ["error"],
-    ". Inget slogs ihop."
-  ],
-  "44989c4bcbee3faa": "Sammanslagen på repositoryts värd.",
-  "cd723514daea232d": "Stängd på repositoryts värd utan sammanslagning.",
-  "bd02d8f07802a6d1": "Öppen för granskning. Sammanslagning görs på repositoryts värd, inte av teamet."
+  ]
 }

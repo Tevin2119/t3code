@@ -15,13 +15,13 @@ import * as DeliveryThreadSession from "../delivery/DeliveryThreadSession.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   ProviderAdapterOpenSessionError,
-  type ProviderAdapterV2,
+  type ProviderAdapter,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   makeClaudeQueryOptions,
   claudeMcpQueryOverrides,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { codexThreadRuntimeParams } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { codexThreadRuntimeParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -39,10 +39,7 @@ const input = {
     cwd: "/workspace",
   },
 };
-const testLayer = (
-  openSession: ProviderAdapterV2["Service"]["openSession"],
-  testDriver = driver,
-) => {
+const testLayer = (openSession: ProviderAdapter["Service"]["openSession"], testDriver = driver) => {
   const instance: ProviderInstance = {
     instanceId,
     driverKind: testDriver,
