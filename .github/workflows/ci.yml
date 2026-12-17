@@ -17,8 +17,8 @@ concurrency:
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
-  # server shards, a server change does not run the mobile tests, and the macOS
-  # lint (~6.7x a Linux minute) runs only for native mobile sources.
+  # server shards, a server change does not run the mobile tests, and the native
+  # lint job runs only for changes that can affect mobile sources.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to main still run every Linux job. Detection fails
   # open: if the diff cannot be resolved, everything runs.
@@ -670,10 +670,9 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    # The fork's macos-15 hosted pool dropped the job twice without ever assigning a
-    # runner (queued exactly 15 minutes, cancelled, no steps); macos-latest (macos-26)
-    # is where GitHub directed capacity after the macos-14 retirement.
-    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-6vcpu-macos-27' || 'macos-latest' }}
+    # The fork's hosted macOS jobs repeatedly expired in the queue. This job only
+    # lints sources, and Ubuntu has Swift and Linux bottles for all three tools.
+    runs-on: ${{ github.repository == 'pingdotgg/t3code' && 'blacksmith-6vcpu-macos-27' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -693,11 +692,20 @@ jobs:
             args:
               - --filter=@t3tools/scripts...
 
+      - name: Add the runner's Linuxbrew tools to PATH
+        if: runner.os == 'Linux'
+        run: echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+
       - name: Install mobile native static analysis tools
         run: brew bundle install --file apps/mobile/Brewfile
 
       - name: Lint mobile native sources
-        run: vp run lint:mobile
+        run: |
+          # The local script permits a missing SwiftLint. CI requires every tool.
+          for tool in swiftlint ktlint detekt; do
+            command -v "$tool" || exit 1
+          done
+          vp run lint:mobile
 
   release_smoke:
     permissions:
@@ -756,7 +764,7 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
+          # mobile native lint.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
             | all(to_entries[];
