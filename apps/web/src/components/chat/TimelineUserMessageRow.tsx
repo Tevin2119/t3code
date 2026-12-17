@@ -1,4 +1,5 @@
 import { deriveTeamChatPhase } from "@t3tools/client-runtime/state/thread-workflows";
+import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -12,7 +13,6 @@ import {
   type MessageId,
   type RunId,
   type ScheduledTaskId,
-  type ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -21,7 +21,7 @@ import {
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
-import { useQuietThreadShell, useQuietThreadProjection } from "../../state/entities";
+import { useQuietThreadProjection, useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
@@ -103,6 +103,8 @@ import {
 } from "./TimelineRowParts";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
+  LONE_IMAGE_MIN_SIDE_PX,
+  loneImageFrameSize,
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
@@ -112,8 +114,57 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const MEDIA_EDGE_CLASS_NAME =
   "relative after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/9 dark:after:ring-white/12";
 
+// Attachments carry no dimensions, so the frame keeps its 192px reservation until the image
+// loads. Most screenshots fill that height; only a short image that loads on screen shrinks it.
+function LoneMessageImage({
+  name,
+  mimeType,
+  src,
+}: {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly src: string;
+}) {
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const measure = (image: HTMLImageElement | null) => {
+    if (natural !== null || !image?.complete) return;
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+    setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+  };
+  const frame = natural ? loneImageFrameSize(natural) : null;
+  return (
+    <AttachmentImage
+      ref={measure}
+      name={name}
+      mimeType={mimeType}
+      src={src}
+      alt={name}
+      decoding="async"
+      loading="lazy"
+      onLoad={(event) => measure(event.currentTarget)}
+      className={cn(
+        "block max-w-full transform-gpu object-contain",
+        frame ? "h-auto" : "h-48 w-auto min-w-24",
+      )}
+      style={
+        frame
+          ? {
+              width: frame.width,
+              // A narrower column shrinks the frame through its aspect ratio.
+              aspectRatio: `${frame.width} / ${frame.height}`,
+              minHeight: Math.min(LONE_IMAGE_MIN_SIDE_PX, frame.height),
+            }
+          : undefined
+      }
+    />
+  );
+}
+
 // A scroller's own border-radius does not clip its classic scrollbar; an ancestor's clip does.
 const FOLDED_BODY_CLIP_CLASS_NAME = "overflow-hidden rounded-b-2xl";
+
+const selectShellTitle = (shell: { readonly title: string } | null) =>
+  shell === null ? null : shell.title.trim();
 
 const BUBBLE_CHIP_CLASS_NAME =
   "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
@@ -632,8 +683,8 @@ function UserTimelineRow({
   const folded = userMessage.attribution === "agent";
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
-  const senderShell = useQuietThreadShell(folded ? senderRef : null);
-  const senderTitle = senderShell?.title.trim() || row.message.linkedSender?.title.trim();
+  const senderShellTitle = useQuietThreadShellSelector(folded ? senderRef : null, selectShellTitle);
+  const senderTitle = senderShellTitle || row.message.linkedSender?.title.trim();
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   // Only an environment this client is connected to can open the sender's thread there.
@@ -950,22 +1001,28 @@ function UserTimelineRow({
                 }}
               >
                 {/* Isolate the thumbnail raster from nearby activity repaints in Chromium. */}
-                <AttachmentImage
-                  name={image.name}
-                  mimeType={image.mimeType}
-                  src={image.previewUrl}
-                  alt={image.name}
-                  decoding="async"
-                  loading="lazy"
-                  className={cn(
-                    "block transform-gpu",
-                    standaloneMedia && image.source?.kind === "snap-shot"
-                      ? "h-auto max-h-48 w-auto min-w-24 max-w-full object-contain"
-                      : loneImage
-                        ? "h-48 w-auto min-w-24 max-w-full object-contain"
+                {loneImage && image.source?.kind !== "snap-shot" ? (
+                  <LoneMessageImage
+                    name={image.name}
+                    mimeType={image.mimeType}
+                    src={image.previewUrl}
+                  />
+                ) : (
+                  <AttachmentImage
+                    name={image.name}
+                    mimeType={image.mimeType}
+                    src={image.previewUrl}
+                    alt={image.name}
+                    decoding="async"
+                    loading="lazy"
+                    className={cn(
+                      "block transform-gpu",
+                      standaloneMedia && image.source?.kind === "snap-shot"
+                        ? "h-auto max-h-48 w-auto min-w-24 max-w-full object-contain"
                         : "size-full object-cover",
-                  )}
-                />
+                    )}
+                  />
+                )}
               </button>
             ) : (
               <div
@@ -1416,7 +1473,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   text: string;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  skills: ReadonlyArray<ProviderMentionSkill>;
   markdownCwd: string | undefined;
   collapsible?: boolean;
 }) {
@@ -1495,7 +1552,7 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
   renderContextReference?: (reference: ChatMarkdownContextReference) => ReactNode;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  skills: ReadonlyArray<ProviderMentionSkill>;
   markdownCwd: string | undefined;
 }) {
   const ctx = use(TimelineRowCtx);

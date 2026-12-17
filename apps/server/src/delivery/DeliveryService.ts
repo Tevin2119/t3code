@@ -273,7 +273,8 @@ const BOARD_THREAD_CONVERSATION =
   /^\/api\/tasks\/[\w-]+\/(activity|steers\/\d+\/(delivered|failed))$/;
 const BOARD_SEAT_POST =
   /^\/api\/(?:tasks\/[\w-]+\/(?:qa-receipts|lead-pick)|runs\/[\w-]+\/(?:seat-attestations|handoffs(?:\/qa\/(?:delivered|fallback))?))$/;
-const BOARD_TASK_POST = /^\/api\/boards\/[^/]+\/tasks$/;
+const BOARD_TASK_POST =
+  /^\/api\/(?:boards\/[^/]+\/(?:trusted-(?:delivery-)?)?tasks|tasks\/[\w-]+\/thread-action)$/;
 // A person's words typed in a task's conversation (`from: "thread"`). A client steers on the same
 // route through `act`, so it is the server's to use but not refused to the relay.
 const BOARD_THREAD_STEER = /^\/api\/tasks\/[\w-]+\/steer$/;
@@ -863,9 +864,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
   let discoveryConfiguration = "";
   // Late-bound: the polled reads are made with `request`, which invalidates them on each write.
   let invalidatePolledReads = () => {};
-  const invalidateDiscovery = (includeOwnerIndex = true) => {
-    discoveryGeneration++;
-    discoveryCache.clear();
+  const invalidateDiscovery = (includeOwnerIndex = true, affectsDiscovery = true) => {
+    if (affectsDiscovery) {
+      discoveryGeneration++;
+      discoveryCache.clear();
+    }
     invalidatePolledReads();
     if (includeOwnerIndex) {
       ownerIndexGeneration++;
@@ -1184,15 +1187,21 @@ const make = Effect.fn("DeliveryService.make")(function* (
         });
       }
       if (method !== "GET") {
+        // A conversation mirror or heartbeat cannot change the discovery projection.
+        // Keep invalidating the owner index and polled reads for those writes.
+        const path = new URL(url).pathname;
+        const affectsDiscovery =
+          method !== "POST" ||
+          !(BOARD_THREAD_HEARTBEAT.test(path) || BOARD_THREAD_CONVERSATION.test(path));
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             ownerWrites++;
             ownerWritesIdle.closeUnsafe();
-            invalidateDiscovery();
+            invalidateDiscovery(true, affectsDiscovery);
           }),
           () =>
             Effect.sync(() => {
-              invalidateDiscovery();
+              invalidateDiscovery(true, affectsDiscovery);
               if (--ownerWrites === 0) ownerWritesIdle.openUnsafe();
             }),
         );
@@ -3033,7 +3042,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
                 }),
               )
             : BOARD_THREAD_WRITE.test(new URL(input.path, "http://delivery.invalid").pathname) ||
-                /\/(?:linked-visibility|linked-hidden)\/?$/.test(
+                /\/(?:linked-visibility|linked-hidden|trusted-thread)\/?$/.test(
                   new URL(input.path, "http://delivery.invalid").pathname,
                 )
               ? Effect.fail(

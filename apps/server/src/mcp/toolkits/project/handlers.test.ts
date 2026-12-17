@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import * as DeliveryService from "../../../delivery/DeliveryService.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
@@ -43,6 +44,7 @@ const environmentId = EnvironmentId.make("environment");
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly linked?: boolean;
+  readonly boardDelivery?: Layer.Layer<DeliveryService.DeliveryService>;
   readonly defaultRuntimeMode?: RuntimeMode;
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
@@ -239,6 +241,7 @@ const clientLaunchHarness = (input: {
 
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    input.boardDelivery ?? Layer.empty,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -1039,4 +1042,52 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
     }),
   ),
+);
+
+it.effect(
+  "board placement checks the exact local commit and the peer's authorized board folder",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "t3-board-candidate-" });
+        const boardDelivery = Layer.mock(DeliveryService.DeliveryService)({
+          readLinked: ((check: unknown, folder?: string) => {
+            expect(folder).toBe(repo);
+            expect(check).toMatchObject({
+              operation: "discover",
+              board: "app",
+              team: "development",
+              fresh: true,
+              preflight: true,
+            });
+            return Effect.succeed({ preflight: "ready", boards: [{ id: "app", branch: "main" }] });
+          }) as DeliveryService.DeliveryService["Service"]["readLinked"],
+        });
+        const { projectId, built, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+          workspaceRoot: repo,
+          linked: true,
+          boardDelivery,
+        });
+        const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
+        for (const args of [
+          ["init", "-b", "main"],
+          ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
+        ])
+          yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
+        const { commitSha } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+        const check = (candidate: string, base = "main") =>
+          call("t3_project_read", {
+            projectId,
+            boardCheck: { board: "app", team: "development", base, candidate },
+          });
+        expect((yield* check(commitSha)).at(-1)?.result).toMatchObject({ boardReady: true });
+        expect((yield* check("a".repeat(40))).at(-1)?.result).toMatchObject({ boardReady: false });
+        expect((yield* check(commitSha, "other")).at(-1)?.result).toMatchObject({
+          boardReady: false,
+        });
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
 );

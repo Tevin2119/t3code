@@ -2,53 +2,30 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
-  USAGE_CONTRACT_VERSION,
   type EnvironmentId,
-  type UsageAccount,
-  type UsageBucket,
-  type UsageAccessRequest,
-  type UsageSummary,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import {
-  refreshUsage,
-  usageSummaryInput,
-  withoutUsageProviders,
-} from "@t3tools/client-runtime/state/usage";
+import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@t3tools/client-runtime/state/usage-access";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, mSource, useMessages, useLocale, type M } from "gt-react";
+import { msg, mSource, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
+import type { MergedUsage, UsageFilter } from "@t3tools/shared/usageMerge";
 import {
-  mergeUsage,
-  type EnvironmentUsage,
-  type MergedUsage,
-  type UsageFilter,
-} from "@t3tools/shared/usageMerge";
+  selectEnvironmentUsage,
+  type EnvironmentUsageStatus,
+} from "@t3tools/client-runtime/state/usage-selection";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 
-export interface EnvironmentUsageStatus {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly pinned: boolean;
-  readonly isPending: boolean;
-  readonly canReadDiagnostics: boolean;
-  /** Agents still waiting for a usage access answer that this session may save. */
-  readonly accessRequests: readonly UsageAccessRequest[];
-  readonly isConnected: boolean;
-  readonly error: string | null;
-  readonly summary: UsageSummary | null;
-  /** The accounts this environment's user grouped connections under. */
-  readonly accounts: Readonly<Record<string, UsageAccount>>;
-}
+export type { EnvironmentUsageStatus };
 
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
@@ -131,29 +108,6 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
-export function mergeAnsweredUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  keepBucket?: (bucket: UsageBucket) => boolean,
-): MergedUsage {
-  const answered: EnvironmentUsage[] = environments.flatMap(
-    ({ environmentId, label, summary, accounts }) =>
-      summary === null
-        ? []
-        : [
-            {
-              environmentId,
-              label,
-              accounts,
-              summary:
-                keepBucket === undefined
-                  ? summary
-                  : { ...summary, buckets: summary.buckets.filter(keepBucket) },
-            },
-          ],
-  );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
-}
-
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
 
 function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean {
@@ -165,59 +119,7 @@ function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean
   return true;
 }
 
-/** No narrowing: the default, one object so a render without a filter derives nothing anew. */
 const NO_USAGE_FILTER: UsageFilter = {};
-
-function deriveSelection(
-  marked: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-  filter: UsageFilter,
-  locale: string,
-  m: M,
-) {
-  const environments = marked.map((environment) =>
-    environment.error === null ? environment : { ...environment, error: m(environment.error) },
-  );
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  const answered: EnvironmentUsage[] = withoutUsageProviders(
-    selectedEnvironments,
-    hiddenProviders,
-  ).flatMap((environment) =>
-    environment.summary === null
-      ? []
-      : [
-          {
-            environmentId: environment.environmentId,
-            label: environment.label,
-            summary: environment.summary,
-            accounts: environment.accounts,
-          },
-        ],
-  );
-  // `all` is what the page's filter bar offers; `merged` is what the filter leaves (fork).
-  const all = mergeUsage(answered, USAGE_CONTRACT_VERSION);
-  const filtered =
-    (filter.harnesses?.size ?? 0) +
-      (filter.modelProviders?.size ?? 0) +
-      (filter.models?.size ?? 0) +
-      (filter.accounts?.size ?? 0) >
-    0;
-  return {
-    marked,
-    locale,
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    filter,
-    selectedEnvironments,
-    all,
-    merged: filtered ? mergeUsage(answered, USAGE_CONTRACT_VERSION, filter) : all,
-  };
-}
 
 export function useUsage(
   input: UsageSummaryInput,
@@ -237,10 +139,20 @@ export function useUsage(
   const marked = useAtomValue(atom);
   const m = useMessages();
   const locale = useLocale();
+  const derive = () => ({
+    marked,
+    locale,
+    ...selectEnvironmentUsage(
+      marked.map((environment) =>
+        environment.error === null ? environment : { ...environment, error: m(environment.error) },
+      ),
+      selectedEnvironmentIds,
+      hiddenProviders,
+      filter,
+    ),
+  });
   // Identity-based render sync needs a derivation retained by inputs across renders.
-  const [derived, setDerived] = useState(() =>
-    deriveSelection(marked, selectedEnvironmentIds, hiddenProviders, filter, locale, m),
-  );
+  const [derived, setDerived] = useState(derive);
   let current = derived;
   if (
     derived.marked !== marked ||
@@ -249,7 +161,7 @@ export function useUsage(
     !sameSet(derived.hiddenProviders, hiddenProviders) ||
     derived.filter !== filter
   ) {
-    current = deriveSelection(marked, selectedEnvironmentIds, hiddenProviders, filter, locale, m);
+    current = derive();
     setDerived(current);
   }
   const { environments, selectedEnvironments, all, merged } = current;

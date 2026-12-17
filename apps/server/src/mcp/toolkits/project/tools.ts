@@ -79,7 +79,17 @@ const ProjectReadTool = Tool.make("t3_project_read", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
+    boardCheck: Schema.optional(
+      Schema.Struct({
+        board: TrimmedNonEmptyString,
+        team: TrimmedNonEmptyString,
+        base: TrimmedNonEmptyString,
+        candidate: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)),
+      }),
+    ),
   }),
+  success: Schema.Struct({ ...Project.fields, boardReady: Schema.optionalKey(Schema.Boolean) }),
+  dependencies: [...shared.dependencies, GitVcsDriver.GitVcsDriver],
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);

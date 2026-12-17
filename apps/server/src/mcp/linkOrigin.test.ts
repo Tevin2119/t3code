@@ -41,7 +41,7 @@ import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import * as ServeUpdates from "../delivery/ServeUpdates.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -628,6 +628,25 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         );
       yield* linked(Effect.void);
       yield* linked(Effect.void);
+      assert.equal(joins, 1);
+      // A subagent made while subagents still inherited groups keeps its parent's; its launch joins none.
+      const asOldSubagent: typeof threads = {
+        ...threads,
+        getThreadShell: (threadId) =>
+          threads.getThreadShell(threadId).pipe(
+            Effect.map(
+              (shell) =>
+                shell && {
+                  ...shell,
+                  lineage: { ...shell.lineage, relationshipToParent: "subagent" as const },
+                },
+            ),
+          ),
+      };
+      assert.isNotNull(yield* groupOf(parent));
+      yield* SpawnGroup.groupSpawnedThread(agent(true), asOldSubagent, parent, () =>
+        Effect.sync(() => void joins++),
+      );
       assert.equal(joins, 1);
       // A machine that cannot group the new thread leaves an ungrouped parent ungrouped.
       yield* setGroup(parent, null);

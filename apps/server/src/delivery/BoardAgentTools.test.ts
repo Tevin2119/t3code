@@ -1020,6 +1020,11 @@ it.effect("a linked caller reaches none of the board tools or the saved-key cont
       const asPeer = <A, E>(effect: Effect.Effect<A, E>) =>
         effect.pipe(Effect.provideService(McpInvocationContext, linked), Effect.flip);
       yield* asPeer(tools.board(linked, { action: "list" }));
+      yield* asPeer(tools.board(linked, { action: "share", board: "work" }));
+      yield* asPeer(
+        delivery.setBoardLinkedVisibility({ boardId: "work", visibility: "shared", by: "Peer" }),
+      );
+      assert.lengthOf(engine.writes, 0);
       yield* asPeer(tools.tasks(linked, { action: "list" }));
       yield* asPeer(
         tools.task(linked, { action: "close", task: task.id, reason: "Not needed", force: true }),
@@ -1267,3 +1272,164 @@ it.effect("repairs the existing pinned QA run through the engine owner operation
     }),
   );
 });
+
+it.effect("previews board sharing and restores privacy through the owner visibility route", () => {
+  const engine = agentEngine();
+  engine.addBoard("work", { linkedVisibility: "private" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      for (const action of ["share", "unshare"] as const) {
+        const visibility = action === "share" ? "shared" : "private";
+        const input = { action, board: "work" };
+        const count = engine.writes.length;
+        const preview = yield* tools.board(scope, input);
+        assert.isString(preview.dryRunToken);
+        assert.notEqual(preview.boards[0]?.linkedVisibility, visibility);
+        assert.lengthOf(engine.writes, count);
+        const confirm = { ...input, confirm: true, dryRunToken: preview.dryRunToken! };
+        const changed = yield* tools.board(scope, confirm);
+        assert.equal(changed.boards[0]?.linkedVisibility, visibility);
+        assert.deepEqual(engine.writes[count], {
+          path: "/api/boards/work/linked-visibility",
+          body: { visibility, by: BY },
+        });
+        assert.equal(
+          (yield* tools.board(scope, { action: "list" })).boards[0]?.linkedVisibility,
+          visibility,
+        );
+        yield* failureOf(tools.board(scope, confirm));
+        assert.isUndefined((yield* tools.board(scope, input)).dryRunToken);
+        assert.lengthOf(engine.writes, count + 1);
+      }
+    }),
+  );
+});
+
+it.effect("blocks unsupported, protected, stale and cross-thread visibility changes", () => {
+  const engine = agentEngine();
+  engine.addBoard("legacy");
+  engine.addBoard("work", { linkedVisibility: "private", deploymentProjectId: "deployment" });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      yield* failureOf(tools.board(scope, { action: "share", board: "legacy" }));
+      yield* failureOf(tools.board(scope, { action: "share", board: "work" }));
+      const input = { action: "share", board: "work", force: true } as const;
+      const preview = yield* tools.board(scope, input);
+      yield* failureOf(
+        tools.board(
+          { ...scope, thread: { ...scope.thread!, threadId: ThreadId.make("other") } },
+          { ...input, confirm: true, dryRunToken: preview.dryRunToken! },
+        ),
+      );
+      const next = yield* tools.board(scope, input);
+      engine.addBoard("work", { linkedVisibility: "private", repository: "other" });
+      yield* failureOf(
+        tools.board(scope, { ...input, confirm: true, dryRunToken: next.dryRunToken! }),
+      );
+      assert.lengthOf(engine.writes, 0);
+    }),
+  );
+});
+
+it.effect("a revision binds the exact change and leaves the task held until resume", () => {
+  const engine = agentEngine();
+  const task = engine.addTask({ state: "doing", held: true, lane: "paused" });
+  const request = {
+    action: "revise",
+    task: task.id,
+    body: "Keep the performance limit.",
+    by: "Taylor Owner",
+  } as const;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const preview = yield* tools.task(scope, request);
+      assert.include(preview.next ?? "", request.body);
+      const confirm = { ...request, dryRunToken: preview.dryRunToken!, confirm: true };
+      const changed = yield* failureOf(
+        tools.task(scope, { ...confirm, body: "Remove the limit." }),
+      );
+      assert.include(changed.message, "differs");
+      const fresh = yield* tools.task(scope, request);
+      assert.deepEqual(engine.writes, []);
+      const exact = { ...confirm, dryRunToken: fresh.dryRunToken! };
+      const result = yield* tools.task(scope, exact);
+      assert.isTrue(result.held);
+      yield* failureOf(tools.task(scope, exact));
+      yield* failureOf(tools.task(scope, { ...request, task: engine.addTask().id }));
+      assert.deepEqual(engine.writes, [
+        {
+          path: `/api/tasks/${task.id}/messages`,
+          body: { kind: "change", text: request.body, by: `Taylor Owner via ${BY}` },
+        },
+      ]);
+    }),
+  );
+});
+
+it.effect(
+  "sends an instruction and recovery with the caller and exact candidate without a prompt",
+  () => {
+    const engine = agentEngine();
+    const candidate = "a".repeat(40);
+    const task = engine.addTask({
+      state: "doing",
+      held: true,
+      lane: "paused",
+      detail: {
+        card: { run: { id: "run-checks", state: "paused", stage: "checks", candidate } },
+        settings: [
+          {
+            seat: "lead",
+            effective: { active: "on", harness: "codex", model: "a", reasoning: null },
+          },
+        ],
+        parts: [{ id: "child", number: 2, title: "Child", state: "ready" }],
+      },
+    });
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const tools = yield* BoardAgentTools;
+        const delivery = yield* DeliveryService.DeliveryService;
+        const request = { task: task.id, action: "recover" } as const;
+        yield* failureOf(tools.task(scope, request));
+        assert.deepEqual(engine.writes, []);
+        yield* delivery.setBoardApprovalKey(engine.key);
+        const instruction = yield* tools.task(scope, {
+          task: task.id,
+          action: "instruct",
+          body: "Keep the budget.",
+          seat: "lead",
+        });
+        assert.equal(instruction.settings?.[0]?.effective.harness, "codex");
+        assert.equal(instruction.parts?.[0]?.number, 2);
+        const choice = { active: "on", harness: "kimi" } as const;
+        yield* tools.task(scope, { task: task.id, action: "set-seat", seat: "lead", choice });
+        const recovery = yield* tools.task(scope, request);
+        const path = `/api/tasks/${task.id}/thread-action`;
+        const expected = {
+          key: engine.key,
+          origin: `thread:env-here/${THREAD}`,
+          run: "run-checks",
+          candidate,
+        };
+        assert.deepEqual(engine.writes, [
+          {
+            path,
+            body: { ...expected, action: "instruct", text: "Keep the budget.", seat: "lead" },
+          },
+          { path, body: { ...expected, action: "set-seat", seat: "lead", choice } },
+          { path, body: { ...expected, action: "recover" } },
+        ]);
+        assert.isUndefined(recovery.dryRunToken);
+        assert.notInclude(JSON.stringify([instruction, recovery]), engine.key);
+      }),
+    );
+  },
+);

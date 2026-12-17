@@ -25,7 +25,11 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { requireThreadScope, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import {
+  isLinkedDeliveryCaller,
+  requireThreadScope,
+  type McpInvocationScope,
+} from "../mcp/McpInvocationContext.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Delivery from "./DeliveryService.ts";
@@ -79,6 +83,7 @@ const recordFailure = () =>
 function engineFailure(error: DeliveryError): OrchestratorMcpFailure {
   const refusal = refusalOf(error);
   switch (refusal?.code) {
+    case "not-trusted":
     case "refused":
     case "not-found":
     case "conflict":
@@ -98,7 +103,7 @@ export class BoardThreadTasks extends Context.Service<
   {
     readonly request: (
       scope: McpInvocationScope,
-      draft: BoardTaskDraft,
+      draft: BoardTaskDraft & { readonly start?: boolean; readonly route?: string },
     ) => Effect.Effect<BoardTaskOutcome, OrchestratorMcpFailure>;
     readonly answer: (input: BoardTaskAnswerInput) => Effect.Effect<void, OrchestratorMcpFailure>;
     /** Port to app from a release line: a draft filed for the page, not for a thread. */
@@ -125,10 +130,15 @@ const make = Effect.gen(function* () {
   >();
 
   // A transport failure can lose the receipt after commit. Replay the same request once.
-  const post = (board: string, body: Record<string, unknown>, configuration: string) => {
+  const post = (
+    board: string,
+    body: Record<string, unknown>,
+    configuration: string,
+    start = false,
+  ) => {
     const write = delivery.boardThreadAct({
       method: "POST",
-      path: `/api/boards/${board}/tasks`,
+      path: `/api/boards/${board}/${start ? (body.route === undefined ? "trusted-tasks" : "trusted-delivery-tasks") : "tasks"}`,
       configuration,
       body,
     });
@@ -286,11 +296,13 @@ const make = Effect.gen(function* () {
 
   const request = Effect.fn("BoardThreadTasks.request")(function* (
     scope: McpInvocationScope,
-    input: BoardTaskDraft,
+    input: BoardTaskDraft & { readonly start?: boolean; readonly route?: string },
   ) {
     const caller = yield* requireThreadScope(scope, "Filing a board task");
     const { threadId, providerInstanceId } = caller.thread;
-    const { board, title, body, context } = input;
+    const { board, title, body, context, route } = input;
+    if (route !== undefined && input.start !== true)
+      return yield* invalidRequest("Use start: true for a delivery route.");
     if (isReservedBoardTaskBoard(board))
       return yield* invalidRequest("Choose a custom board to file on.");
 
@@ -318,6 +330,57 @@ const make = Effect.gen(function* () {
     const configuration = yield* delivery.boardThreadConfiguration.pipe(
       Effect.mapError(engineFailure),
     );
+    if (input.start === true) {
+      const records = yield* threads
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(Effect.mapError(recordFailure));
+      const current = Threads.latestActiveRun(records);
+      if (
+        scope.client !== undefined ||
+        isLinkedDeliveryCaller(scope) ||
+        records.thread.linkOrigin != null ||
+        (scope.runtimeModeCeiling !== undefined && scope.runtimeModeCeiling !== "full-access") ||
+        records.thread.runtimeMode !== "full-access" ||
+        records.thread.interactionMode !== "default" ||
+        records.thread.deletedAt !== null ||
+        current?.id !== run.id ||
+        current.rootNodeId !== nodeId ||
+        current.providerInstanceId !== providerInstanceId
+      ) {
+        return yield* invalidRequest(
+          "Start work from an active full-access thread in default mode.",
+        );
+      }
+      // Exact retries across provider turns reuse the same engine receipt.
+      const requestId = yield* sha256(
+        ["start", origin, board, title, body, ...(context === undefined ? [] : [context])]
+          .map((field) => `${field.length}:${field}`)
+          .join(""),
+      );
+      const response = yield* post(
+        board,
+        {
+          requestId,
+          title,
+          body,
+          origin,
+          key,
+          ...(context === undefined ? {} : { context }),
+          ...(route === undefined ? {} : { route }),
+        },
+        configuration,
+        true,
+      ).pipe(Effect.mapError(engineFailure));
+      const filing = yield* decodeFiling(response.body).pipe(Effect.mapError(noReceipt));
+      if (
+        filing.task.board !== board ||
+        filing.task.origin !== origin ||
+        filing.route !== route ||
+        filing.task.state === "draft"
+      )
+        return yield* noReceipt();
+      return { status: "filed" as const, filing };
+    }
     const probe = yield* delivery
       .boardThreadAct({
         method: "POST",

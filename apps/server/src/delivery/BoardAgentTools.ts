@@ -1,5 +1,8 @@
 import {
   BOARD_AGENT_BULK_MAX,
+  BoardTaskSeatSummary,
+  BoardTaskPartSummary,
+  DeliveryBoardLinkedVisibility,
   type DeliveryEngineLifecycleReceipt,
   DeliveryError,
   type DeploymentAgentToolInput,
@@ -12,7 +15,6 @@ import {
   type BoardAgentBoard,
   type BoardAgentBoardToolInput,
   type BoardAgentBoardToolResult,
-  type BoardAgentTask,
   type BoardAgentTaskFilter,
   type BoardAgentTaskSummary,
   type BoardAgentTaskToolInput,
@@ -31,6 +33,7 @@ import * as Schema from "effect/Schema";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as Delivery from "./DeliveryService.ts";
+import { threadOrigin } from "./deliveryDiscovery.ts";
 import { approverName, makeDeliveryPreviews } from "./deliveryPreviews.ts";
 
 const { readOrNull } = Delivery;
@@ -47,6 +50,8 @@ const TaskStatus = Schema.Struct({
   blocker: readOrNull(Schema.String),
 });
 const Card = Schema.Struct({
+  settings: readOrNull(Schema.Array(BoardTaskSeatSummary)),
+  parts: readOrNull(Schema.Array(BoardTaskPartSummary)),
   id: Schema.String,
   number: Schema.Number,
   title: Schema.String,
@@ -87,7 +92,7 @@ const Card = Schema.Struct({
 type Card = typeof Card.Type;
 const decodeCard = Schema.decodeUnknownEffect(Card);
 const decodeCards = Schema.decodeUnknownEffect(Schema.Array(Card));
-const taskDetail = (card: Card, summary: BoardAgentTaskSummary): BoardAgentTask => {
+const taskDetail = (card: Card, summary: BoardAgentTaskSummary): BoardAgentTaskToolResult => {
   const actions = card.actions ?? card.card?.actions;
   const waitingOn = card.card?.waitingOn ?? card.waitingOn;
   const blocker = card.brief?.why ?? card.card?.blocker ?? card.blocker;
@@ -96,6 +101,8 @@ const taskDetail = (card: Card, summary: BoardAgentTaskSummary): BoardAgentTask 
   return {
     ...summary,
     body: card.body ?? null,
+    ...(card.settings ? { settings: card.settings.slice(0, 64) } : {}),
+    ...(card.parts ? { parts: card.parts.slice(0, 100) } : {}),
     ...(actions == null ? {} : { actions: actions.slice(0, 24) }),
     ...(waitingOn == null ? {} : { waitingOn }),
     ...(blocker == null ? {} : { blocker: blocker.slice(0, 600) }),
@@ -117,6 +124,7 @@ const decodeBoards = Schema.decodeUnknownEffect(
       target: readOrNull(
         Schema.Struct({ repository: readOrNull(Schema.String), base: readOrNull(Schema.String) }),
       ),
+      linkedVisibility: Schema.optional(DeliveryBoardLinkedVisibility.fields.linkedVisibility),
       deploymentProjectId: readOrNull(Schema.String),
     }),
   ),
@@ -380,6 +388,9 @@ const make = Effect.gen(function* () {
         icon: board.icon ?? null,
         repository: board.target?.repository ?? null,
         base: board.target?.base ?? null,
+        ...(board.linkedVisibility === undefined
+          ? {}
+          : { linkedVisibility: board.linkedVisibility }),
         protected:
           board.deploymentProjectId != null || protectedRepository(board.target?.repository),
       })),
@@ -569,6 +580,48 @@ const make = Effect.gen(function* () {
           );
           return { boards: [yield* boardNamed(id)] };
         }
+        case "share":
+        case "unshare": {
+          const id = yield* needs(input.board, "board");
+          const found = yield* boardNamed(id);
+          if (found.linkedVisibility === undefined)
+            return yield* invalid("This engine does not report board visibility.");
+          if (found.protected && input.force !== true)
+            return yield* invalid(
+              `Board ${id} is protected. Pass force only when the person asked.`,
+            );
+          const visibility = input.action === "share" ? "shared" : "private";
+          const binding = keyOf([
+            input.action,
+            id,
+            input.force === true,
+            scope.environmentId,
+            scope.thread?.threadId,
+            scope.client?.sessionId,
+          ]);
+          const standing = keyOf([found]);
+          if (input.confirm !== true) {
+            if (found.linkedVisibility === visibility) return { boards: [found] };
+            const change =
+              visibility === "shared"
+                ? "All linked machines can see this board and its visible tasks. Their link permissions control actions."
+                : "Linked machines will lose access to this board.";
+            return {
+              boards: [found],
+              dryRunToken: yield* preview(binding, [[id, standing]]),
+              next: `No change yet. ${change} If authorized, repeat with confirm: true and this dryRunToken.`,
+            };
+          }
+          const [[, before] = ["", ""]] = yield* confirmed(input.dryRunToken, binding);
+          if (standing !== before)
+            return yield* invalid("The board changed. Preview the visibility change again.");
+          const result = yield* delivery
+            .setBoardLinkedVisibility({ boardId: id, visibility, by })
+            .pipe(Effect.mapError(engineFailure));
+          if (result.id !== id || result.linkedVisibility !== visibility)
+            return yield* invalid("The engine did not confirm the requested board visibility.");
+          return { boards: [{ ...found, linkedVisibility: result.linkedVisibility }] };
+        }
         case "remove": {
           const id = yield* needs(input.board, "board");
           const found = yield* boardNamed(id);
@@ -668,6 +721,86 @@ const make = Effect.gen(function* () {
               ),
           );
           return "dryRunToken" in done ? done : yield* detail(id);
+        }
+        case "set-seat":
+        case "instruct":
+        case "recover": {
+          if (!scope.thread || scope.client) return yield* invalid("Use a local owner thread.");
+          const configuration = yield* delivery.boardThreadConfiguration.pipe(
+            Effect.mapError(engineFailure),
+          );
+          const { summary } = yield* taskOf(id);
+          const run = summary.run;
+          if (!run) return yield* invalid("This task has no current run.");
+          if (
+            input.action === "recover" &&
+            (!summary.held ||
+              run.state !== "paused" ||
+              run.stage !== "checks" ||
+              !COMMIT.test(run.candidate ?? ""))
+          )
+            return yield* invalid("Recovery requires a held check on a specific commit.");
+          const change =
+            input.action === "set-seat"
+              ? {
+                  seat: yield* needs(input.seat, "seat"),
+                  choice: yield* needs(input.choice, "choice"),
+                }
+              : {};
+          const text = input.action === "instruct" ? yield* needs(input.body, "body") : undefined;
+          const key = yield* delivery.boardApprovalKey;
+          if (!key) return yield* invalid(Delivery.NO_BOARD_APPROVAL_KEY);
+          yield* delivery
+            .boardThreadAct({
+              method: "POST",
+              path: `/api/tasks/${encodeURIComponent(summary.id)}/thread-action`,
+              configuration,
+              body: {
+                key,
+                origin: threadOrigin(scope.environmentId, scope.thread.threadId),
+                action: input.action,
+                run: run.id,
+                candidate: run.candidate ?? null,
+                ...change,
+                ...(text === undefined ? {} : { text, seat: input.seat ?? null }),
+              },
+            })
+            .pipe(Effect.mapError(engineFailure));
+          return yield* detail(summary.id);
+        }
+        case "revise": {
+          if (!scope.thread) return yield* invalid("Use a local owner thread to revise a task.");
+          const text = (yield* needs(input.body, "body")).trim();
+          const person = approverName(input.by);
+          if (!person) return yield* invalid("Supply the authorizing person's name in by.");
+          const done = yield* oneAfterDryRun(
+            input,
+            keyOf(["revise", scope.thread.threadId, id, person, text, force === true]),
+            (summary) =>
+              guardOf(summary, force) ??
+              (!summary.held ||
+              summary.live ||
+              summary.lane !== "paused" ||
+              ENDED.includes(summary.state) ||
+              summary.state === "draft"
+                ? "Select a paused, submitted task with no active workers."
+                : null),
+            (found) =>
+              post(
+                `/api/tasks/${encodeURIComponent(found.card.id)}/messages`,
+                { kind: "change", text, by: `${person} via ${by}` },
+                Effect.succeed,
+              ),
+          );
+          if ("dryRunToken" in done)
+            return {
+              ...done,
+              next: `#${done.number} will return to triage after you resume it. Previous approvals will expire. Proposed change from ${person}: ${text}\n${NEXT}`,
+            };
+          return {
+            ...(yield* detail(id)),
+            next: "The engine received the change. Resume the task separately to apply it.",
+          };
         }
         case "repair-qa": {
           const seat = yield* needs(input.seat, "seat");

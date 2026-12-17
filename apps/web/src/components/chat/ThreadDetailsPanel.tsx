@@ -19,9 +19,10 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from "react";
 import { useBoardTask } from "../delivery/BoardTaskContext";
-import { ThreadFiledTasks } from "../delivery/FileThreadTask";
+import { useThreadTasks } from "../delivery/ThreadTaskLinks";
+import { FileThreadTaskAction, ThreadFiledTasks } from "../delivery/FileThreadTask";
 import { useDeliveryEnabled } from "../../state/delivery";
-import { taskHasLineage } from "../delivery/relatedTaskGroups";
+import { additionalFiledTasks, taskHasLineage } from "../delivery/relatedTaskGroups";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -44,8 +45,11 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject, useServerConfigs } from "../../state/entities";
+import { useProject } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
@@ -111,13 +115,31 @@ interface ThreadDetailsPanelProps extends Pick<
   taskList: TaskListPlan | null;
 }
 
+const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): string | null | undefined => {
+    const config = get(serverEnvironment.configValueAtom(environmentId));
+    return config == null ? undefined : (config.scratchWorkspaceRoot ?? null);
+  }).pipe(Atom.withLabel(`web-scratch-workspace-root:${environmentId}`)),
+);
+
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   // The task's lineage comes from the board task whose view hosts this thread.
   const board = useBoardTask();
   const boardLineage = taskHasLineage(board);
   // A board task's own thread is already a task; a plain thread can be filed as one.
-  const offersFiling = useDeliveryEnabled(props.environmentId) && board === null;
+  const deliveryEnabled = useDeliveryEnabled(props.environmentId);
+  const offersFiling = deliveryEnabled && board === null;
+  const filedTasks = additionalFiledTasks(
+    useThreadTasks(
+      deliveryEnabled && props.isServerThread && !props.draftId && visible.lineage
+        ? props.environmentId
+        : null,
+      props.threadId,
+    ),
+    board?.task,
+  );
+  const hasTaskLineage = boardLineage || filedTasks.length > 0;
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
@@ -126,7 +148,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
-  const serverConfig = useServerConfigs().get(props.environmentId);
+  const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -145,9 +167,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
     props.gitCwd !== null &&
-    serverConfig !== undefined &&
+    scratchWorkspaceRoot !== undefined &&
     project !== null &&
-    !isScratchProject(project, serverConfig.scratchWorkspaceRoot);
+    !isScratchProject(project, scratchWorkspaceRoot);
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -169,6 +191,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     envLocked: props.envLocked,
     forceNewWorktree: props.forceNewWorktree ?? false,
     onComposerFocusRequest: props.onComposerFocusRequest,
+    composerTarget: props.composerDraftTarget,
     ...(props.onCheckoutPullRequestRequest
       ? { onCheckoutPullRequestRequest: props.onCheckoutPullRequestRequest }
       : {}),
@@ -331,20 +354,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // density.
           relationships:
             !props.draftId &&
-            (((density === "full" || boardLineage) && (visible.lineage || visible.sideChats)) ||
+            (((density === "full" || hasTaskLineage) && (visible.lineage || visible.sideChats)) ||
               (offersFiling && props.isServerThread)) ? (
               <>
-                {(density === "full" || boardLineage) && (visible.lineage || visible.sideChats) ? (
+                {(density === "full" || hasTaskLineage) &&
+                (visible.lineage || visible.sideChats) ? (
                   <ThreadRelationshipsPanel
                     environmentId={props.environmentId}
                     threadId={props.threadId}
                     showLineage={visible.lineage}
                     showSideChats={visible.sideChats}
-                    extraGroup={boardLineage ? <TaskLineage /> : undefined}
+                    extraGroup={
+                      hasTaskLineage ? (
+                        <>
+                          {boardLineage ? <TaskLineage /> : null}
+                          {filedTasks.length > 0 ? (
+                            <ThreadFiledTasks threadRef={activeThreadRef} tasks={filedTasks} />
+                          ) : null}
+                        </>
+                      ) : undefined
+                    }
                   />
                 ) : null}
                 {offersFiling && props.isServerThread ? (
-                  <ThreadFiledTasks threadRef={activeThreadRef} />
+                  <FileThreadTaskAction threadRef={activeThreadRef} />
                 ) : null}
               </>
             ) : null,

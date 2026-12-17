@@ -156,6 +156,8 @@ describe("scan cache round trip", () => {
     { layout: "fork", version: 18, malformedRecords: [1, 2], reparse: false, resumes: true },
     { layout: "fork", version: 19, malformedRecords: [1, 2], reparse: false, resumes: true },
     { layout: "fork", version: 20, malformedRecords: [1, 2], reparse: false, resumes: true },
+    { layout: "upstream", version: 20, malformedRecords: [1, 2], reparse: false, resumes: true },
+    { layout: "upstream", version: 21, malformedRecords: [1, 2], reparse: false, resumes: true },
     { layout: "fork", version: 21, malformedRecords: [1, 2], reparse: false, resumes: true },
   ])(
     "preserves $layout v$version history with $malformedRecords malformed records (reparse: $reparse)",
@@ -564,6 +566,30 @@ describe("scan cache round trip", () => {
         ),
       ],
     });
+  });
+
+  it("re-parses v20 Grok transcripts and keeps their saved usage", () => {
+    const original = cacheWith([
+      ["/grok/updates.jsonl", 100, [record({ provider: "grok", model: "grok-4.5" })]],
+    ]);
+    original.set("/grok/updates.jsonl", {
+      ...original.get("/grok/updates.jsonl")!,
+      provider: "grok",
+    });
+    const encoded = parse(makeScanCacheWriter()(original, {}));
+    expect(decodeScanCache({ ...encoded, version: 20 }, TEST_FORMAT_MAP)).toEqual(
+      new Map([
+        [
+          "/grok/updates.jsonl",
+          {
+            ...original.get("/grok/updates.jsonl"),
+            size: -1,
+            position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+          },
+        ],
+      ]),
+    );
+    expect(decodeScanCache(encoded, TEST_FORMAT_MAP)).toEqual(original);
   });
 
   it("rewrites only changed entries and still restores the whole cache", () => {

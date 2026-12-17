@@ -10,6 +10,8 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
+import { BoardTaskContext, type BoardTask } from "./BoardTaskContext";
 import { OrchestratorLineup } from "./OrchestratorLineup";
 import { modelFamily } from "./OrchestratorSeatGlyphs";
 
@@ -289,8 +291,9 @@ it("sets a seat's access from its glyphs and names every icon-only control", asy
   expect(screen.container.textContent).not.toContain("\u2014");
 
   const access = page.getByRole("radiogroup", { name: "Access of Scout" });
-  await expect.element(access.getByRole("radio", { name: "Read-only" })).toBeChecked();
-  await access.getByRole("radio", { name: "Full access" }).click();
+  // A seat with no access of its own starts in full access.
+  await expect.element(access.getByRole("radio", { name: "Full access" })).toBeChecked();
+  await access.getByRole("radio", { name: "Read-only" }).click();
   await vi.waitFor(() => {
     expect(testState.setLineup).toHaveBeenCalledWith({
       environmentId: "env-a",
@@ -298,11 +301,19 @@ it("sets a seat's access from its glyphs and names every icon-only control", asy
         threadId: "t1",
         orchestration: {
           participants: LINEUP_OF_THREE.participants.map((participant) =>
-            participant.seat === "scout" ? { ...participant, access: "full-access" } : participant,
+            participant.seat === "scout" ? { ...participant, access: "read-only" } : participant,
           ),
         },
       },
     });
+  });
+
+  const participants = page.getByRole("combobox", { name: "Participants' access" });
+  await expect.element(participants).toHaveTextContent("Full access");
+  await participants.click();
+  await page.getByRole("option", { name: "Read-only" }).click();
+  await vi.waitFor(() => {
+    expect(testState.threadState.data).toMatchObject({ lineup: { access: "read-only" } });
   });
 
   // The help that used to sit in the panel is one tap away.
@@ -702,4 +713,50 @@ it("crowns a board task's lead by its seat when another seat shares its role and
   const other = page.getByRole("group", { name: "Settings for First reviewer" });
   await expect.element(other.getByText(", orchestrator")).not.toBeInTheDocument();
   testState.teams = null;
+});
+
+it("edits task seats only from the matching board conversation", async () => {
+  testState.threadState = {
+    data: { binding: null, lineup: { ...LINEUP, team: "research" }, pending: null },
+  };
+  const task = parseTask({
+    id: "t1",
+    number: 1,
+    title: "Review",
+    state: "doing",
+    team: "research",
+    card: { id: "t1", number: 1, title: "Review", lane: "ready" },
+    settings: [setting("scout", "reviewer", "codex")],
+  });
+  const value: BoardTask = {
+    task,
+    taskId: "t1",
+    environmentId: "env-a" as never,
+    thread: { environmentId: "env-a" as never, threadId: "board-thread" as never },
+    stale: false,
+    refresh: vi.fn(),
+    openTab: vi.fn(),
+    openTask: vi.fn(),
+    seats: { thread: () => null, rows: [] },
+    discuss: null,
+    decisions: null,
+  };
+  const panel = (id: string) => (
+    <BoardTaskContext value={value}>
+      <OrchestratorLineup
+        environmentId={"env-a" as never}
+        threadId={id as never}
+        driver={ProviderDriverKind.make("codex")}
+        entries={ENTRIES}
+        models={MODELS}
+        boardOwned
+      />
+    </BoardTaskContext>
+  );
+  await using screen = await render(panel("other"));
+  const edit = page.getByRole("button", { name: "Seat settings" });
+  await expect.element(edit).not.toBeInTheDocument();
+  await screen.rerender(panel("board-thread"));
+  await edit.click();
+  await expect.element(page.getByRole("switch", { name: "scout takes part" })).toBeEnabled();
 });

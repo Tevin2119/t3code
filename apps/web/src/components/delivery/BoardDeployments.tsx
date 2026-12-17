@@ -8,6 +8,7 @@ import { deliveryEnvironment, useDeliveryRead, useStaleReading } from "../../sta
 import { Button } from "../ui/button";
 import { DeploymentApproval, type DeploymentRequest } from "./DeploymentInstance";
 import { Configuration } from "./DeploymentsPage";
+import { TaskDisclosure } from "./TaskDisclosure";
 import { ReleaseLines } from "./ReleaseLine";
 
 /**
@@ -36,27 +37,33 @@ export function BoardDeployments(props: {
   const projects = snapshot?.projects.filter((project) => project.repository === repository) ?? [];
   const unavailable = stale || !!read.error || !!snapshot?.problem;
   const disabled = !allowed || unavailable || !snapshot;
-  return (
-    <section className="min-w-0 space-y-3" aria-label="Board deployments">
-      <div className="flex flex-wrap items-center gap-2">
+  const optional = Boolean(repository && snapshot && !unavailable && projects.length === 0);
+  const controls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {!optional ? (
         <h3 className="flex flex-1 items-center gap-2 text-sm font-medium">
           <ServerIcon aria-hidden="true" className="size-4" />
           Deployments
         </h3>
-        <Button size="sm" variant="ghost" disabled={!repository} onClick={read.refresh}>
-          <RefreshCwIcon aria-hidden="true" />
-          Refresh
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || !repository}
-          onClick={() => setConfiguration({ project: null })}
-        >
-          <PlusIcon aria-hidden="true" />
-          Add instance…
-        </Button>
-      </div>
+      ) : null}
+      <Button size="sm" variant="ghost" disabled={!repository} onClick={read.refresh}>
+        <RefreshCwIcon aria-hidden="true" />
+        Refresh
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !repository}
+        onClick={() => setConfiguration({ project: null })}
+      >
+        <PlusIcon aria-hidden="true" />
+        Add instance…
+      </Button>
+    </div>
+  );
+  const details = (
+    <>
+      {controls}
       {!repository ? (
         <p className="text-xs text-muted-foreground">This board has no repository yet.</p>
       ) : read.error ? (
@@ -98,6 +105,17 @@ export function BoardDeployments(props: {
           />
         </div>
       ) : null}
+    </>
+  );
+  return (
+    <section className="min-w-0 space-y-3" aria-label="Board deployments">
+      {optional ? (
+        <TaskDisclosure title="Deployments" defaultOpen={false}>
+          {details}
+        </TaskDisclosure>
+      ) : (
+        details
+      )}
       {configuration && snapshot ? (
         <Configuration
           environmentId={props.environmentId}

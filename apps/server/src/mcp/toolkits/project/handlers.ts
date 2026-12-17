@@ -898,7 +898,35 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
-      return (yield* withSavedProjectSettings)(result.value);
+      const project = (yield* withSavedProjectSettings)(result.value);
+      if (!input.boardCheck) return project;
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const delivery = yield* Effect.serviceOption(DeliveryService.DeliveryService);
+      if (
+        scope.client?.linked !== true ||
+        scope.client.access !== "full-access" ||
+        scope.delivery === false ||
+        scope.linkedEnvironments === false ||
+        Option.isNone(delivery)
+      )
+        return { ...project, boardReady: false };
+      const { board, team, base, candidate } = input.boardCheck;
+      const ready = yield* delivery.value
+        .readLinked(
+          { operation: "discover", board, team, fresh: true, preflight: true },
+          project.workspaceRoot,
+        )
+        .pipe(Effect.orElseSucceed(() => null));
+      if (
+        ready?.preflight !== "ready" ||
+        !ready.boards.some((row) => row.id === board && row.branch === base)
+      )
+        return { ...project, boardReady: false };
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const commit = yield* git
+        .resolveCommit({ cwd: project.workspaceRoot, revision: candidate })
+        .pipe(Effect.orElseSucceed(() => null));
+      return { ...project, boardReady: commit?.commitSha === candidate };
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(

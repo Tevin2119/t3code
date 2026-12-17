@@ -30,6 +30,7 @@ export interface AgentEngineTask {
 }
 
 interface Board {
+  linkedVisibility?: "private" | "shared";
   title: string;
   description: string;
   icon?: string;
@@ -78,6 +79,7 @@ export function agentEngine() {
     ...(board.icon ? { icon: board.icon } : {}),
     description: board.description,
     target: { repository: board.repository, base: board.base },
+    linkedVisibility: board.linkedVisibility,
     deploymentProjectId: board.deploymentProjectId,
     deployment: null,
   });
@@ -171,6 +173,16 @@ export function agentEngine() {
       boards.set(id, board);
       return { status: 200, body: { id, ...board } };
     }
+    const visibility = /^\/api\/boards\/([\w-]+)\/linked-visibility$/.exec(path);
+    if (method === "POST" && visibility) {
+      const id = visibility[1]!;
+      const board = boards.get(id);
+      if (!board) return refuse(404, "Missing board");
+      if (body.visibility !== "shared" && body.visibility !== "private")
+        return refuse(400, "Invalid visibility");
+      board.linkedVisibility = body.visibility;
+      return { status: 200, body: { id, linkedVisibility: board.linkedVisibility } };
+    }
     const boardRoute = /^\/api\/boards\/([\w-]+)\/(edit|remove)$/.exec(path);
     if (method === "POST" && boardRoute) {
       const [, id, action] = boardRoute;
@@ -223,6 +235,13 @@ export function agentEngine() {
       return { status: 200, body: { ...cardOf(task), body: task.body, ...task.detail } };
     if (method !== "POST") return refuse(404, "not found");
     switch (action) {
+      case "thread-action":
+        if (body.key !== KEY) return refuse(403, "Invalid board key.");
+        return { status: 200, body: { task: task.id, run: body.run, candidate: body.candidate } };
+      case "messages":
+        if (body.kind !== "change" || !task.held)
+          return refuse(409, "Expected a held task change.");
+        return { status: 200, body: cardOf(task) };
       case "edit": {
         if (task.state !== "draft" && body.body !== undefined)
           return refuse(

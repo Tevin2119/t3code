@@ -116,7 +116,14 @@ const handlers = {
     (input) => input.action === "get",
     boardRead((service, scope, input) => service.task(scope, input)),
     boardWrite(
-      (input: BoardAgentTaskToolInput) => (input.action === "repair-qa" ? "maintain" : "change"),
+      (input: BoardAgentTaskToolInput) =>
+        input.action === "repair-qa" ||
+        input.action === "revise" ||
+        input.action === "set-seat" ||
+        input.action === "instruct" ||
+        input.action === "recover"
+          ? "maintain"
+          : "change",
       (service, scope, input) => service.task(scope, input),
     ),
   ),

@@ -6,6 +6,7 @@ import {
   type AuthMcpClientAccess,
   CommandId,
   EventId,
+  EnvironmentId,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -30,6 +31,9 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as FileSystem from "effect/FileSystem";
+import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
+import { makeBoardPlacement } from "./boardPlacement.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -58,7 +62,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -2642,4 +2646,139 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
       expect(yield* taskResult(after, delegated.taskId)).toMatchObject({ status: "cancelled" });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "a board review uses a fresh shared candidate and skips manual, unready and overloaded peers",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        `${settings.stateDir}/${CLIENT_SETTINGS_FILE_NAME}`,
+        JSON.stringify({
+          settings: {
+            loadBalancingEnabled: true,
+            loadBalancingWeights: { manual: 0, preferred: 100, normal: 50 },
+          },
+        }),
+      );
+      const candidate = "a".repeat(40);
+      const task = {
+        id: "task-1",
+        state: "doing",
+        team: "development",
+        held: false,
+        linkedHidden: false,
+        target: { ok: true, path: "/repository", base: "main" },
+        boardThread: { environmentId: laptop.environmentId, threadId: parentThreadId },
+        card: { set: "work", run: { id: "run-1", candidate } },
+      };
+      const delivery = yield* DeliveryService.DeliveryService;
+      let visibility = "shared";
+      const place = yield* makeBoardPlacement.pipe(
+        Effect.provideService(ServerConfig.ServerConfig, { ...settings, mode: "desktop" }),
+        Effect.provideService(DeliveryService.DeliveryService, {
+          ...delivery,
+          read: ({ path }) =>
+            Effect.succeed({
+              readAt: "now",
+              body: path === "/api/boards" ? [{ id: "work", linkedVisibility: visibility }] : task,
+            }),
+          discover: (input, caller) =>
+            delivery.discover(input, caller).pipe(
+              Effect.map((snapshot) => ({
+                ...snapshot,
+                preflight: "ready" as const,
+                diagnostics: [],
+                boards: [{ id: "work", branch: "main" }],
+              })),
+            ),
+        }),
+      );
+      let preferredAlwaysOn = true;
+      const checked: string[] = [];
+      const forwarding = {
+        links: () =>
+          Effect.succeed({
+            environmentId: laptop.environmentId,
+            links: ["manual", "offline", "readonly", "unready", "busy", "preferred", "normal"].map(
+              (id) => ({
+                environmentId: EnvironmentId.make(id),
+                label: id,
+                status: id === "offline" ? "unreachable" : "reachable",
+                access: id === "readonly" ? "read-only" : "full-access",
+                lastError: null,
+                expiresAt: "2099-01-01T00:00:00.000Z",
+              }),
+            ),
+            notListed: "",
+          }),
+        call: (_scope: unknown, tool: { name: string }, id: string, params: unknown) => {
+          if (tool.name === "t3_project_read") {
+            expect(params).toEqual({
+              projectId: boxProject,
+              boardCheck: { board: "work", base: "main", team: "development", candidate },
+            });
+            return Effect.succeed({ id: boxProject, boardReady: id !== "unready" });
+          }
+          return Effect.succeed({
+            environmentId: id,
+            alwaysOn: id !== "preferred" || preferredAlwaysOn,
+            machine: {
+              cpuCount: id === "busy" ? 64 : 8,
+              cpuUsedPercent: 20,
+              memoryAvailableGb: 12,
+              memoryTotalGb: 16,
+              pressure: {
+                cpu: id === "busy" ? "severe" : "none",
+                memory: "none",
+                io: "none",
+                disk: "none",
+              },
+            },
+          });
+        },
+      } as unknown as PeerForwarding.PeerForwarding["Service"];
+      const pick = (stale = false) =>
+        place(
+          { ...parentScope, thread: parentScope.thread! },
+          { role: "test", boardCandidate: candidate, task: "Run tests." },
+          "board-task:work:task-1",
+          "/repository",
+          forwarding,
+          (id) => {
+            checked.push(id);
+            if (stale) task.card.run.candidate = "b".repeat(40);
+            return Effect.succeed(boxProject);
+          },
+        );
+      expect((yield* pick()).environmentId).toBe("preferred");
+      expect(checked.sort()).toEqual(["busy", "normal", "preferred", "unready"]);
+      visibility = "private";
+      expect((yield* Effect.result(pick()))._tag).toBe("Failure");
+      visibility = "shared";
+      task.linkedHidden = true;
+      expect((yield* Effect.result(pick()))._tag).toBe("Failure");
+      expect(checked).toHaveLength(4);
+      task.linkedHidden = false;
+      preferredAlwaysOn = false;
+      expect((yield* pick()).environmentId).toBe("normal");
+      expect((yield* Effect.result(pick(true)))._tag).toBe("Failure");
+      task.card.run.candidate = candidate;
+      checked.length = 0;
+      yield* fs.writeFileString(
+        `${settings.stateDir}/${CLIENT_SETTINGS_FILE_NAME}`,
+        JSON.stringify({ settings: { loadBalancingEnabled: false } }),
+      );
+      expect((yield* Effect.result(pick()))._tag).toBe("Failure");
+      expect(checked).toHaveLength(0);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          DeliveryService.layerTest,
+          ServerConfig.layerTest(process.cwd(), { prefix: "board-placement-" }),
+        ).pipe(Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer))),
+      ),
+    ),
 );

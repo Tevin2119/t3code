@@ -3,6 +3,7 @@ import {
   CommandId,
   type EnvironmentId,
   MessageId,
+  GitRefName,
   NodeId,
   RuntimeRequestId,
   OrchestratorMcpCapabilitiesInput,
@@ -55,6 +56,7 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import { remoteQuestionNotice } from "./remoteQuestion.ts";
+import { makeBoardPlacement } from "./boardPlacement.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
@@ -98,11 +100,7 @@ export class RemoteDelegation extends Context.Service<
   {
     readonly delegate: (
       scope: ThreadScope,
-      input: OrchestratorMcpDelegateTaskInput & {
-        readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
-          readonly environmentId: EnvironmentId;
-        };
-      },
+      input: OrchestratorMcpDelegateTaskInput,
     ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
@@ -162,6 +160,7 @@ const isFinal = (error: OrchestratorMcpFailure) =>
 
 const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
+  const placeBoardWork = yield* makeBoardPlacement;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -202,7 +201,9 @@ const make = Effect.gen(function* () {
     const key =
       here === undefined
         ? undefined
-        : (yield* repositoryIdentities.resolve(here.workspaceRoot))?.canonicalKey;
+        : (yield* repositoryIdentities
+            .resolve(here.workspaceRoot)
+            .pipe(Effect.orElseSucceed(() => null)))?.canonicalKey;
     if (key === undefined) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
@@ -297,7 +298,67 @@ const make = Effect.gen(function* () {
         });
       }
       const parentNodeId = parentRun.rootNodeId;
-      const { target } = input;
+      const named = input.target;
+      const place = Effect.fn("RemoteDelegation.place")(function* () {
+        if (input.boardCandidate === undefined) {
+          if (!named?.environmentId)
+            return yield* new OrchestratorMcpFailure({
+              code: "target_required",
+              message: "Specify a linked environment.",
+            });
+          return { ...named, environmentId: named.environmentId };
+        }
+        if (
+          parent.thread.runtimeMode !== "full-access" ||
+          parent.thread.interactionMode !== "default" ||
+          parent.thread.linkOrigin !== undefined
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Automatic placement requires a local full-access board thread.",
+          });
+        const here = yield* projects.getById(parent.thread.projectId).pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (!here)
+          return yield* new OrchestratorMcpFailure({
+            code: "target_required",
+            message: "The board project is unavailable.",
+          });
+        return yield* placeBoardWork(
+          scope,
+          input,
+          parent.thread.lineage.engineIntake,
+          here.workspaceRoot,
+          forwarding,
+          Effect.fnUntraced(function* (environmentId: EnvironmentId) {
+            const requested =
+              named?.providerInstanceId ??
+              (named?.driverKind ? undefined : parent.thread.modelSelection.instanceId);
+            const { providers } = yield* forwarding.call(
+              scope,
+              RemoteCapabilitiesTool,
+              environmentId,
+              {},
+            );
+            if (
+              !providers.some(
+                (provider) =>
+                  provider.canRunChildTask &&
+                  (!requested || provider.providerInstanceId === requested) &&
+                  (!named?.driverKind || provider.driverKind === named.driverKind),
+              )
+            )
+              return yield* new OrchestratorMcpFailure({
+                code: "provider_unavailable",
+                message: "The peer cannot run this provider.",
+              });
+            return yield* resolveRemoteProject(scope, environmentId, here.id, undefined);
+          }),
+        );
+      });
+      const target = yield* place();
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
       const inherited = parent.thread.modelSelection;
@@ -371,9 +432,17 @@ const make = Effect.gen(function* () {
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.
-          ...(input.isolation === "worktree"
-            ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
-            : {}),
+          ...(input.boardCandidate
+            ? {
+                workspaceStrategy: {
+                  type: "worktree" as const,
+                  baseRef: GitRefName.make(input.boardCandidate),
+                  startFromOrigin: false,
+                },
+              }
+            : input.isolation === "worktree"
+              ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
+              : {}),
           message: task,
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
@@ -1243,7 +1312,7 @@ const make = Effect.gen(function* () {
         yield* Effect.forEach(
           Map.groupBy(open, (task) => task.parentThreadId),
           Effect.fn("RemoteDelegation.recoverParent")(function* ([parentThreadId, tasks]) {
-            // An answer while this server was down must also withdraw the queued wake.
+            // An answer while this server was down must also cancel the queued wake.
             const { runs } = yield* threads
               .getThreadRecords(parentThreadId, ["runs"], {
                 runStatuses: ["queued"],
