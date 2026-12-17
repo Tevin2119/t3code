@@ -200,6 +200,7 @@ it.effect("prepared team instructions and stdio tools reach the V2 native provid
               mcpSession: undefined,
               threadId,
               backgroundCompaction: false,
+              lateBackgroundCompaction: false,
             }).config,
             "mcp_servers.qualified",
           );

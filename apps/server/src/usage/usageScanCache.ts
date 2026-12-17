@@ -10,9 +10,9 @@ import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
-// v21 is the fork attribution layout over upstream's v20 snapshot-and-changes files. The fork's
-// own v20, v19 and v18 were it over upstream's v19, v18 and v17, and v12 over upstream's v11.
-const USAGE_SCAN_CACHE_VERSION = 21 as const;
+// v22 is the fork attribution layout over upstream's v21. The fork's own v21, v20, v19 and v18
+// were it over upstream's v20, v19, v18 and v17, and v12 over upstream's v11.
+const USAGE_SCAN_CACHE_VERSION = 22 as const;
 const SPEED_COMPATIBLE_SINCE_VERSION = 4;
 /** Serialised as the index into this list. */
 const PROVIDER_SOURCE_CODES = [null, "recorded", "harness"] as const;
@@ -22,9 +22,14 @@ const PROVIDER_SOURCE_CODES = [null, "recorded", "harness"] as const;
  * replace it, dropping saved usage for deleted transcripts. Separate files keep
  * the newer one; older files are removed once it is saved.
  */
-export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v21.json";
-export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+export const SCAN_CACHE_FILE_NAME = "usage-scan-cache-v22.json";
+/** Older versions that saved a `.changes` file next to their snapshot, newest first. */
+export const LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES = [
+  "usage-scan-cache-v21.json",
   "usage-scan-cache-v20.json",
+] as const;
+export const LEGACY_SCAN_CACHE_FILE_NAMES = [
+  ...LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES,
   "usage-scan-cache-v19.json",
   "usage-scan-cache-v18.json",
   "usage-scan-cache-v17.json",
@@ -463,10 +468,10 @@ export function decodeScanCache(
     // Keep history for deleted rollouts, but re-parse incompatible reducer state:
     // v13 1h cache writes, v14 Codex ledgers, v15 rewound Codex counters,
     // v17 time-keyed Grok turns, v18 (the fork's v19) Grok modelCalls, v19 (the fork's v20)
-    // Claude thinking tokens.
+    // Claude thinking tokens, v21 (the fork's v22) Grok negative model costs.
     const legacy =
       (entry.p === "claude" && version < 20) ||
-      (entry.p === "grok" && version < 19) ||
+      (entry.p === "grok" && version < 22) ||
       (format.state !== undefined &&
         (version < 6 ||
           (entry.p === "codex" && (version < 14 || (version < 15 && malformedCount > 0)))));

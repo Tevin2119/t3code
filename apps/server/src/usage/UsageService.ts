@@ -76,6 +76,7 @@ import {
   decodeScanCache,
   dedupeWithinFile,
   LEGACY_SCAN_CACHE_FILE_NAMES,
+  LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES,
   makeScanCacheWriter,
   SCAN_CACHE_FILE_NAME,
   scanCacheBase,
@@ -935,6 +936,7 @@ export const make = Effect.gen(function* () {
 
   let base: ReturnType<typeof scanCacheBase> | undefined;
   let scanCacheLoaded = false;
+  const unmergedLegacyPaths = new Set<string>();
   // Share first loads so concurrent readers cannot scan against a still-empty cache.
   const ensureScanCacheLoaded = yield* Effect.cached(
     Effect.gen(function* () {
@@ -944,27 +946,43 @@ export const make = Effect.gen(function* () {
           Effect.catchCause(() => Effect.succeed(null)),
         );
       const currentDocument = yield* readDocument(scanCachePath);
-      const documents: unknown[] = currentDocument === null ? [] : [currentDocument];
-      if (currentDocument === null) {
-        // Every older file still present is read and the later read of each
-        // transcript kept, so a directory that saw several server versions
-        // loses no saved usage.
-        for (const fileName of LEGACY_SCAN_CACHE_FILE_NAMES) {
-          const document = yield* readDocument(path.join(config.stateDir, fileName));
-          if (document !== null) documents.push(document);
-        }
-        // Write the migrated cache to its own file on the next scan.
-        cacheDirty = documents.length > 0;
+      const current = currentDocument !== null;
+      const documents: Array<{ readonly document: unknown; readonly legacyPath?: string }> = current
+        ? [{ document: currentDocument }]
+        : [];
+      // Every older file still present is read and the later read of each transcript kept, so a
+      // directory that saw several server versions loses no saved usage. With this version's
+      // cache present, only versions an older server sharing the directory may still write.
+      for (const fileName of current
+        ? LEGACY_SCAN_CACHE_FILE_NAMES_WITH_CHANGES
+        : LEGACY_SCAN_CACHE_FILE_NAMES) {
+        const legacyPath = path.join(config.stateDir, fileName);
+        const document = yield* readDocument(legacyPath);
+        if (document !== null) documents.push({ document, legacyPath });
       }
-      for (const document of documents) {
+      // Write the migrated cache to its own file on the next scan.
+      if (!current) cacheDirty = documents.length > 0;
+      for (const { document, legacyPath } of documents) {
         const snapshot = decodeSnapshot(document);
         const decoded = snapshot.files;
         let complete = snapshot.complete;
         let latest = document;
-        if (document === currentDocument && snapshot.id !== undefined) {
-          if (complete) base = scanCacheBase(snapshot.id, decoded);
-          const changes = yield* readDocument(changesPath);
-          if (changes !== null) {
+        if (snapshot.id !== undefined) {
+          if (legacyPath === undefined && complete) base = scanCacheBase(snapshot.id, decoded);
+          // An older version's changes file holds usage its snapshot lacks, deleted transcripts
+          // included. One that could not be read stays on disk with its snapshot, and is merged
+          // on a later start, after this version's cache was saved without it.
+          const changes =
+            legacyPath === undefined
+              ? yield* readDocument(changesPath)
+              : yield* fileSystem.readFileString(`${legacyPath}.changes`).pipe(
+                  Effect.flatMap((raw) => decodeScanCacheFile(raw)),
+                  Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
+                  Effect.catchCause(() => Effect.succeed("unreadable" as const)),
+                );
+          if (changes === "unreadable") {
+            if (legacyPath !== undefined) unmergedLegacyPaths.add(legacyPath);
+          } else if (changes !== null) {
             const patch = decodeSnapshot(changes);
             if (patch.id === snapshot.id) {
               complete = complete && patch.complete;
@@ -975,19 +993,22 @@ export const make = Effect.gen(function* () {
         }
         for (const [file, entry] of decoded) {
           const previous = fileCache.get(file);
-          if (previous === undefined || isLaterRead(entry, previous)) setFileCache(file, entry);
+          if (previous === undefined || isLaterRead(entry, previous)) {
+            setFileCache(file, entry);
+            if (legacyPath !== undefined) cacheDirty = true;
+          }
         }
         const sources = decodeCachedSources(latest);
         if (Option.isNone(sources)) continue;
         for (const [key, source] of Object.entries(sources.value.sources))
           if (!sourceCache.has(key)) sourceCache.set(key, source);
         // Coverage describes the saved files, so it needs every one, in this version's format.
-        if (document === currentDocument && complete && fileCache.size > 0) {
+        if (legacyPath === undefined && complete && fileCache.size > 0) {
           for (const [key, since] of Object.entries(sources.value.coveredSince ?? {}))
             coveredSince.set(key, since);
         }
       }
-      if (currentDocument !== null && !cacheDirty) persistedFileCacheVersion = fileCacheVersion;
+      if (current && !cacheDirty) persistedFileCacheVersion = fileCacheVersion;
       scanCacheLoaded = true;
     }),
   );
@@ -1148,7 +1169,10 @@ export const make = Effect.gen(function* () {
   let supersededFilesRemoved = false;
   const removeSupersededCacheFiles = Effect.gen(function* () {
     for (const fileName of LEGACY_SCAN_CACHE_FILE_NAMES) {
-      yield* fileSystem.remove(path.join(config.stateDir, fileName)).pipe(Effect.ignore);
+      const legacyPath = path.join(config.stateDir, fileName);
+      if (unmergedLegacyPaths.has(legacyPath)) continue;
+      yield* fileSystem.remove(legacyPath).pipe(Effect.ignore);
+      yield* fileSystem.remove(`${legacyPath}.changes`).pipe(Effect.ignore);
     }
     // Atomic writes share the state dir with settings saves; the idle threshold spares live ones.
     const tempPrefixes = [

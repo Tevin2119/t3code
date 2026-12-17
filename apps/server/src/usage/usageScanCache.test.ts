@@ -157,6 +157,7 @@ describe("scan cache round trip", () => {
     { layout: "fork", version: 19, malformedRecords: [1, 2], reparse: false, resumes: true },
     { layout: "fork", version: 20, malformedRecords: [1, 2], reparse: false, resumes: true },
     { layout: "fork", version: 21, malformedRecords: [1, 2], reparse: false, resumes: true },
+    { layout: "fork", version: 22, malformedRecords: [1, 2], reparse: false, resumes: true },
   ])(
     "preserves $layout v$version history with $malformedRecords malformed records (reparse: $reparse)",
     ({ layout, version, malformedRecords, reparse, resumes }) => {
@@ -181,7 +182,7 @@ describe("scan cache round trip", () => {
         position: position({ state: initialCodexScanState() }),
       };
       const current = writtenCache(new Map([["/codex.jsonl", entry]]));
-      expect(current.version).toBe(21);
+      expect(current.version).toBe(22);
       const toLegacyRow = (row: unknown[]) => (layout === "upstream" ? upstreamRow(row) : row);
       const document = {
         ...current,
@@ -217,7 +218,7 @@ describe("scan cache round trip", () => {
       speed: "fast",
     });
     const current = writtenCache(cacheWith([["/legacy.jsonl", 100, [usage]]]));
-    expect(current.version).toBe(21);
+    expect(current.version).toBe(22);
     const fork = {
       ...current,
       version: 5,
@@ -564,6 +565,30 @@ describe("scan cache round trip", () => {
         ),
       ],
     });
+  });
+
+  it("re-parses v21 Grok transcripts and keeps their saved usage", () => {
+    const original = cacheWith([
+      ["/grok/updates.jsonl", 100, [record({ provider: "grok", model: "grok-4.5" })]],
+    ]);
+    original.set("/grok/updates.jsonl", {
+      ...original.get("/grok/updates.jsonl")!,
+      provider: "grok",
+    });
+    const encoded = parse(makeScanCacheWriter()(original, {}));
+    expect(decodeScanCache({ ...encoded, version: 21 }, TEST_FORMAT_MAP)).toEqual(
+      new Map([
+        [
+          "/grok/updates.jsonl",
+          {
+            ...original.get("/grok/updates.jsonl"),
+            size: -1,
+            position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+          },
+        ],
+      ]),
+    );
+    expect(decodeScanCache(encoded, TEST_FORMAT_MAP)).toEqual(original);
   });
 
   it("rewrites only changed entries and still restores the whole cache", () => {
