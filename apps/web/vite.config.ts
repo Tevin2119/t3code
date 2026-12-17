@@ -1,8 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off - the build config runs git once, at build time, to name the build.
+// oxlint-disable effecttsgo/node-builtin-import -- the build config runs git once, at build time, to name the build.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeZlib from "node:zlib";
 
-import { vite as gtCompiler } from "@generaltranslation/compiler";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import compression from "compression";
@@ -20,6 +19,7 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -130,6 +130,7 @@ const buildSourcemap: boolean | "hidden" =
 
 const unitTestProject = {
   extends: true,
+  resolve: { alias: [{ find: /^gt-react$/, replacement: "gt-react/testing" }] },
   test: {
     name: "unit",
     include: ["src/**/*.test.{ts,tsx}"],
@@ -137,6 +138,7 @@ const unitTestProject = {
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: [
+      "./test/i18n.ts",
       "../../packages/shared/src/testing/longTempDir.ts",
       "../../packages/shared/src/testing/providerEnv.ts",
       "../../packages/shared/src/testing/gitEnv.ts",
@@ -445,19 +447,14 @@ export default defineConfig(({ command, mode }) => {
       : pkg.version);
   return {
     run: {
-      tasks: {
-        // A local tsbuildinfo is leftover build state, not a typecheck input.
-        typecheck: {
-          command: "effect-tsgo tsrs --noEmit",
-          cache: { input: [{ auto: true }, "!*.tsbuildinfo"] },
-        },
-      },
+      tasks: {},
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
       buildInfoPlugin(configuredAppVersion),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
+      desktopFrontendPlugin(),
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),
       wholeCjkFontsOnlyPlugin(),
@@ -473,8 +470,10 @@ export default defineConfig(({ command, mode }) => {
             ],
           }),
       tanstackRouter({ autoCodeSplitting: true }),
-      // Hashes each <T> and message template before React Compiler reads the file. Builds only until generaltranslation/gt#3093: it doubles dev start, and the runtime computes the same hashes.
-      { ...gtCompiler(), apply: "build" },
+      // Precompute before React Compiler, without loading GT's compiler in dev or tests (generaltranslation/gt#3093).
+      command === "build"
+        ? import("@generaltranslation/compiler").then(({ vite }) => vite())
+        : undefined,
       react({ compiler: true }),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
@@ -521,6 +520,12 @@ export default defineConfig(({ command, mode }) => {
     resolve: {
       tsconfigPaths: true,
       dedupe: ["react", "react-dom"],
+    },
+    // Dev transforms default to esnext, so Safari gets `using` it cannot parse.
+    // Mirror the build's baseline-widely-available list; Oxc lowers `using` for
+    // chrome111 (its compat data has no Safari entry, so safari16.4 alone won't).
+    oxc: {
+      target: ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"],
     },
     experimental: {
       bundledDev,

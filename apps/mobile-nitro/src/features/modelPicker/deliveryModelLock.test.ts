@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 
 import { deliveryPickRefusal, withDeliveryModelLock } from "./deliveryModelLock.ts";
 import type { ModelOption } from "./modelOptions.ts";
@@ -120,6 +120,6 @@ describe("deliveryPickRefusal", () => {
       null,
     ],
   ])("%s", (_name, result, driver, expected) => {
-    expect(deliveryPickRefusal(result, threadId, driver, mFallback)).toBe(expected);
+    expect(deliveryPickRefusal(result, threadId, driver, mSource)).toBe(expected);
   });
 });

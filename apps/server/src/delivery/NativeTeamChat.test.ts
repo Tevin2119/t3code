@@ -1,3 +1,5 @@
+import * as Layer from "effect/Layer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
   NodeId,
@@ -64,7 +66,7 @@ function setup({
   missingRun = false,
   bindStatus = undefined as number | undefined,
   critique = undefined as "first" | "always" | "never" | undefined,
-  access = undefined as "approval-required" | "full-access" | undefined,
+  access = undefined as "read-only" | "approval-required" | "full-access" | undefined,
   /** The researcher's own access, over the conversation's. */
   seatAccess = undefined as "read-only" | "approval-required" | "full-access" | undefined,
   threadAccess = "full-access",
@@ -312,7 +314,7 @@ function setup({
         : Effect.provideService(LimitedSeats.LimitedSeats, {
             facts: () => Effect.sync(limitFacts),
           }),
-      Effect.provide(IdAllocator.layer),
+      Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
     ),
   };
 }
@@ -655,7 +657,7 @@ it.effect("keeps the setup of a discussion that has already received contributio
 it.effect("runs every participant in full access, read-only ones held by their brief", () =>
   Effect.gen(function* () {
     // A participant's harness never stops to ask, so a reviewer can still run its checks.
-    const readOnly = setup({ threadAccess: "full-access" });
+    const readOnly = setup({ threadAccess: "full-access", access: "read-only" });
     yield* (yield* readOnly.service).prepareTurn({ threadId, runId });
     for (const command of readOnly.admissions.values()) {
       expect(command.runtimeMode).toBe("full-access");
@@ -664,7 +666,7 @@ it.effect("runs every participant in full access, read-only ones held by their b
       expect(command.task).toContain("You are read-only here");
     }
 
-    const chosen = setup({ access: "full-access", fullAccessOnly: true });
+    const chosen = setup({ fullAccessOnly: true });
     yield* (yield* chosen.service).prepareTurn({ threadId, runId });
     for (const command of chosen.admissions.values()) {
       expect(command.runtimeMode).toBe("full-access");
@@ -682,7 +684,7 @@ it.effect("runs every participant in full access, read-only ones held by their b
     expect(researcher?.task).toContain("You are read-only here");
     expect(critic?.runtimeMode).toBe("full-access");
     expect(critic?.interactionMode).toBe("default");
-    const lifted = setup({ seatAccess: "full-access", critique: "never" });
+    const lifted = setup({ access: "read-only", seatAccess: "full-access", critique: "never" });
     const liftedService = yield* lifted.service;
     yield* liftedService.prepareTurn({ threadId, runId });
     const [builder, reader] = [...lifted.admissions.values()];

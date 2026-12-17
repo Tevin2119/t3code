@@ -31,14 +31,13 @@ then critique the findings before the lead brings the results together. The crit
 threads and results stay linked to the conversation. Follow-up messages use the
 same team with the conversation's context. Participants only
 discuss: the orchestrator decides who does what, does the work itself or hands each
-piece to one participant, and checks the result. Participants are read-only unless
-you say otherwise, so the orchestrator can hand them questions and reviews only. Set
-**Participants' access** to full access, or to ask you before each change, to let the
-orchestrator hand them work that changes things. Each
-participant also has its own access beside its name, which comes first: give full
-access only to the seats that should build. A seat the team's profile keeps read-only
-stays read-only until you change it there. A provider
-that cannot be held to read-only says so in the setup: leave it out or use full access.
+piece to one participant, and checks the result. Participants have full access unless
+you say otherwise, so the orchestrator can hand them work that changes things. Set
+**Participants' access** to read-only to keep them to questions and reviews. Each
+participant also has its own access beside its name, which comes first. A seat the
+team's profile keeps read-only stays read-only until you change it there. Every
+participant runs without stopping for approvals. A read-only one is told not to change
+files.
 The lead uses the project's folder and your selected access
 settings. Use **Use ordinary chat** to leave Orchestrator before starting.
 
@@ -110,6 +109,23 @@ Native T3 team conversations are stored as threads. Board tasks and engine chats
 keep their history in the delivery engine. Native mobile does not yet provide the
 delivery view.
 
+## Follow board work in Lineage
+
+On web and desktop, open **Thread details → Lineage** in the conversation
+that filed the work. **Board tasks** lists active work by number, title and
+status. Expand **Previous board tasks** to revisit finished work. Select a row
+to open the task on its owning board. A draft can open before it has a team
+conversation.
+
+In the task, Lineage links back to the source conversation and shows the
+available seat threads, child tasks and QA follow-ups. Tasks filed from that
+conversation appear here too. T3 keeps the original fork and agent relationships.
+Opening an old conversation does not restart its agents.
+
+Automatic placement for a board review or test requires desktop load balancing.
+Manual-only machines are excluded. Board sharing alone does not copy Git commits
+or install dependencies. A peer needs the matching shared board and candidate.
+
 ## Formatting
 
 The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed.
@@ -124,7 +140,7 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, an environment on this computer or one you reach directly over Tailscale takes files up to 2 GiB each. Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
@@ -188,11 +204,11 @@ On web and desktop, press `ArrowUp` in an empty composer to recall earlier promp
 
 ## Suggested next prompt
 
-Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a predicted next message in the empty composer after a Claude or Codex turn completes.
+After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Threads → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
 
-- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
-- Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
-- Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
+- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
+- Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
+- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
 ## Edit an earlier prompt
 
@@ -270,6 +286,8 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 Type `/` for commands or `$` for skills from the selected environment and provider.
 
+Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
+
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message; T3 Code commands (like `/model`) and `$` skills work on any line.
 - `/compact` reduces context usage when supported by the provider.
@@ -288,10 +306,10 @@ With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `
 
 ## Context in your message
 
-Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
+Attached context (files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads) appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
-- **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
+- **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference. The agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
 - **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
 - **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
@@ -309,7 +327,7 @@ Select an image or video attachment or link to preview it.
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
-File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
+File links point to the file on the environment's machine, so moving or deleting the original breaks the preview. Save a copy if you need to keep it.
 
 ## Files outside the workspace
 

@@ -25,6 +25,9 @@ import type { ModelEsque } from "../chat/providerIconUtils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { useBoardTask } from "./BoardTaskContext";
+import { TaskSeatSettings } from "./TaskSeatSettings";
+import { TaskDisclosure } from "./TaskDisclosure";
 import { NO_TEAM } from "./OrchestratorChatSetup";
 import { type OrchestratorLineupValue, OrchestratorParticipants } from "./OrchestratorParticipants";
 
@@ -95,6 +98,20 @@ export function OrchestratorLineup(props: {
   readonly onLeaveToSingle?: () => void;
 }) {
   const { threadId } = props;
+  const board = useBoardTask();
+  const editableTask =
+    props.boardOwned &&
+    board?.thread?.threadId === threadId &&
+    board.thread.environmentId === props.environmentId &&
+    board.environmentId === props.environmentId &&
+    !board.stale &&
+    board.task &&
+    board.task.settings.length > 0 &&
+    !["approved", "rejected", "closed", "merged", "pr-open", "moved", "moving"].includes(
+      board.task.state,
+    )
+      ? board.task
+      : null;
   const state = useEnvironmentQuery(
     deliveryEnvironment.threadBinding({
       environmentId: props.environmentId,
@@ -208,13 +225,19 @@ export function OrchestratorLineup(props: {
           </Badge>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {props.boardOwned
-          ? "The board picks this task's team and models. Change them on the board."
-          : lineup
-            ? "Changes here join or leave from your next message on."
-            : "Bring participants into this conversation. From your next message they contribute first and this chat's model brings the results together."}
-      </p>
+      {editableTask && board ? (
+        <TaskDisclosure title="Seat settings" defaultOpen={false}>
+          <TaskSeatSettings key={editableTask.id} board={board} task={editableTask} />
+        </TaskDisclosure>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {props.boardOwned
+            ? "The board picks this task's team and models. Change them on the board."
+            : lineup
+              ? "Changes here join or leave from your next message on."
+              : "Bring participants into this conversation. From your next message they contribute first and this chat's model brings the results together."}
+        </p>
+      )}
       {binding || props.boardOwned ? null : (
         <Select
           value={team?.team ?? NO_TEAM}

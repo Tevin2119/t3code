@@ -291,6 +291,10 @@ it("adds participants for one conversation, in a role of the team, beside or ins
     extras: [extra],
   });
   expect(result.problem).toBeNull();
+  expect(result.rows.filter((row) => row.included).map((row) => row.access)).toEqual([
+    "full-access",
+    "full-access",
+  ]);
   expect(result.configuration?.participants.map((seat) => [seat.seat, seat.role])).toEqual([
     ["scout", "researcher"],
     ["custom-1", "reviewer"],
