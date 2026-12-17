@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - React effects mount and unmount polls, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- React effects mount and unmount polls, outside an Effect runtime.
 interface SharedPoll {
   refresh: () => void;
   readonly wants: Array<number>;

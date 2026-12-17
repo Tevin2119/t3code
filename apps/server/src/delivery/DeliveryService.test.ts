@@ -2512,7 +2512,7 @@ it.effect.each([
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
           Layer.succeed(PeerMcpClient.PeerMcpClient, { call: mockPeers }),
           Layer.mock(PeerLinks.PeerLinks)({
-            enabled: Effect.succeed(true),
+            disabled: undefined,
             actingSessionId: () => Effect.succeed("caller-session"),
             challengeArrival: (sessionId) =>
               Effect.succeed(

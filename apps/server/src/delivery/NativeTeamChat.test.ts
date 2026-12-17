@@ -1,3 +1,5 @@
+import * as Layer from "effect/Layer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
   NodeId,
@@ -312,7 +314,7 @@ function setup({
         : Effect.provideService(LimitedSeats.LimitedSeats, {
             facts: () => Effect.sync(limitFacts),
           }),
-      Effect.provide(IdAllocator.layer),
+      Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
     ),
   };
 }

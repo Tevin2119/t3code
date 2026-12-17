@@ -12,10 +12,10 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Options,
-  type AcpAdapterV2RuntimeInput,
+  AcpProviderCapabilities,
+  makeAcpAdapter,
+  type AcpAdapterOptions,
+  type AcpAdapterRuntimeInput,
 } from "@t3tools/provider-acp/server/adapter";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { applyAcpSessionOption } from "./acp/AcpSessionOption.ts";
@@ -33,10 +33,10 @@ import {
   runtimeModeProblem,
 } from "@t3tools/provider-core/server/runtimeModeSupport";
 
-export interface ForkAcpAdapterOptions extends Omit<AcpAdapterV2Options, "flavor"> {
+export interface ForkAcpAdapterOptions extends Omit<AcpAdapterOptions, "flavor"> {
   readonly instanceId: ProviderInstanceId;
   readonly makeRuntime: (
-    input: AcpAdapterV2RuntimeInput,
+    input: AcpAdapterRuntimeInput,
   ) => Effect.Effect<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
     EffectAcpErrors.AcpError,
@@ -98,7 +98,7 @@ function forkApprovalOptions(
 }
 
 type ForkModelSelectionInput = Parameters<
-  NonNullable<Parameters<typeof makeAcpAdapterV2>[0]["flavor"]["applyModelSelection"]>
+  NonNullable<Parameters<typeof makeAcpAdapter>[0]["flavor"]["applyModelSelection"]>
 >[0];
 
 /** Sets the picked model and reasoning option on a fork harness's session. */
@@ -146,15 +146,15 @@ export function makeForkAcpAdapter(
       : kind === "kimi"
         ? KIMI_RUNTIME_MODES
         : DEEPSEEK_RUNTIME_MODES;
-  return makeAcpAdapterV2({
+  return makeAcpAdapter({
     ...options,
     flavor: {
       driver: ProviderDriverKind.make(kind),
       capabilities: {
-        ...AcpProviderCapabilitiesV2,
-        sessions: { ...AcpProviderCapabilitiesV2.sessions, supportsModelSwitchInSession: true },
-        threads: { ...AcpProviderCapabilitiesV2.threads, canRollbackThread: false },
-        tools: { ...AcpProviderCapabilitiesV2.tools, supportsMcpTools: true },
+        ...AcpProviderCapabilities,
+        sessions: { ...AcpProviderCapabilities.sessions, supportsModelSwitchInSession: true },
+        threads: { ...AcpProviderCapabilities.threads, canRollbackThread: false },
+        tools: { ...AcpProviderCapabilities.tools, supportsMcpTools: true },
       },
       approvalOptions: forkApprovalOptions,
       resolveModelId: (selection) =>

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off globalJsonInEffect:off - A host-side helper process for one test; plain Node keeps it readable beside the engine's own code.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A host-side helper process for one test; plain Node keeps it readable beside the engine's own code.
 // Runs a real delivery engine (a checkout of Operation-PaperClip) for
 // src/delivery/BoardTaskThreads.engine.test.ts, which starts it. Everything it writes is under a
 // temp folder: a home, a git repository bound as "app", and one board, "work". No worker ever

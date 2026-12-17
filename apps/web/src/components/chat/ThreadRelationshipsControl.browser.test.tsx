@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   familyQuery: {},
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   threadTitles: {} as Record<string, string>,
+  threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
   archivedThreads: [] as unknown[],
 }));
 
@@ -33,11 +34,19 @@ vi.mock(import("../../state/query"), async (original) => ({
   useEnvironmentQuery: ((atom: unknown) =>
     atom === null
       ? { data: null, isSuccess: false, isPending: false }
-      : {
-          data: atom === state.familyQuery ? state.family : state.threadTitles,
-          isSuccess: true,
-          isPending: false,
-        }) as never,
+      : atom === state.familyQuery || state.threadTitlesLookup === "settled"
+        ? {
+            data: atom === state.familyQuery ? state.family : state.threadTitles,
+            isSuccess: true,
+            isPending: false,
+            error: null,
+          }
+        : {
+            data: null,
+            isSuccess: false,
+            isPending: state.threadTitlesLookup === "pending",
+            error: state.threadTitlesLookup === "failed" ? "Lookup failed" : null,
+          }) as never,
 }));
 
 vi.mock(import("../../state/orchestration"), async (original) => {
@@ -60,6 +69,13 @@ vi.mock(import("../../state/entities"), () => ({
   useReopenedRemoteTasks: () => new Set(),
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
     ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
+  useQuietThreadShellSelector: ((
+    ref: { environmentId: EnvironmentId; threadId: ThreadId } | null,
+    select: (shell: { title: string } | null) => unknown,
+  ) =>
+    select(
+      ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null,
+    )) as never,
   useQuietThreadProjection: ((ref: unknown) =>
     ref === null ? null : { projection: state.projection }) as never,
   useThreadRelationshipShells: (() =>
@@ -117,6 +133,7 @@ function setup() {
   state.family = null;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
+  state.threadTitlesLookup = "settled";
   state.archivedThreads = [];
   state.projection = {
     thread: {
@@ -208,6 +225,39 @@ it("shows a group its host adds after the lineage's own, even where the thread h
   // Lineage switched off hides the host's group with it.
   await screen.rerender(panel(<p>Child tasks of the host</p>, false));
   await expect.element(screen.getByText("Child tasks of the host")).not.toBeInTheDocument();
+});
+
+it("waits for the title lookup before showing a transfer whose thread has no shell", async () => {
+  setup();
+  const deletedSideChat = "deleted-side-chat";
+  state.projection = {
+    ...(state.projection as object),
+    contextTransfers: [
+      {
+        sourceThreadId: threadId,
+        targetThreadId: ThreadId.make(deletedSideChat),
+        status: "completed",
+      },
+    ],
+  };
+  const panel = (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />
+  );
+
+  state.threadTitlesLookup = "pending";
+  const pending = await render(panel);
+  await expect.element(pending.getByText("source", { exact: true })).toBeVisible();
+  expect(pending.container.textContent).not.toContain(deletedSideChat);
+  await pending[Symbol.asyncDispose]();
+
+  state.threadTitlesLookup = "failed";
+  await using failed = await render(panel);
+  await expect.element(failed.getByText(deletedSideChat, { exact: true })).toBeVisible();
 });
 
 it("opens an idle child beside the thread, and in its place with the modifier", async () => {
@@ -350,4 +400,43 @@ it("offers no Merge back into a board task's thread, and keeps opening it", asyn
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/environment/source"),
   );
+});
+
+it("lays a right-to-left parent thread title out right to left", async () => {
+  setup();
+  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة";
+  state.threadTitles = { source: parentTitle };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+  );
+  const title = screen.getByText(parentTitle, { exact: true });
+  await expect.element(title).toBeVisible();
+  expect(title.element().getAttribute("dir")).toBe("rtl");
+});
+
+it("lays a right-to-left title out right to left in the Lineage row tooltip", async () => {
+  setup();
+  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
+  state.threadTitles = { source: parentTitle };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+  );
+  await screen.getByText(parentTitle, { exact: true }).hover();
+  const tooltipTitle = page.getByText(parentTitle, { exact: true }).last();
+  await vi.waitFor(() => {
+    expect(page.getByText(parentTitle, { exact: true }).all()).toHaveLength(2);
+  });
+  await expect.element(tooltipTitle).toBeVisible();
+  expect(tooltipTitle.element().closest("button")).toBeNull();
+  expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
 });

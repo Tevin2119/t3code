@@ -2,22 +2,24 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
-  USAGE_CONTRACT_VERSION,
   type EnvironmentId,
+  USAGE_CONTRACT_VERSION,
   type UsageAccount,
   type UsageBucket,
-  type UsageAccessRequest,
-  type UsageSummary,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
+import {
+  refreshUsage,
+  usageSummaryInput,
+  withoutUsageProviders,
+} from "@t3tools/client-runtime/state/usage";
 import {
   resolveUsageAccess,
   unansweredUsageAccessRequests,
 } from "@t3tools/client-runtime/state/usage-access";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg } from "gt-react";
+import { msg, mSource, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -26,23 +28,13 @@ import {
   type MergedUsage,
   type UsageFilter,
 } from "@t3tools/shared/usageMerge";
+import type { EnvironmentUsageStatus as RuntimeEnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
-import { m } from "../i18n/messages";
 
-export interface EnvironmentUsageStatus {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly pinned: boolean;
-  readonly isPending: boolean;
-  readonly canReadDiagnostics: boolean;
-  /** Agents still waiting for a usage access answer that this session may save. */
-  readonly accessRequests: readonly UsageAccessRequest[];
-  readonly isConnected: boolean;
-  readonly error: string | null;
-  readonly summary: UsageSummary | null;
+export interface EnvironmentUsageStatus extends RuntimeEnvironmentUsageStatus {
   /** The accounts this environment's user grouped connections under. */
   readonly accounts: Readonly<Record<string, UsageAccount>>;
 }
@@ -62,7 +54,7 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
           session: AsyncResult.getOrElse(sessionResult, () => null),
           hasSessionError: sessionResult._tag === "Failure",
         },
-        m,
+        mSource,
       );
       if (!access.canReadDiagnostics) {
         statuses.push({
@@ -102,8 +94,7 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
                 config: get(serverEnvironment.configValueAtom(environmentId)),
               }),
         isConnected,
-        error:
-          result._tag === "Failure" ? m(msg("This environment could not report usage.")) : null,
+        error: result._tag === "Failure" ? msg("This environment could not report usage.") : null,
         accounts: get(serverEnvironment.settingsValueAtom(environmentId))?.usageAccounts ?? {},
         summary,
       });
@@ -129,6 +120,7 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
+/** The shared merge, keeping each environment's grouped accounts for attribution. */
 export function mergeAnsweredUsage(
   environments: readonly EnvironmentUsageStatus[],
   keepBucket?: (bucket: UsageBucket) => boolean,
@@ -163,74 +155,17 @@ function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean
   return true;
 }
 
-function withoutProviders(
-  environments: readonly EnvironmentUsageStatus[],
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-): readonly EnvironmentUsageStatus[] {
-  if (hiddenProviders.size === 0) return environments;
-  return environments.map((environment) =>
-    environment.summary === null
-      ? environment
-      : {
-          ...environment,
-          summary: {
-            ...environment.summary,
-            buckets: environment.summary.buckets.filter(
-              (bucket) => !hiddenProviders.has(bucket.provider),
-            ),
-            sources: environment.summary.sources.filter(
-              (source) => !hiddenProviders.has(source.fingerprint.provider),
-            ),
-          },
-        },
-  );
-}
-
 /** No narrowing: the default, one object so a render without a filter derives nothing anew. */
 const NO_USAGE_FILTER: UsageFilter = {};
 
-function deriveSelection(
-  environments: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-  filter: UsageFilter,
-) {
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  const answered: EnvironmentUsage[] = withoutProviders(
-    selectedEnvironments,
-    hiddenProviders,
-  ).flatMap((environment) =>
-    environment.summary === null
-      ? []
-      : [
-          {
-            environmentId: environment.environmentId,
-            label: environment.label,
-            summary: environment.summary,
-            accounts: environment.accounts,
-          },
-        ],
-  );
-  // `all` is what the page's filter bar offers; `merged` is what the filter leaves (fork).
-  const all = mergeUsage(answered, USAGE_CONTRACT_VERSION);
-  const filtered =
+function hasUsageFilter(filter: UsageFilter): boolean {
+  return (
     (filter.harnesses?.size ?? 0) +
       (filter.modelProviders?.size ?? 0) +
       (filter.models?.size ?? 0) +
       (filter.accounts?.size ?? 0) >
-    0;
-  return {
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    filter,
-    selectedEnvironments,
-    all,
-    merged: filtered ? mergeUsage(answered, USAGE_CONTRACT_VERSION, filter) : all,
-  };
+    0
+  );
 }
 
 export function useUsage(
@@ -248,22 +183,54 @@ export function useUsage(
     untilTime: input.untilTime,
   });
   const atom = usageByWindowAtom(windowKey);
-  const environments = useAtomValue(atom);
+  const marked = useAtomValue(atom);
+  const m = useMessages();
+  const locale = useLocale();
+  const derive = () => {
+    const environments = marked.map((environment) =>
+      environment.error === null ? environment : { ...environment, error: m(environment.error) },
+    );
+    // Not the shared `selectEnvironmentUsage`: its merge drops grouped accounts. `all` keeps
+    // them for the filter bar and `merged` is what the filter leaves.
+    const selectedEnvironments =
+      selectedEnvironmentIds === null
+        ? environments
+        : environments.filter((environment) =>
+            selectedEnvironmentIds.has(environment.environmentId),
+          );
+    const answered: EnvironmentUsage[] = withoutUsageProviders(
+      selectedEnvironments,
+      hiddenProviders,
+    ).flatMap(({ environmentId, label, summary, accounts }) =>
+      summary === null ? [] : [{ environmentId, label, summary, accounts }],
+    );
+    const all = mergeUsage(answered, USAGE_CONTRACT_VERSION);
+    return {
+      marked,
+      locale,
+      filter,
+      environments,
+      selectedEnvironmentIds,
+      hiddenProviders,
+      selectedEnvironments,
+      all,
+      merged: hasUsageFilter(filter) ? mergeUsage(answered, USAGE_CONTRACT_VERSION, filter) : all,
+    };
+  };
   // Identity-based render sync needs a derivation retained by inputs across renders.
-  const [derived, setDerived] = useState(() =>
-    deriveSelection(environments, selectedEnvironmentIds, hiddenProviders, filter),
-  );
+  const [derived, setDerived] = useState(derive);
   let current = derived;
   if (
-    derived.environments !== environments ||
+    derived.marked !== marked ||
+    derived.locale !== locale ||
     !sameSet(derived.selectedEnvironmentIds, selectedEnvironmentIds) ||
     !sameSet(derived.hiddenProviders, hiddenProviders) ||
     derived.filter !== filter
   ) {
-    current = deriveSelection(environments, selectedEnvironmentIds, hiddenProviders, filter);
+    current = derive();
     setDerived(current);
   }
-  const { selectedEnvironments, all, merged } = current;
+  const { environments, selectedEnvironments, all, merged } = current;
 
   const refresh = (nextInput?: UsageSummaryInput) =>
     refreshUsage({

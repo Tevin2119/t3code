@@ -1,6 +1,6 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { threadQuestionKey } from "@t3tools/client-runtime/delivery/thread-tasks";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   panelQuestions,
@@ -22,10 +22,10 @@ const question = (seq: number, state: string) => ({
 
 describe("the thread's task panel", () => {
   it("tags a task in a word or two, falling back to the board lane's name", () => {
-    expect(threadTaskTag("human-review", mFallback)).toBe("Sign-off");
-    expect(threadTaskTag("pull-request", mFallback)).toBe("PR open");
-    expect(threadTaskTag("implementation", mFallback)).toBe("In work");
-    expect(threadTaskTag("", mFallback)).toBe("Task");
+    expect(threadTaskTag("human-review", mSource)).toBe("Sign-off");
+    expect(threadTaskTag("pull-request", mSource)).toBe("PR open");
+    expect(threadTaskTag("implementation", mSource)).toBe("In work");
+    expect(threadTaskTag("", mSource)).toBe("Task");
   });
   it("shows only the questions still waiting, less those cleared", () => {
     const task = parseTask({
@@ -105,8 +105,8 @@ describe("the thread's task panel", () => {
     expect(questionRecordsToRefresh(changed.versions, [card("a", 0, "t2")]).refresh).toEqual([]);
   });
   it("names the newest task alone, else how many, after the questions waiting", () => {
-    expect(threadTasksSummary([{ number: 12 }], 0, mFallback)).toBe("Task #12");
-    expect(threadTasksSummary([{ number: 12 }, { number: 4 }], 1, mFallback)).toBe(
+    expect(threadTasksSummary([{ number: 12 }], 0, mSource)).toBe("Task #12");
+    expect(threadTasksSummary([{ number: 12 }, { number: 4 }], 1, mSource)).toBe(
       "1 question · 2 tasks",
     );
   });

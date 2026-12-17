@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the source tree synchronously, once.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the source tree synchronously, once.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -58,6 +58,7 @@ const NOT_A_VALUE_READ: ReadonlyArray<RegExp> = [
   // Presence: `isServerOwnedThreadLineage` and the SQL exclusions.
   /^\): boolean => lineage\.engineIntake !== undefined;$/,
   /^AND json_extract\((t|threads)\.payload_json, '\$\.lineage\.engineIntake'\) IS NULL`?$/,
+  /^AND \$\{field\("\$\.lineage\.engineIntake"\)\} IS NULL$/,
   // Carried from a command or a row into the lineage, or selected to be carried, unread.
   /^\.\.\.\(command\.engineIntake === undefined \? \{\} : \{ engineIntake: command\.engineIntake \}\),$/,
   /^\.\.\.\(row\.engine_intake == null \? \{\} : \{ engineIntake: row\.engine_intake \}\),$/,
