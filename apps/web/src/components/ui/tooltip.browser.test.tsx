@@ -114,6 +114,8 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
 });
 
 it("keeps a held side popup in place when its trigger moves as the pointer enters the popup", async () => {
+  // Leave room on the right so collision avoidance does not flip the popup on narrow screens.
+  await page.viewport(1280, 800);
   await using screen = await render(
     <SharedTooltipProvider>
       <div className="group flex w-80 justify-end p-2">
