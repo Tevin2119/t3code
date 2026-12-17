@@ -1051,19 +1051,26 @@ it.effect(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const repo = yield* fs.makeTempDirectoryScoped({ prefix: "t3-board-candidate-" });
-        const boardDelivery = Layer.mock(DeliveryService.DeliveryService)({
-          readLinked: ((check: unknown, folder?: string) => {
-            expect(folder).toBe(repo);
-            expect(check).toMatchObject({
-              operation: "discover",
-              board: "app",
-              team: "development",
-              fresh: true,
-              preflight: true,
-            });
-            return Effect.succeed({ preflight: "ready", boards: [{ id: "app", branch: "main" }] });
-          }) as DeliveryService.DeliveryService["Service"]["readLinked"],
-        });
+        const boardDelivery = Layer.effect(
+          DeliveryService.DeliveryService,
+          Effect.map(DeliveryService.DeliveryService, (service) => ({
+            ...service,
+            readLinked: ((check: unknown, folder?: string) => {
+              expect(folder).toBe(repo);
+              expect(check).toMatchObject({
+                operation: "discover",
+                board: "app",
+                team: "development",
+                fresh: true,
+                preflight: true,
+              });
+              return Effect.succeed({
+                preflight: "ready",
+                boards: [{ id: "app", branch: "main" }],
+              });
+            }) as DeliveryService.DeliveryService["Service"]["readLinked"],
+          })),
+        ).pipe(Layer.provide(DeliveryService.layerTest));
         const { projectId, built, call } = yield* clientLaunchHarness({
           runtimeModeCeiling: "full-access",
           launched: [],
