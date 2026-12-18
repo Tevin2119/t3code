@@ -122,6 +122,38 @@ describe("server browser capture deadlines", () => {
   });
 });
 
+it("releases the typing guard before the field when typing fails", async () => {
+  const released: string[] = [];
+  const failure = new Error("Keyboard disconnected");
+  const guard = {
+    evaluate: vi
+      .fn<() => Promise<boolean>>()
+      .mockImplementationOnce(() => new Promise<boolean>(() => {}))
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false),
+    dispose: async () => {
+      released.push("guard");
+    },
+  };
+  const field = {
+    asElement: () => ({}),
+    evaluateHandle: async () => guard,
+    dispose: async () => {
+      released.push("field");
+    },
+  };
+  const page = {
+    evaluateHandle: async () => field,
+    keyboard: {
+      type: async () => {
+        throw failure;
+      },
+    },
+  } as unknown as Page;
+  await expect(ServerBrowserPage.type(page, { text: "a" })).rejects.toBe(failure);
+  expect(released).toEqual(["guard", "field"]);
+});
+
 describe("server browser element refs", () => {
   let browser: Browser;
   let context: BrowserContext;
