@@ -18,6 +18,7 @@ export const refuseServerOwnedTeam = Effect.fn("DeliveryService.refuseServerOwne
   shellOf: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null, E>,
 ) {
   const shell = yield* shellOf(threadId).pipe(
+    Effect.tapError((cause) => Effect.logDebug("The conversation could not be read.", { cause })),
     Effect.mapError(
       () => new DeliveryError({ reason: "storage", detail: "The conversation could not be read." }),
     ),

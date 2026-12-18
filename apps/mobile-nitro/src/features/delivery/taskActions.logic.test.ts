@@ -1,6 +1,6 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { decisionRequest } from "@t3tools/client-runtime/delivery/task-actions";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   actionConfirmMessage,
@@ -25,22 +25,20 @@ describe("actionLabel", () => {
   const part = (here: boolean) =>
     task({}, { partOf: { id: "w", number: 12, title: "Sync", here } }).card;
   it("says a part's approval as a review only while its whole is on this engine", () => {
-    expect(actionLabel("approve", part(true), mFallback)).toBe("Mark part as reviewed");
-    expect(actionLabel("reject", part(true), mFallback)).toBe("Send part back");
-    expect(actionLabel("approve", part(false), mFallback)).toBe("Approve");
-    expect(actionHelp("approve", part(true), mFallback)).toContain(
-      "The whole is decided on its own",
-    );
+    expect(actionLabel("approve", part(true), mSource)).toBe("Mark part as reviewed");
+    expect(actionLabel("reject", part(true), mSource)).toBe("Send part back");
+    expect(actionLabel("approve", part(false), mSource)).toBe("Approve");
+    expect(actionHelp("approve", part(true), mSource)).toContain("The whole is decided on its own");
   });
   it("offers to publish again after a failed attempt", () => {
     const failed = task({}, { publication: { state: "failed", attempts: 2 } }).card;
-    expect(actionLabel("publish", failed, mFallback)).toBe("Try publishing again");
-    expect(actionLabel("publish", task({}).card, mFallback)).toBe("Publish");
+    expect(actionLabel("publish", failed, mSource)).toBe("Try publishing again");
+    expect(actionLabel("publish", task({}).card, mSource)).toBe("Publish");
   });
   it("names a plain move by the engine step it comes to", () => {
     const card = task({}).card;
-    expect(moveWords("Resume", card, mFallback)).toBe("Resume");
-    expect(moveWords("Reorder", card, mFallback)).toBe("Moves it there");
+    expect(moveWords("Resume", card, mSource)).toBe("Resume");
+    expect(moveWords("Reorder", card, mSource)).toBe("Moves it there");
   });
 });
 
@@ -93,7 +91,7 @@ describe("closing", () => {
         ],
       },
     );
-    const text = closeNoticeText(whole, mFallback);
+    const text = closeNoticeText(whole, mSource);
     expect(text).toContain("#8 Open part");
     expect(text).not.toContain("#9");
   });
@@ -102,13 +100,13 @@ describe("closing", () => {
       { state: "planned" },
       { parts: [{ id: "p1", number: 8, title: "Open part", state: "building", lane: "in-work" }] },
     );
-    const fromMenu = actionConfirmMessage(whole, "close", null, mFallback);
-    const fromMove = actionConfirmMessage(whole, "close", "Done", mFallback);
+    const fromMenu = actionConfirmMessage(whole, "close", null, mSource);
+    const fromMove = actionConfirmMessage(whole, "close", "Done", mSource);
     expect(fromMenu).toContain("#8 Open part");
     expect(fromMove).toContain("Moving it to Done means this step.");
     expect(fromMove).toContain("#8 Open part");
-    expect(closeReasonMessage(whole, mFallback)).toContain("#8 Open part");
-    expect(actionConfirmMessage(whole, "retriage", "Triage", mFallback)).not.toContain("#8");
+    expect(closeReasonMessage(whole, mSource)).toContain("#8 Open part");
+    expect(actionConfirmMessage(whole, "retriage", "Triage", mSource)).not.toContain("#8");
   });
   it("asks for the key when the health read failed", () => {
     expect(
@@ -117,26 +115,24 @@ describe("closing", () => {
   });
   it("says a part of a whole here is refused, on every way to close it", () => {
     const part = task({}, { partOf: { id: "w", number: 12, title: "Sync", here: true } });
-    expect(closeNoticeText(part, mFallback)).toContain("#12 Sync");
-    expect(closeNoticeText(task({}), mFallback)).toBeNull();
+    expect(closeNoticeText(part, mSource)).toContain("#12 Sync");
+    expect(closeNoticeText(task({}), mSource)).toBeNull();
     const refused =
       "This is a part of #12 Sync. The engine refuses this while the whole is worked on.";
-    expect(actionConfirmMessage(part, "close", null, mFallback)).toContain(refused);
-    expect(actionConfirmMessage(part, "close", "Done", mFallback)).toContain(refused);
-    expect(closeReasonMessage(part, mFallback)).toContain(refused);
+    expect(actionConfirmMessage(part, "close", null, mSource)).toContain(refused);
+    expect(actionConfirmMessage(part, "close", "Done", mSource)).toContain(refused);
+    expect(closeReasonMessage(part, mSource)).toContain(refused);
   });
 });
 
 describe("decisionMessage", () => {
   it("asks for the passphrase, or says how long the approvals window has left", () => {
-    expect(decisionMessage(task({}), "approve", true, null, mFallback)).toContain("passphrase");
-    expect(decisionMessage(task({}), "approve", false, 9, mFallback)).toContain("9 minutes left");
+    expect(decisionMessage(task({}), "approve", true, null, mSource)).toContain("passphrase");
+    expect(decisionMessage(task({}), "approve", false, 9, mSource)).toContain("9 minutes left");
   });
   it("says a whole's decision covers its parts", () => {
     const whole = task({}, { parts: [{ id: "p1", number: 8, title: "Part", state: "building" }] });
-    expect(decisionMessage(whole, "approve", true, null, mFallback)).toContain(
-      "each of its 1 parts",
-    );
+    expect(decisionMessage(whole, "approve", true, null, mSource)).toContain("each of its 1 parts");
   });
 });
 

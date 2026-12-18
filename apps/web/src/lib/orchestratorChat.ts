@@ -76,20 +76,9 @@ export function resolveOrchestratorRoster(input: {
       inRole.find((seat) => harnessOf(seat) === input.orchestrator?.harness) ??
       (inRole.length === 1 ? inRole[0] : undefined)
     )?.seat;
-  const selectionProblem = (
-    title: string,
-    modelSelection: ModelSelection,
-    access: OrchestratorParticipantAccess,
-  ) => {
-    // Read-only and "ask me" both run a participant in the mode that asks before a change.
-    const asks = access !== "full-access";
+  const selectionProblem = (title: string, modelSelection: ModelSelection) => {
     const entry = input.entries.find((item) => item.instanceId === modelSelection.instanceId);
     const wayOut = `Choose another provider for ${title}, or leave it out.`;
-    const cannotAsk = asks
-      ? entry?.snapshot.runtimeModes?.find(
-          (mode) => mode.mode === "approval-required" && !mode.available,
-        )
-      : undefined;
     const unavailable = !entry
       ? `${title}'s provider is unavailable. ${wayOut}`
       : !entry.enabled || !entry.installed || !entry.isAvailable || entry.status !== "ready"
@@ -115,9 +104,7 @@ export function resolveOrchestratorRoster(input: {
         ? `${entry.displayName} does not support team seats.`
         : !modelSelection.model.trim()
           ? `Choose a model for ${title}.`
-          : cannotAsk
-            ? `${entry.displayName} cannot be held to read-only${cannotAsk.reason ? `: ${cannotAsk.reason}` : "."} Leave ${title} out, or give ${title} full access.`
-            : null;
+          : null;
     return { problem, providerProblem: null };
   };
   const dutyOf = (stages: ReadonlyArray<string>) =>
@@ -132,7 +119,7 @@ export function resolveOrchestratorRoster(input: {
     const included = choice?.included ?? (settings?.now.active !== "off" && seat.seat !== ownSeat);
     // A seat the team keeps read-only stays so, whatever the conversation gives the others.
     const own = choice?.access ?? (settings?.now.access === "read-only" ? "read-only" : undefined);
-    const access = own ?? input.access ?? "read-only";
+    const access = own ?? input.access ?? "full-access";
     const harness = harnessOf(seat);
     const candidates = input.entries.filter(
       (entry) => DELIVERY_HARNESS_BY_DRIVER[entry.driverKind] === harness && entry.enabled,
@@ -160,7 +147,7 @@ export function resolveOrchestratorRoster(input: {
         ? `No enabled provider runs ${harness}, which ${seat.title} is set to. Choose another provider for ${seat.title}, or leave it out.`
         : null;
     const { problem, providerProblem } = modelSelection
-      ? selectionProblem(seat.title, modelSelection, access)
+      ? selectionProblem(seat.title, modelSelection)
       : noProvider
         ? {
             problem: noProvider,
@@ -203,18 +190,14 @@ export function resolveOrchestratorRoster(input: {
           ? { problem: `Choose a role for ${title}.`, providerProblem: null }
           : !extra.modelSelection
             ? { problem: `Choose a provider and model for ${title}.`, providerProblem: null }
-            : selectionProblem(
-                title,
-                extra.modelSelection,
-                extra.access ?? input.access ?? "read-only",
-              );
+            : selectionProblem(title, extra.modelSelection);
       return {
         seat: extra.id,
         title,
         role: extra.role,
         included: true,
         modelSelection: extra.modelSelection ?? null,
-        access: extra.access ?? input.access ?? ("read-only" as const),
+        access: extra.access ?? input.access ?? ("full-access" as const),
         ownAccess: extra.access,
         // An added participant's model is always a person's own choice.
         picked: extra.modelSelection !== undefined,

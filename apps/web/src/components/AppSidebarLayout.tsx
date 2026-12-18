@@ -41,6 +41,7 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { BoardOpenTaskRoute, BoardSidebarPanel } from "./delivery/BoardSidebarPanel";
 import { revealPendingTaskLog } from "./delivery/taskLogReveal";
@@ -516,7 +517,7 @@ export function AppSidebarLayout({
                   <>
                     <SidebarChromeHeader isElectron={isElectron} boardControls />
                     <BoardSidebarPanel />
-                    <SidebarChromeFooter />
+                    <SidebarChromeFooter isElectron={isElectron} />
                   </>
                 ) : (
                   <ThreadSidebar routeReveal={sidebarRouteReveal} />
@@ -528,6 +529,7 @@ export function AppSidebarLayout({
           {children}
         </BoardOpenTaskRoute>
         <BackgroundThreadAnnouncer />
+        <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

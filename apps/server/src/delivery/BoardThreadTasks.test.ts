@@ -76,6 +76,7 @@ const harness = Effect.fn("BoardThreadTasks.testHarness")(function* (
   probe: DeliveryError = refusal(400, "Missing request ID", "invalid-field"),
   failFiledRecord = false,
   compare: unknown = null,
+  runtimeMode = "full-access",
 ) {
   const cards = yield* Queue.unbounded<Card>();
   const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
@@ -128,7 +129,15 @@ const harness = Effect.fn("BoardThreadTasks.testHarness")(function* (
           getThreadRecords: (threadId) =>
             (threadId === scope.thread.threadId
               ? Ref.get(activeRun).pipe(
-                  Effect.map((run) => ({ thread: { id: threadId, deletedAt: null }, runs: [run] })),
+                  Effect.map((run) => ({
+                    thread: {
+                      id: threadId,
+                      deletedAt: null,
+                      runtimeMode,
+                      interactionMode: "default",
+                    },
+                    runs: [run],
+                  })),
                 )
               : Effect.fail(
                   new Orchestrator.OrchestratorDispatchError({
@@ -398,7 +407,10 @@ it.effect("files a port for the page with the stamped origin and the engine's ow
       });
       assert.deepStrictEqual(first!.commits, [SANDBOX_A, SANDBOX_B]);
       assert.include(String(first!.body), "- Requested by: Tevin");
-      assert.include(String(first!.body), `- ${SANDBOX_B} "#129 feat: sandbox payout"`);
+      assert.include(
+        String(first!.body),
+        `- ${SANDBOX_B} "#129 ${compareWithPorts.ahead.prs[0]!.title}"`,
+      );
       // The same port in any order is one request, so filing it twice replays the first.
       assert.match(String(first!.requestId), /^port-[a-f0-9]{64}$/);
       assert.strictEqual(second!.requestId, first!.requestId);
@@ -607,6 +619,99 @@ it.effect("refuses a reserved board, a board task's own thread, or an unknown th
         assert.strictEqual(error.code, "invalid_request");
       }
       assert.deepStrictEqual(calls, []);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect(
+  "sends trusted starts with the verified origin and stable receipt, without a File card",
+  () =>
+    Effect.gen(function* () {
+      const { calls, cards, layer } = yield* harness(() =>
+        Effect.succeed({
+          body: { created: true, task: { ...task, state: "intake" } },
+          readAt: "2026-11-27T12:00:00Z",
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* BoardTasks.BoardThreadTasks;
+        for (let i = 0; i < 2; i++) {
+          const result = yield* service.request(scope, { ...draft, start: true });
+          assert.strictEqual(result.status, "filed");
+        }
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[0]?.path, "/api/boards/work/trusted-tasks");
+        assert.deepStrictEqual(calls[0]?.body, calls[1]?.body);
+        assert.deepInclude(calls[0]!.body, { origin });
+        assert.strictEqual(yield* Queue.size(cards), 0);
+        const limited = yield* Effect.flip(
+          service.request({ ...scope, runtimeModeCeiling: "auto" }, { ...draft, start: true }),
+        );
+        assert.strictEqual(limited.code, "invalid_request");
+        const unknown = yield* Effect.flip(
+          service.request(
+            { ...scope, thread: { ...scope.thread, deliveryOriginUnknown: true } },
+            { ...draft, start: true },
+          ),
+        );
+        assert.strictEqual(unknown.code, "invalid_request");
+        assert.strictEqual(calls.length, 2);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("refuses supervised starts before any engine write", () =>
+  Effect.gen(function* () {
+    const { calls, layer } = yield* harness(undefined, undefined, false, null, "approval-required");
+    yield* Effect.gen(function* () {
+      const service = yield* BoardTasks.BoardThreadTasks;
+      const error = yield* Effect.flip(service.request(scope, { ...draft, start: true }));
+      assert.strictEqual(error.code, "invalid_request");
+      assert.strictEqual(calls.length, 0);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("never retries a denied start as an ordinary draft", () =>
+  Effect.gen(function* () {
+    const { calls, cards, layer } = yield* harness(() =>
+      Effect.fail(refusal(403, "No grant", "not-trusted")),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* BoardTasks.BoardThreadTasks;
+      const error = yield* Effect.flip(service.request(scope, { ...draft, start: true }));
+      assert.strictEqual(error.message, "No grant");
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(yield* Queue.size(cards), 0);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("only starts routed work with the requested delivery receipt", () =>
+  Effect.gen(function* () {
+    let returned: string | undefined;
+    const { calls, cards, layer } = yield* harness(() =>
+      Effect.succeed({
+        body: { created: true, task: { ...task, state: "intake" }, route: returned },
+        readAt: "2026-11-27T12:00:00Z",
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* BoardTasks.BoardThreadTasks;
+      const routed = { ...draft, route: "qa" };
+      yield* Effect.flip(service.request(scope, routed));
+      assert.strictEqual(calls.length, 0);
+      const start = () => service.request(scope, { ...routed, start: true });
+      yield* Effect.flip(start());
+      returned = "production";
+      yield* Effect.flip(start());
+      returned = "qa";
+      const result = yield* start();
+      assert.strictEqual(result.status, "filed");
+      assert.strictEqual(calls[0]?.path, "/api/boards/work/trusted-delivery-tasks");
+      assert.deepInclude(calls[0]!.body, { route: "qa", origin });
+      assert.deepStrictEqual(calls[0]?.body, calls[2]?.body);
+      assert.strictEqual(yield* Queue.size(cards), 0);
     }).pipe(Effect.provide(layer));
   }),
 );

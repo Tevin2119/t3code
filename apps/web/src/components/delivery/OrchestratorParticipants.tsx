@@ -126,7 +126,7 @@ export function OrchestratorParticipants(props: {
   const extraRole = team
     ? (roster.rows.find((row) => !row.orchestrator && !row.extra)?.role ?? team.roles[0]?.role)
     : TEAMLESS_ROLE;
-  const defaultAccess = accessLevel(value.access ?? "read-only");
+  const defaultAccess = accessLevel(value.access ?? "full-access");
   const DefaultAccessIcon = defaultAccess.icon;
   // Keeps the glyph columns of every row in line where one row has no such action.
   const noAction = <span aria-hidden className="size-7 shrink-0 sm:size-6" />;
@@ -498,9 +498,8 @@ export function OrchestratorParticipants(props: {
           items={ACCESS_LEVELS}
           value={defaultAccess.value}
           onValueChange={(next) => {
-            if (next === "approval-required" || next === "full-access")
+            if (next === "read-only" || next === "approval-required" || next === "full-access")
               props.onChange({ access: next });
-            else if (next === "read-only") props.onChange({ access: undefined });
           }}
         >
           <GlyphButton

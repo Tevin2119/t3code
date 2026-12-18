@@ -28,8 +28,9 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
+import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
 
-/** How soon an open stream ends after its link is revoked here or the beta is turned off. */
+/** How soon an open stream ends after its link is revoked here. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -69,8 +70,8 @@ const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
 
 /**
- * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and the
- * Linked environments beta on here. Every access level may read, as each reads through `/mcp`.
+ * Admits a peer link's session, as `/mcp` does: no browser origin, the link's own bearer, and no
+ * managed policy turning links off here. Every access level may read, as each reads through `/mcp`.
  */
 const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   delivery: DeliveryService.DeliveryService["Service"],
@@ -80,16 +81,14 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
   if (request.headers.origin !== undefined) return refusal(403, "origin_not_allowed");
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const linksEnabled = settings.getSettings.pipe(
-    Effect.map((current) => current.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
   // Verifying renews the link's session, as each `/mcp` call does.
   const verify = auth.authenticateMcpClient(request).pipe(Effect.option);
   const client = yield* verify;
   if (client._tag === "None") return refusal(401, "unauthorized");
   if (!client.value.peerLink) return refusal(403, "not_a_link_session");
-  if (!(yield* linksEnabled)) return refusal(403, "linked_environments_off");
+  if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
+    return refusal(403, "linked_environments_off");
+  }
   const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
@@ -142,11 +141,11 @@ const admitLink = Effect.fn("linkThreadHttp.admitLink")(function* (
     deliveryTied,
     params,
     linkExpiresAt: client.value.linkExpiresAt,
-    /** Completes once the link's session or the beta no longer admits it. */
-    revoked: Effect.all([verify, linksEnabled]).pipe(
+    /** Completes once the link's session no longer admits it. */
+    revoked: verify.pipe(
       Effect.repeat({
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-        until: ([current, enabled]) => current._tag === "None" || !enabled,
+        until: (current) => current._tag === "None",
       }),
     ),
   };
@@ -175,6 +174,7 @@ const streamRoute = (
     Effect.gen(function* () {
       const admitted = yield* admitLink(delivery, environmentId);
       if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+      const ifSnapshotMatches = admitted.params.get("ifSnapshotMatches");
       const items = yield* subscribeOrchestrationV2Thread({
         threadId: admitted.threadId,
         acceptBoundedSnapshot: true,
@@ -183,6 +183,10 @@ const streamRoute = (
           : {}),
         ...(admitted.params.get("dedupeBodies") === "1" ? { acceptDedupedBodies: true } : {}),
         ...(admitted.params.get("compactIds") === "1" ? { acceptCompactIds: true } : {}),
+        ...(admitted.params.get("textDeltas") === "1" ? { acceptTextDeltas: true } : {}),
+        ...(admitted.params.get("compactItemBodies") === "1"
+          ? { acceptCompactItemBodies: true }
+          : {}),
       }).pipe(Effect.option);
       if (items._tag === "None") return refusal(500, "thread_read_failed");
       return withLinkExpiry(
@@ -194,7 +198,16 @@ const streamRoute = (
             Stream.interruptWhen(admitted.revoked),
             Stream.map(redactStreamItem),
           ),
-          encodeStreamItem,
+          (item) => {
+            if (!ifSnapshotMatches || item.kind !== "snapshot") return encodeStreamItem(item);
+            // Compare after the owner's normal projection, compaction and delta seeding.
+            return encodeStreamItem(item).pipe(
+              Effect.filterOrElse(
+                (json) => linkedSnapshotHash(json) !== ifSnapshotMatches,
+                () => encodeStreamItem({ kind: "synchronized" }),
+              ),
+            );
+          },
         ),
         admitted.linkExpiresAt,
       );

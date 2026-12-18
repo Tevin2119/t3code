@@ -1,5 +1,5 @@
 import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deploymentProjects,
@@ -51,7 +51,7 @@ describe("the deployments screen", () => {
     const [row] = deploymentProjects(snapshot!, false);
     expect(row?.recent.map((item) => item.seq)).toEqual([4, 3, 2]);
     expect(row?.more).toBe(1);
-    expect(deploymentStatusWords(row!.status, mFallback)).toBe(
+    expect(deploymentStatusWords(row!.status, mSource)).toBe(
       "Running revision matches latest merge",
     );
     expect(deploymentProjects(snapshot!, true)[0]?.status.kind).toBe("unavailable");
@@ -60,7 +60,7 @@ describe("the deployments screen", () => {
     expect(deploymentStatusWarns({ kind: "running-problem", problem: "down" })).toBe(true);
     expect(deploymentStatusWarns({ kind: "matches" })).toBe(false);
     expect(
-      deploymentStatusWords({ kind: "live-release", label: "#4", commit: "abc" }, mFallback),
+      deploymentStatusWords({ kind: "live-release", label: "#4", commit: "abc" }, mSource),
     ).toBe("Live: release #4 · abc");
     expect(shortCommit(sha("c"))).toBe("cccccccccc");
     expect(shortCommit(null)).toBeNull();

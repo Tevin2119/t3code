@@ -7,11 +7,11 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { msg } from "gt-react";
+import { mSource, msg, useMessages } from "gt-react";
 import { ArrowLeftRightIcon, GaugeIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { deliveryEnvironment } from "../../state/delivery";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
@@ -37,7 +37,7 @@ export function useLimitedSeatBannerItems(
     readonly timestampFormat: TimestampFormat;
     readonly onOpenThread: (threadId: ThreadId) => void;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ComposerBannerStackItem> {
   const { environmentId, threadId, providers } = input;
   const query = useEnvironmentQuery(
@@ -117,6 +117,7 @@ function LimitedSeatSwapButton(props: {
     reportFailure: false,
   });
   const [swapping, setSwapping] = useState(false);
+  const messages = useMessages();
   if (!canOperate) return null;
 
   const run = async () => {
@@ -133,18 +134,18 @@ function LimitedSeatSwapButton(props: {
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: m(msg("Could not swap the model")),
+        title: messages(msg("Could not swap the model")),
         description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-          m(msg("Try again from the notice.")),
+          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+          messages(msg("Try again from the notice.")),
       });
       return;
     }
     if (result.value.continuedIn === null) {
       toastManager.add({
         type: "success",
-        title: m(msg("Swapped")),
-        description: m(msg("It applies from your next message.")),
+        title: messages(msg("Swapped")),
+        description: messages(msg("It applies from your next message.")),
       });
     }
     props.onSwapped(result.value.continuedIn);

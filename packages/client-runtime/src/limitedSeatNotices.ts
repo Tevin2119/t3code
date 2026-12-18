@@ -3,7 +3,7 @@ import type {
   DeliveryLimitedSeatStatus,
   ModelSelection,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** One limited-seat notice in words, with what its one action does. */
@@ -27,7 +27,7 @@ export function limitedSeatNoticeViews(
     /** A reset time as the banner beside it writes one; null leaves the time out. */
     readonly formatReset: (resetAt: string) => string | null;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<LimitedSeatNoticeView> {
   if (status === null || status.policy === null) return [];
   return status.notices.map((notice) => {

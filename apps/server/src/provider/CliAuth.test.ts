@@ -159,12 +159,9 @@ describe("CliAuth", () => {
           onSettled: Ref.update(order, (steps) => [...steps, "refreshed"]),
         },
         (controller) =>
-          controller.logout(Ref.update(order, (steps) => [...steps, "stopped"])).pipe(
-            Effect.map((published) => ({ published, steps: undefined })),
-            Effect.flatMap((result) =>
-              Ref.get(order).pipe(Effect.map((steps) => ({ ...result, steps }))),
-            ),
-          ),
+          controller
+            .logout(Ref.update(order, (steps) => [...steps, "stopped"]))
+            .pipe(Effect.zipWith(Ref.get(order), (published, steps) => ({ published, steps }))),
       );
 
       expect(state.steps).toEqual(["stopped", "cleared", "refreshed"]);

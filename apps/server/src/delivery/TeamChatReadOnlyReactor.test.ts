@@ -18,7 +18,7 @@ const parentId = ThreadId.make("team-parent");
 const childId = ThreadId.make("team-child");
 
 function setup({
-  access = undefined as "approval-required" | "full-access" | undefined,
+  access = undefined as "read-only" | "approval-required" | "full-access" | undefined,
   /** The researcher's own access, over the conversation's. */
   seatAccess = undefined as "read-only" | "full-access" | undefined,
   participant = true,
@@ -80,7 +80,7 @@ const request = (kind: string, status = "pending", supportsFeedback = true) =>
 
 it.effect("declines what a read-only participant asks to change, and nothing else", () =>
   Effect.gen(function* () {
-    const readOnly = setup();
+    const readOnly = setup({ access: "read-only" });
     const reactor = yield* readOnly.reactor;
     yield* reactor.handle(request("command"));
     expect(readOnly.dispatched).toMatchObject([
@@ -107,6 +107,7 @@ it.effect("declines what a read-only participant asks to change, and nothing els
 
     // A conversation that chose an access answers its own requests.
     for (const chosen of [
+      setup(),
       setup({ access: "approval-required" }),
       setup({ access: "full-access" }),
     ]) {
@@ -118,7 +119,7 @@ it.effect("declines what a read-only participant asks to change, and nothing els
     const held = setup({ access: "full-access", seatAccess: "read-only" });
     yield* (yield* held.reactor).handle(request("file-change"));
     expect(held.dispatched).toMatchObject([{ decision: "decline" }]);
-    const lifted = setup({ seatAccess: "full-access" });
+    const lifted = setup({ access: "read-only", seatAccess: "full-access" });
     yield* (yield* lifted.reactor).handle(request("file-change"));
     expect(lifted.dispatched).toEqual([]);
 

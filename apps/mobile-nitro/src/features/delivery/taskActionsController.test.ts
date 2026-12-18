@@ -1,7 +1,7 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import type { DeliveryRequest } from "@t3tools/client-runtime/delivery/task-actions";
 import { AtomRegistry } from "effect/reactivity";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import { type ActResult, createTaskActions, type TaskActionsUi } from "./taskActionsController.ts";
 import { releaseTaskAction, taskActionStateAtom } from "./taskActionState.ts";
@@ -58,7 +58,7 @@ function harness(input: {
       card: { id: "t1", ...input.card },
     })!,
     gate: () => gate,
-    m: mFallback,
+    m: mSource,
     ui,
     person: { saved: () => "Sam", save: async () => {} },
     act: async (request) => {

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off globalJsonInEffect:off - Drives a real engine process over HTTP; the raw calls are the evidence.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- Drives a real engine process over HTTP; the raw calls are the evidence.
 // BoardTaskThreads against a real delivery engine, not the scratch one of
 // boardThreadEngine.testkit.ts. Skipped unless T3_BOARD_THREAD_ENGINE_ROOT names a checkout of
 // the engine (Operation-PaperClip) that serves the task-to-thread contract; last validated at
