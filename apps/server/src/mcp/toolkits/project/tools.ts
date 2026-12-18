@@ -45,6 +45,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { BoardPreparation } from "../../../peer/boardCandidate.ts";
 
 const shared = {
   success: Project,
@@ -88,7 +89,11 @@ const ProjectReadTool = Tool.make("t3_project_read", {
       }),
     ),
   }),
-  success: Schema.Struct({ ...Project.fields, boardReady: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.Struct({
+    ...Project.fields,
+    boardReady: Schema.optionalKey(Schema.Boolean),
+    boardTransfer: Schema.optionalKey(Schema.Boolean),
+  }),
   dependencies: [...shared.dependencies, GitVcsDriver.GitVcsDriver],
 })
   .annotate(Tool.Readonly, true)
@@ -214,6 +219,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    boardPreparation: Schema.optional(BoardPreparation),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),

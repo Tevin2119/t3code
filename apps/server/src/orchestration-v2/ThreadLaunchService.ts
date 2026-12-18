@@ -108,6 +108,7 @@ export interface ThreadLaunchInitialMessage {
 }
 
 export interface ThreadLaunchInput {
+  readonly prepareBoardDependencies?: boolean;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
@@ -151,6 +152,7 @@ type PreparationInput = Pick<
   | "workspaceStrategy"
   | "initialMessage"
   | "linkOrigin"
+  | "prepareBoardDependencies"
   | "projectCheckStartedAt"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
@@ -1201,6 +1203,12 @@ const make = Effect.gen(function* () {
                 projectId: input.projectId,
                 projectCwd: project.workspaceRoot,
                 worktreePath,
+                ...(input.prepareBoardDependencies &&
+                (yield* fileSystem
+                  .exists(path.join(worktreePath, "pnpm-lock.yaml"))
+                  .pipe(Effect.orElseSucceed(() => false)))
+                  ? { preparePnpm: true }
+                  : {}),
                 canWriteCommand: projectCommandsNow.pipe(
                   Effect.map((policy) => policy === "permitted"),
                 ),

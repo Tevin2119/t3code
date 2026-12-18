@@ -68,6 +68,7 @@ export type ProjectSetupScriptRunnerResult =
   | ProjectSetupScriptRunnerResultStarted;
 
 export interface ProjectSetupScriptRunnerInput {
+  readonly preparePnpm?: boolean;
   readonly threadId: string;
   readonly projectId?: string;
   readonly projectCwd?: string;
@@ -529,7 +530,18 @@ export const make = Effect.gen(function* () {
     const trigger = input.trigger ?? "setup";
     const scripts = resolveProjectScripts(settings, project);
     const script =
-      trigger === "settle" ? settleProjectScript(scripts) : setupProjectScript(scripts);
+      trigger === "settle"
+        ? settleProjectScript(scripts)
+        : (setupProjectScript(scripts) ??
+          (input.preparePnpm
+            ? {
+                id: "board-pnpm",
+                name: "Install board dependencies",
+                command: "pnpm install --frozen-lockfile --ignore-scripts",
+                async: false,
+                stopOnSettle: false,
+              }
+            : undefined));
     if (!script) {
       return {
         status: "no-script",
