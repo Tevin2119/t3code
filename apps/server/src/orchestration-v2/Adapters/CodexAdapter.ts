@@ -1801,13 +1801,32 @@ const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
 ]);
 const CODEX_DIRECT_ONLY_T3_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS];
 
-/** A team-bound thread's delivery servers, keyed as Codex config overrides. */
-function deliveryMcpServerOverrides(threadId: ThreadId): Record<string, Schema.Json> {
+/**
+ * A delivery server keeps its name unless that is taken. Codex merges an `mcp_servers.<name>`
+ * override into the config.toml entry of that name, and a url entry merged with a command
+ * fails the thread start. A taken name is prefixed, as the PaperClip engine does for its seats.
+ */
+function codexDeliveryMcpServerName(name: string, taken: ReadonlySet<string>): string {
+  let candidate = name;
+  while (taken.has(candidate)) candidate = `pm-${candidate}`;
+  return candidate;
+}
+
+/**
+ * A team-bound thread's delivery servers, keyed as Codex config overrides. `taken` holds the
+ * names Codex's config and T3's own overrides already use; no delivery server shares one.
+ */
+function deliveryMcpServerOverrides(
+  threadId: ThreadId,
+  taken: ReadonlySet<string>,
+): Record<string, Schema.Json> {
+  const used = new Set(taken);
   return Object.fromEntries(
-    Object.entries(DeliveryThreadSession.deliveryStdioServers(threadId)).map(([name, server]) => [
-      `mcp_servers.${name}`,
-      server,
-    ]),
+    Object.entries(DeliveryThreadSession.deliveryStdioServers(threadId)).map(([name, server]) => {
+      const serverName = codexDeliveryMcpServerName(name, used);
+      used.add(serverName);
+      return [`mcp_servers.${serverName}`, server];
+    }),
   );
 }
 
@@ -1878,7 +1897,17 @@ export function codexThreadRuntimeParams(input: {
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpServerConfig: Record<string, Schema.Json> = {
     // Each server overrides only its own key so launch-argument MCP servers survive.
-    ...(input.threadId === null ? {} : deliveryMcpServerOverrides(input.threadId)),
+    ...(input.threadId === null
+      ? {}
+      : deliveryMcpServerOverrides(
+          input.threadId,
+          new Set([
+            ...(input.mcpServerNames?.all ?? []),
+            ...(t3Server === undefined
+              ? []
+              : [...tools.servers.map((server) => server.name), ...CODEX_T3_MCP_SERVERS]),
+          ]),
+        )),
     ...(t3Server === undefined
       ? {}
       : {
