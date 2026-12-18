@@ -1057,7 +1057,8 @@ it.effect(
           DeliveryService.DeliveryService,
           Effect.map(DeliveryService.DeliveryService, (service) => ({
             ...service,
-            readLinked: ((check: unknown, folder?: string) => {
+            readLinked: ((check: unknown, folder?: string, base?: string) => {
+              expect(base).toBeDefined();
               expect(folder).toBe(repo);
               expect(check).toMatchObject({
                 operation: "discover",
@@ -1068,7 +1069,7 @@ it.effect(
               });
               return Effect.succeed({
                 preflight: "ready",
-                boards: [{ id: "app", branch: "main" }],
+                boards: [{ id: "peer-local", branch: "main" }],
               });
             }) as DeliveryService.DeliveryService["Service"]["readLinked"],
           })),

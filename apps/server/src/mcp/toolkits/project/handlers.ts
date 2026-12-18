@@ -350,12 +350,9 @@ const sharedBoardReady = Effect.fn("project.sharedBoardReady")(function* (
     return false;
   const { board, team, base } = check;
   const ready = yield* delivery.value
-    .readLinked({ operation: "discover", board, team, fresh: true, preflight: true }, root)
+    .readLinked({ operation: "discover", board, team, fresh: true, preflight: true }, root, base)
     .pipe(Effect.orElseSucceed(() => null));
-  if (
-    ready?.preflight !== "ready" ||
-    !ready.boards.some((row) => row.id === board && row.branch === base)
-  )
+  if (ready?.preflight !== "ready" || ready.boards.length !== 1 || ready.boards[0]?.branch !== base)
     return false;
   return true;
 });

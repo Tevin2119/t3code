@@ -648,6 +648,72 @@ describe("linked owner discovery", () => {
     },
   );
 
+  it.effect("only placement resolves one shared board by local repository and branch", () => {
+    const fake = linkedDiscoveryEngine();
+    const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    const other = { id: "other", repository: "repo", base: "master" };
+    const share = (base: string) => {
+      fake.replies = {
+        ...fake.replies,
+        "/api/delivery": {
+          ...inventory,
+          boards: [...inventory.boards, { ...other, base }, { ...other, id: "private" }],
+        },
+        "/api/linked/boards": {
+          boards: ["work", "other"].map((id) => ({
+            ...sharedBoard,
+            id,
+            counts: { tasks: 0, questions: 0, waitingOnYou: 0 },
+          })),
+        },
+      };
+    };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const input = {
+        operation: "discover" as const,
+        board: "owner-id",
+        team: "development",
+        fresh: true,
+        preflight: true,
+      };
+      share("release");
+      const limited = yield* service
+        .readLinked(input, REPO, "master")
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            linkedScope("read-only"),
+          ),
+        );
+      expect(limited.preflight).toBe("blocked");
+      expect((yield* service.readLinked(input, REPO)).preflight).toBe("blocked");
+      const result = yield* service.readLinked(input, REPO, "master");
+      expect(result.preflight).toBe("ready");
+      expect(result.boards).toMatchObject([{ id: "work", branch: "master" }]);
+      expect((yield* service.readLinked(input, REPO, "unknown")).preflight).toBe("blocked");
+      expect((yield* service.readLinked(input, "/elsewhere", "master")).preflight).toBe("blocked");
+      expect(
+        (yield* service.readLinked({ ...input, team: "missing" }, REPO, "master")).preflight,
+      ).toBe("blocked");
+      fake.replies = {
+        ...fake.replies,
+        "/api/delivery?board=work": {
+          ...inventory,
+          boards: [{ id: "work", repository: "other-repo", base: "master" }],
+        },
+      };
+      expect((yield* service.readLinked(input, REPO, "master")).preflight).toBe("blocked");
+      share("master");
+      expect((yield* service.readLinked(input, REPO, "master")).diagnostics).toContain(
+        "ambiguous-board",
+      );
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("full-access")),
+      Effect.provide(layer(fake, { prefix: "linked-placement-", environment: discoveryProfile })),
+    );
+  });
+
   it.effect("filters private boards and hidden tasks from the entire observation", () => {
     const fake = linkedDiscoveryEngine();
     const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);

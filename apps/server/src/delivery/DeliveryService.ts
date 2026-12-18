@@ -414,6 +414,7 @@ export class DeliveryService extends Context.Service<
     readonly readLinked: <K extends LinkedDeliveryRead["operation"]>(
       input: Extract<LinkedDeliveryRead, { operation: K }>,
       preflightFolder?: string,
+      placementBase?: string,
     ) => Effect.Effect<LinkedData<K>, DeliveryError>;
     /** Null when the engine applied the action but answered in a shape this version cannot read. */
     readonly actLinked: <K extends LinkedDeliveryAction["operation"]>(
@@ -1407,12 +1408,13 @@ const make = Effect.fn("DeliveryService.make")(function* (
   const readLinked = Effect.fn("DeliveryService.readLinked")(function* (
     raw: LinkedDeliveryRead,
     preflightFolder?: string,
+    placementBase?: string,
   ) {
     const input = yield* decodeEngine(LinkedDeliveryRead)(raw);
     const taskPath = "taskId" in input ? `tasks/${encodeURIComponent(input.taskId)}` : "";
     switch (input.operation) {
       case "discover":
-        return yield* discoverLinked(input, preflightFolder);
+        return yield* discoverLinked(input, preflightFolder, placementBase);
       case "boards":
         return yield* linkedRequest("GET", "boards").pipe(
           Effect.flatMap(decodeEngine(LinkedDeliveryResults.boards)),
@@ -2035,6 +2037,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
   const discoverLinked = Effect.fn("DeliveryService.discoverLinked")(function* (
     linkedInput: Extract<LinkedDeliveryRead, { operation: "discover" }>,
     preflightFolder?: string,
+    placementBase?: string,
   ) {
     const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
     const caller = Option.getOrUndefined(scope);
@@ -2098,7 +2101,7 @@ const make = Effect.fn("DeliveryService.make")(function* (
                     : Effect.fail(error),
               }),
             );
-      const safeInput = visibleTask ? input : { ...input, task: undefined };
+      let safeInput = visibleTask ? input : { ...input, task: undefined };
       const repositories = yield* read(
         "/api/repositories?discovery=1",
         Discovery.DiscoveryRegistrations,
@@ -2113,7 +2116,40 @@ const make = Effect.fn("DeliveryService.make")(function* (
       const boards = inventory.boards.filter((board) =>
         shared.boards.some((row) => row.id === board.id),
       );
-      const candidates = input.board ? boards.filter((board) => board.id === input.board) : boards;
+      // Only a placement probe can resolve a peer-local board ID. Normal reads stay exact.
+      if (placementBase !== undefined) {
+        if (
+          !preflightFolder ||
+          !input.preflight ||
+          !input.team ||
+          !input.board ||
+          input.task !== undefined ||
+          input.route !== undefined ||
+          input.cards ||
+          caller.client?.access !== "full-access"
+        )
+          return { ...snapshot, diagnostics: ["invalid-request" as const] };
+        const root = normalizeProjectPathForComparison(preflightFolder);
+        const matches = boards.filter((board) => {
+          if (board.base !== placementBase) return false;
+          const path = Discovery.registeredRepository(
+            repositories,
+            board.repository,
+          )?.canonicalPath;
+          return path != null && normalizeProjectPathForComparison(path) === root;
+        });
+        if (matches.length !== 1)
+          return {
+            ...snapshot,
+            diagnostics: [
+              matches.length ? ("ambiguous-board" as const) : ("missing-target" as const),
+            ],
+          };
+        safeInput = { ...safeInput, board: matches[0]!.id };
+      }
+      const candidates = safeInput.board
+        ? boards.filter((board) => board.id === safeInput.board)
+        : boards;
       const selected = candidates.length === 1 ? candidates[0] : undefined;
       let data = inventory;
       if (selected && visibleTask) {
@@ -2141,6 +2177,16 @@ const make = Effect.fn("DeliveryService.make")(function* (
               ...inventory.tracking.filter((row) => row.task?.id === safeInput.task),
             ],
           };
+      }
+      if (placementBase !== undefined) {
+        const current = data.boards.filter((row) => row.id === safeInput.board);
+        if (
+          !selected ||
+          current.length !== 1 ||
+          current[0]?.repository !== selected.repository ||
+          current[0]?.base !== placementBase
+        )
+          return { ...snapshot, diagnostics: ["missing-target" as const] };
       }
       const registration = Discovery.registeredRepository(repositories, selected?.repository);
       if (
@@ -2195,7 +2241,10 @@ const make = Effect.fn("DeliveryService.make")(function* (
           repositories: checked ? repositories : [],
           teams,
           delivery: data,
-          sharedBoards: shared.boards,
+          sharedBoards:
+            placementBase === undefined
+              ? shared.boards
+              : shared.boards.filter((row) => row.id === safeInput.board),
           lanes,
           hiddenTask: !visibleTask,
         },

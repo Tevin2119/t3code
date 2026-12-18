@@ -202,7 +202,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   boardCandidate: Schema.optional(
     Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)).annotate({
       description:
-        "Board threads only. Supply the full candidate commit for a review or test on a load-balanced linked machine. Omit the project and environment. The peer needs the same shared board. T3 can transfer a missing commit.",
+        "Board threads only. Supply the full candidate commit for a review or test on a load-balanced linked machine. Omit the project and environment. The peer needs one shared board for the same repository and branch. T3 can transfer a missing commit.",
     }),
   ),
   isolation: Schema.optional(
