@@ -581,9 +581,17 @@ it.live(
 );
 
 it.live("a plain worktree checkout skips project setup scripts for links below full access", () =>
-  withGitRepo("launch-plain-setup-auth-", ({ repo }) => {
+  withGitRepo("launch-plain-setup-auth-", ({ repo, git }) => {
     const fixture = makeLaunchFixture({ workspaceRoot: repo });
     return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(repo + "/pnpm-lock.yaml", "lockfileVersion: '9.0'");
+      yield* git.execute({ operation: "launch-test", cwd: repo, args: ["add", "pnpm-lock.yaml"] });
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: repo,
+        args: ["commit", "-m", "lockfile"],
+      });
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const limited = yield* launches.launch({
         ...launchInput({
@@ -592,6 +600,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-limited" },
         }),
+        prepareBoardDependencies: true,
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -610,6 +619,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-full" },
         }),
+        prepareBoardDependencies: true,
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -620,6 +630,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
       });
       assert.equal((yield* preparationSettled(full.threadId)).runs[0]?.status, "starting");
       assert.equal(fixture.setupCalls.length, 1);
+      assert.equal(fixture.setupCalls[0]?.preparePnpm, true);
     }).pipe(Effect.provide(fixture.layer));
   }),
 );

@@ -2720,7 +2720,11 @@ it.effect(
               projectId: boxProject,
               boardCheck: { board: "work", base: "main", team: "development", candidate },
             });
-            return Effect.succeed({ id: boxProject, boardReady: id !== "unready" });
+            return Effect.succeed({
+              id: boxProject,
+              boardReady: id !== "unready",
+              boardTransfer: id === "preferred",
+            });
           }
           return Effect.succeed({
             environmentId: id,
@@ -2753,7 +2757,10 @@ it.effect(
             return Effect.succeed(boxProject);
           },
         );
-      expect((yield* pick()).environmentId).toBe("preferred");
+      expect(yield* pick()).toMatchObject({
+        environmentId: "preferred",
+        boardPreparation: { board: "work", team: "development", base: "main", candidate },
+      });
       expect(checked.sort()).toEqual(["busy", "normal", "preferred", "unready"]);
       visibility = "private";
       expect((yield* Effect.result(pick()))._tag).toBe("Failure");

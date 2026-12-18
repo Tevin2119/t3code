@@ -16,6 +16,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { packCandidate } from "./boardCandidate.ts";
+import * as Git from "../vcs/GitVcsDriver.ts";
 import * as ServerConfig from "../config.ts";
 import { boardTaskOfMarker } from "../delivery/boardThreadMarker.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
@@ -52,6 +54,7 @@ const refuse = (message: string) =>
 // The desktop owner, never the agent, chooses which links may take automatic work.
 // A headless or older server has no desktop settings to rely on.
 export const makeBoardPlacement = Effect.gen(function* () {
+  const git = Option.getOrUndefined(yield* Effect.serviceOption(Git.GitVcsDriver));
   const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const paths = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
@@ -174,7 +177,8 @@ export const makeBoardPlacement = Effect.gen(function* () {
           boardCheck: { board: task.board, team, base, candidate },
         },
       );
-      if (!project.boardReady || project.id !== projectId) return null;
+      if ((!project.boardReady && !(project.boardTransfer && git)) || project.id !== projectId)
+        return null;
       const {
         machine,
         environmentId: from,
@@ -195,6 +199,8 @@ export const makeBoardPlacement = Effect.gen(function* () {
         environmentId,
         projectId,
         alwaysOn,
+        ready: project.boardReady,
+        supportsTransfer: project.boardTransfer,
         weight: preferences.loadBalancingWeights[environmentId] ?? 50,
         resources: {
           sampledAt: yield* Clock.currentTimeMillis,
@@ -215,6 +221,14 @@ export const makeBoardPlacement = Effect.gen(function* () {
       { concurrency: 4 },
     );
     const candidates = found.filter((row) => row !== null);
+    const selected = chooseLoadBalancedEnvironment(candidates, yield* Clock.currentTimeMillis);
+    const chosen = candidates.find((item) => item.environmentId === selected);
+    if (!chosen) return yield* refuse("No eligible linked machine can check this candidate.");
+    const transfer = chosen.ready
+      ? undefined
+      : git
+        ? yield* packCandidate(git, fs, projectRoot, base, candidate)
+        : yield* invalid;
     const after = yield* source;
     if (
       after.card.run.id !== before.card.run.id ||
@@ -222,12 +236,13 @@ export const makeBoardPlacement = Effect.gen(function* () {
       after.target.base !== base
     )
       return yield* invalid;
-    const selected = chooseLoadBalancedEnvironment(candidates, yield* Clock.currentTimeMillis);
-    const chosen = candidates.find((item) => item.environmentId === selected);
-    if (!chosen)
-      return yield* refuse(
-        "No eligible linked machine can review this board candidate. The engine did not start a delegate.",
-      );
-    return { ...input.target, environmentId: chosen.environmentId, projectId: chosen.projectId };
+    return {
+      ...input.target,
+      environmentId: chosen.environmentId,
+      projectId: chosen.projectId,
+      boardPreparation: chosen.supportsTransfer
+        ? { board: task.board, team, base, candidate, ...(transfer ? { transfer } : {}) }
+        : undefined,
+    };
   });
 });

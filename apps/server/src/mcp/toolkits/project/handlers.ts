@@ -1,3 +1,4 @@
+import { receiveCandidate, type BoardPreparation } from "../../../peer/boardCandidate.ts";
 import { filterPeerThreadRows } from "../../../delivery/linkedThreadAccess.ts";
 import * as DeliveryService from "../../../delivery/DeliveryService.ts";
 import {
@@ -333,6 +334,31 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );
 
+const sharedBoardReady = Effect.fn("project.sharedBoardReady")(function* (
+  root: string,
+  check: Pick<typeof BoardPreparation.Type, "board" | "team" | "base">,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const delivery = yield* Effect.serviceOption(DeliveryService.DeliveryService);
+  if (
+    scope.client?.linked !== true ||
+    scope.client.access !== "full-access" ||
+    scope.delivery === false ||
+    scope.linkedEnvironments === false ||
+    Option.isNone(delivery)
+  )
+    return false;
+  const { board, team, base } = check;
+  const ready = yield* delivery.value
+    .readLinked({ operation: "discover", board, team, fresh: true, preflight: true }, root)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (
+    ready?.preflight !== "ready" ||
+    !ready.boards.some((row) => row.id === board && row.branch === base)
+  )
+    return false;
+  return true;
+});
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
   (input, { runtimeMode, interactionMode, linkOrigin }) =>
@@ -571,6 +597,28 @@ const launchesThread = McpToolAccess.startsThreads(
               startFromOrigin: projectSettings.newWorktreesStartFromOrigin,
             }
           : requestedStrategy;
+      if (!replaying && input.boardPreparation) {
+        const prep = input.boardPreparation;
+        if (
+          !project ||
+          !linkOrigin ||
+          !input.delegatedFrom ||
+          strategy?.type !== "worktree" ||
+          strategy.startFromOrigin !== false ||
+          strategy.baseRef !== prep.candidate ||
+          !(yield* sharedBoardReady(project.workspaceRoot, prep))
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "The shared board cannot accept this candidate.",
+          });
+        yield* receiveCandidate(
+          yield* GitVcsDriver.GitVcsDriver,
+          yield* FileSystem.FileSystem,
+          project.workspaceRoot,
+          prep,
+        );
+      }
       // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
       if (!replaying && strategy?.type === "worktree")
         yield* ThreadLaunch.ThreadLaunchService.pipe(
@@ -647,6 +695,7 @@ const launchesThread = McpToolAccess.startsThreads(
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
         workspaceStrategy: strategy ?? { type: "root" },
+        ...(input.boardPreparation && !replaying ? { prepareBoardDependencies: true } : {}),
         // A blank message is no message: clients that fill every optional field send "".
         ...(!input.message?.trim() && attachments.length === 0
           ? {}
@@ -900,33 +949,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         });
       const project = (yield* withSavedProjectSettings)(result.value);
       if (!input.boardCheck) return project;
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const delivery = yield* Effect.serviceOption(DeliveryService.DeliveryService);
-      if (
-        scope.client?.linked !== true ||
-        scope.client.access !== "full-access" ||
-        scope.delivery === false ||
-        scope.linkedEnvironments === false ||
-        Option.isNone(delivery)
-      )
+      if (!(yield* sharedBoardReady(project.workspaceRoot, input.boardCheck)))
         return { ...project, boardReady: false };
-      const { board, team, base, candidate } = input.boardCheck;
-      const ready = yield* delivery.value
-        .readLinked(
-          { operation: "discover", board, team, fresh: true, preflight: true },
-          project.workspaceRoot,
-        )
-        .pipe(Effect.orElseSucceed(() => null));
-      if (
-        ready?.preflight !== "ready" ||
-        !ready.boards.some((row) => row.id === board && row.branch === base)
-      )
-        return { ...project, boardReady: false };
+      const { candidate } = input.boardCheck;
       const git = yield* GitVcsDriver.GitVcsDriver;
       const commit = yield* git
         .resolveCommit({ cwd: project.workspaceRoot, revision: candidate })
         .pipe(Effect.orElseSucceed(() => null));
-      return { ...project, boardReady: commit?.commitSha === candidate };
+      return { ...project, boardReady: commit?.commitSha === candidate, boardTransfer: true };
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(

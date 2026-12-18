@@ -1,9 +1,11 @@
+import { packCandidate, receiveCandidate } from "../../../peer/boardCandidate.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  GitRefName,
   EventId,
   ProjectId,
   ProviderDriverKind,
@@ -1071,9 +1073,10 @@ it.effect(
             }) as DeliveryService.DeliveryService["Service"]["readLinked"],
           })),
         ).pipe(Layer.provide(DeliveryService.layerTest));
+        const launched: ThreadLaunch.ThreadLaunchInput[] = [];
         const { projectId, built, call } = yield* clientLaunchHarness({
           runtimeModeCeiling: "full-access",
-          launched: [],
+          launched,
           workspaceRoot: repo,
           linked: true,
           boardDelivery,
@@ -1095,6 +1098,64 @@ it.effect(
         expect((yield* check(commitSha, "other")).at(-1)?.result).toMatchObject({
           boardReady: false,
         });
+
+        const source = yield* fs.makeTempDirectoryScoped();
+        const run = (cwd: string, args: string[]) =>
+          git.execute({ operation: "test.board", cwd, args });
+        yield* run(source, ["clone", "--quiet", repo, "."]);
+        yield* run(source, ["switch", "-c", "candidate"]);
+        yield* fs.writeFileString(source + "/proof.txt", "committed");
+        yield* run(source, ["add", "proof.txt"]);
+        yield* run(source, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "proof"]);
+        const candidate = (yield* git.resolveCommit({ cwd: source, revision: "HEAD" })).commitSha;
+        yield* fs.writeFileString(source + "/proof.txt", "dirty");
+        yield* fs.writeFileString(repo + "/local.txt", "preserve");
+        expect((yield* check(candidate)).at(-1)?.result).toMatchObject({
+          boardReady: false,
+          boardTransfer: true,
+        });
+        const transfer = yield* packCandidate(git, fs, source, "main", candidate);
+        const prepare = { board: "app", team: "development", base: "main", candidate, transfer };
+        expect(
+          (yield* Effect.result(
+            receiveCandidate(git, fs, repo, { ...prepare, candidate: "b".repeat(40) }),
+          ))._tag,
+        ).toBe("Failure");
+        expect((yield* check(candidate)).at(-1)?.result).toMatchObject({ boardReady: false });
+        const launch = (base: string) =>
+          call("t3_thread_launch", {
+            projectId,
+            title: "Review",
+            boardPreparation: { ...prepare, base },
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: GitRefName.make(candidate),
+              startFromOrigin: false,
+            },
+            delegatedFrom: {
+              environmentId: EnvironmentId.make("other"),
+              threadId: ThreadId.make("owner"),
+              title: "Board",
+            },
+          });
+        expect((yield* launch("other")).at(-1)?.result).toMatchObject({
+          code: "capability_denied",
+        });
+        expect(launched).toHaveLength(0);
+        expect((yield* launch("main")).at(-1)?.result).toMatchObject({ projectId });
+        expect(launched[0]).toMatchObject({
+          prepareBoardDependencies: true,
+          workspaceStrategy: { type: "worktree", baseRef: candidate, startFromOrigin: false },
+        });
+        yield* receiveCandidate(git, fs, repo, prepare);
+        expect((yield* check(candidate)).at(-1)?.result).toMatchObject({ boardReady: true });
+        expect((yield* run(repo, ["show", candidate + ":proof.txt"])).stdout.trim()).toBe(
+          "committed",
+        );
+        expect((yield* git.resolveCommit({ cwd: repo, revision: "HEAD" })).commitSha).toBe(
+          commitSha,
+        );
+        expect(yield* fs.readFileString(repo + "/local.txt")).toBe("preserve");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );

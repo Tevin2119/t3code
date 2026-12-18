@@ -428,6 +428,9 @@ const make = Effect.gen(function* () {
         .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
           projectId,
           title,
+          ...("boardPreparation" in target && target.boardPreparation
+            ? { boardPreparation: target.boardPreparation }
+            : {}),
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),

@@ -98,6 +98,7 @@ class FakePtyProcess implements PtyAdapter.PtyProcess {
 }
 
 const makeHarness = Effect.fn(function* (options: {
+  readonly preparePnpm?: boolean;
   readonly canWriteCommand?: Effect.Effect<boolean>;
   readonly command?: string;
   readonly opening?: Deferred.Deferred<void>;
@@ -286,6 +287,7 @@ const makeHarness = Effect.fn(function* (options: {
   );
   const runner = Context.get(context, ProjectSetupScriptRunner.ProjectSetupScriptRunner);
   const start = runner.runForThread({
+    preparePnpm: options.preparePnpm === true,
     threadId,
     worktreePath,
     ...(options.canWriteCommand ? { canWriteCommand: options.canWriteCommand } : {}),
@@ -293,15 +295,18 @@ const makeHarness = Effect.fn(function* (options: {
     project: {
       id: ProjectId.make("project-1"),
       workspaceRoot: projectRoot,
-      scripts: [
-        {
-          id: "setup",
-          name: "Setup",
-          command: options.command ?? "vp i",
-          icon: "configure",
-          runOnWorktreeCreate: true,
-        },
-      ],
+      scripts:
+        options.preparePnpm && !options.command
+          ? []
+          : [
+              {
+                id: "setup",
+                name: "Setup",
+                command: options.command ?? "vp i",
+                icon: "configure",
+                runOnWorktreeCreate: true,
+              },
+            ],
     },
   });
   const emitOutput = (data: string) =>
@@ -372,6 +377,21 @@ const setup = Effect.fn(function* (
 });
 
 describe("ProjectSetupScriptRunner", () => {
+  it.effect("prepares board dependencies synchronously unless a setup script exists", () =>
+    Effect.gen(function* () {
+      const fallback = yield* makeHarness({ preparePnpm: true });
+      expect(yield* fallback.start).toMatchObject({
+        status: "started",
+        scriptCommand: "pnpm install --frozen-lockfile --ignore-scripts",
+        async: false,
+      });
+      const configured = yield* makeHarness({ preparePnpm: true, command: "custom-setup" });
+      expect(yield* configured.start).toMatchObject({
+        status: "started",
+        scriptCommand: "custom-setup",
+      });
+    }),
+  );
   it.effect("writes immediately when the spawned fallback is PowerShell", () =>
     Effect.gen(function* () {
       const { writes } = yield* setup({
