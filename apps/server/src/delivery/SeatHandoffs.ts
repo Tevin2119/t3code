@@ -248,6 +248,9 @@ const make = Effect.gen(function* () {
 
   const findThread = Effect.fn("SeatHandoffs.findThread")((threadId: ThreadId) =>
     threads.getThreadShell(threadId).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("Could not read the thread's lineage.", { cause }),
+      ),
       Effect.mapError(
         () =>
           new OrchestratorMcpFailure({

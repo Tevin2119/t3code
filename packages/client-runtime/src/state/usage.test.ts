@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import { refreshUsage, refreshUsageLimits } from "./usage.ts";
+import { selectEnvironmentUsage, type EnvironmentUsageStatus } from "./usageSelection.ts";
 
 const input = {
   sinceDay: UsageDay.make("2026-09-05"),
@@ -69,6 +70,7 @@ function harness(ids = ["a"], modelFilters: Record<string, UsageModelFilter> = {
         requested.push(target);
         return get(target.environmentId).query;
       },
+      holdUsageSummary: (_registry, _target, run) => run(() => {}),
       usageModelFilterAtom: (environmentId: EnvironmentId) =>
         Atom.make<UsageModelFilter | undefined>(modelFilters[environmentId]),
       refreshUsageRates: {
@@ -155,4 +157,63 @@ describe("limits refresh cooldown", () => {
     expect(newCheck).toHaveBeenCalledTimes(1);
     expect(otherManual).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the selected environment's accounts when filtering native usage", () => {
+  const bucket = {
+    day: input.sinceDay,
+    provider: "opencode",
+    model: "glm",
+    modelProvider: "zai",
+    modelProviderSource: "recorded",
+    totals: {
+      uncachedInputTokens: 1,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+    },
+    costUsd: 1,
+    cacheSavingsUsd: 0,
+    costSource: "modelPriced",
+    records: 1,
+    unpricedRecords: 0,
+    sessions: 1,
+  } as const;
+  const source: EnvironmentUsageStatus = {
+    environmentId: EnvironmentId.make("owner"),
+    label: "Owner",
+    pinned: false,
+    isPending: false,
+    canReadDiagnostics: true,
+    accessRequests: [],
+    isConnected: true,
+    error: null,
+    accounts: { Team: { members: [{ harness: "opencode", modelProvider: "zai" }] } },
+    summary: {
+      ...summary,
+      buckets: [bucket, { ...bucket, modelProvider: "another" }],
+      sources: [
+        {
+          fingerprint: {
+            hostId: "mac",
+            provider: "opencode",
+            resolvedHomePath: "/opencode",
+            volumeId: "mac",
+          },
+          status: "ok",
+          scannedFiles: 1,
+          skippedFiles: 0,
+          malformedRecords: 0,
+          distinctSessions: 1,
+          message: null,
+        },
+      ],
+    },
+  };
+  const selection = selectEnvironmentUsage([source], null, new Set(), {
+    accounts: new Set(["Team"]),
+  });
+  expect(selection.all.accounts).toHaveLength(2);
+  expect(selection.merged.accounts.map((row) => row.account)).toEqual(["Team"]);
 });

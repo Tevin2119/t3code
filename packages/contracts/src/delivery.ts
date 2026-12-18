@@ -30,8 +30,8 @@ const DeliveryLineupSettings = {
   critique: Schema.optional(Schema.Literals(["first", "always", "never"])),
   /** When a seat is limited. Absent means swap automatically. Read at the start of each turn. */
   limitedSeat: Schema.optional(DeliveryLimitedSeatPolicy),
-  /** The access participants run with. Absent means read-only: what would change something is declined. */
-  access: Schema.optional(Schema.Literals(["approval-required", "full-access"])),
+  /** The access participants run with. Omitted access defaults to full access. */
+  access: Schema.optional(Schema.Literals(["read-only", "approval-required", "full-access"])),
   /** The team participants take their roles from, when the conversation itself is bound to none. */
   team: Schema.optional(TrimmedNonEmptyString),
 };
@@ -53,11 +53,12 @@ export const DeliveryThreadLineup = Schema.Struct({
 });
 export type DeliveryThreadLineup = typeof DeliveryThreadLineup.Type;
 
-/** The access one seat joins with: its own, else the conversation's, else read-only. */
+/** The access one seat joins with: its own, else the conversation's, else full access. */
 export const deliveryParticipantAccess = (
   lineup: Pick<DeliveryOrchestrationConfig, "access" | "participants">,
   seat: string,
-) => lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "read-only";
+) =>
+  lineup.participants.find((item) => item.seat === seat)?.access ?? lineup.access ?? "full-access";
 
 export const deliveryLimitedSeatPolicy = (
   lineup: Pick<DeliveryOrchestrationConfig, "limitedSeat">,

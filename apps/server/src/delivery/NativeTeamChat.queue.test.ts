@@ -22,8 +22,8 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -33,11 +33,11 @@ const runSelection = { instanceId, model: "test-model" };
 
 const teamQueueHarness = Effect.fn("teamQueueHarness")(function* (name: string) {
   const cwd = yield* checkpointWorkspace(name);
-  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const started: ProviderAdapter.ProviderAdapterTurnInput[] = [];
   const steered: string[] = [];
-  const capabilities = CodexProviderCapabilitiesV2;
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const capabilities = CodexProviderCapabilities;
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilities),
@@ -46,7 +46,7 @@ const teamQueueHarness = Effect.fn("teamQueueHarness")(function* (name: string) 
       Effect.gen(function* () {
         const now = yield* DateTime.now;
         const turnUpdated = (
-          turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+          turn: ProviderAdapter.ProviderAdapterTurnInput,
           status: "running" | "interrupted",
         ) =>
           Queue.offer(events, {
@@ -68,7 +68,7 @@ const teamQueueHarness = Effect.fn("teamQueueHarness")(function* (name: string) 
               completedAt: status === "running" ? null : now,
             },
           });
-        const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        const startTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
             yield* turnUpdated(turn, "running");

@@ -4,12 +4,10 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
-import { m } from "./i18n/messages";
 import { resolveStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -30,6 +28,7 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  "subagents",
   "issue",
   "thread",
   "linked-thread",
@@ -95,6 +94,7 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
+  | { id: "subagents"; kind: "subagents" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -191,6 +191,8 @@ export interface ThreadRightPanelState {
   dismissedDeviceSurfaceIds?: string[];
   maximized?: true;
   proactiveDiffTurnId?: RunId;
+  proactiveSubagentsKey?: string;
+  proactivePullRequestsKey?: string;
 }
 
 export interface ThreadPanelVisibility {
@@ -214,7 +216,14 @@ interface RightPanelStoreState {
   openProactive: (
     ref: ScopedThreadRef,
     request:
-      | Extract<RightPanelSurface, { kind: "pull-request" | "pull-requests" }>
+      | Extract<RightPanelSurface, { kind: "pull-request" }>
+      | (Extract<RightPanelSurface, { kind: "pull-requests" }> & { key?: string })
+      | {
+          kind: "subagents";
+          key: string;
+          /** The active thread tab shows no composer (read-only, or hidden by a pop-out), so it yields like any other tab. */
+          activeThreadYields?: boolean;
+        }
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
@@ -232,7 +241,12 @@ interface RightPanelStoreState {
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
-  renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
+  /** Drops a powered-off device's tab from every thread, so an agent can still open it again. */
+  closeStoppedDevice: (
+    environmentId: string,
+    device: Pick<DeviceTabTarget, "hostId" | "deviceId">,
+  ) => void;
+  renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string, fallback: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (
     ref: ScopedThreadRef,
@@ -316,14 +330,7 @@ interface RightPanelStoreState {
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
   setMaximized: (ref: ScopedThreadRef, maximized: boolean) => void;
-  toggleVisibility: (ref: ScopedThreadRef) => void;
-  toggle: (
-    ref: ScopedThreadRef,
-    kind: Exclude<
-      RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
-    >,
-  ) => void;
+  toggleVisibility: (ref: ScopedThreadRef, inPopout?: boolean) => void;
   /** `fallback` is what the thread shows with no stored choice, as its readers select it. */
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
@@ -381,6 +388,8 @@ const singletonSurface = (
       return { id: "files", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
+    case "subagents":
+      return { id: "subagents", kind };
     case "device":
       return { id: "device", kind };
     case "task-evidence":
@@ -534,6 +543,9 @@ const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
   return rest;
 };
 
+const deviceSurfaceId = (device: Pick<DeviceTabTarget, "hostId" | "deviceId">) =>
+  `device:${encodeURIComponent(device.hostId)}:${encodeURIComponent(device.deviceId)}` as const;
+
 const upsertSurface = (
   current: ThreadRightPanelState,
   surface: RightPanelSurface,
@@ -559,7 +571,9 @@ const updateThreadStateMap = (
     next.activeSurfaceId === null &&
     next.surfaces.length === 0 &&
     !next.dismissedDeviceSurfaceIds?.length &&
-    next.proactiveDiffTurnId === undefined
+    next.proactiveDiffTurnId === undefined &&
+    next.proactiveSubagentsKey === undefined &&
+    next.proactivePullRequestsKey === undefined
   ) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
@@ -673,8 +687,8 @@ const userActionOnThread = (
   threadKey: string,
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
   closesView: boolean,
-): Partial<RightPanelStoreState> => ({
-  ...updateThread(state, threadKey, (current) => {
+): Partial<RightPanelStoreState> => {
+  const updated = updateThread(state, threadKey, (current) => {
     const next = updater(current);
     if (next === current) return current;
     const removedDevices = current.surfaces.filter(
@@ -691,20 +705,56 @@ const userActionOnThread = (
         ]),
       ],
     };
-  }),
-  userActionRevisionByThreadKey: {
-    ...state.userActionRevisionByThreadKey,
-    [threadKey]: (state.userActionRevisionByThreadKey[threadKey] ?? 0) + 1,
-  },
-  ...(closesView
-    ? {
-        closeRevisionByThreadKey: {
-          ...state.closeRevisionByThreadKey,
-          [threadKey]: (state.closeRevisionByThreadKey[threadKey] ?? 0) + 1,
-        },
-      }
-    : {}),
-});
+  });
+  const nextThread = updated.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
+  const threadPanelVisibilityByThreadKey =
+    nextThread.isOpen && !closesView
+      ? updateThreadPanelVisibilityMap(
+          updated.threadPanelVisibilityByThreadKey,
+          threadKey,
+          (visibility) =>
+            visibility.popoverOpen ? { ...visibility, popoverOpen: false } : visibility,
+        )
+      : updated.threadPanelVisibilityByThreadKey;
+  return {
+    byThreadKey: updated.byThreadKey,
+    threadPanelVisibilityByThreadKey,
+    userActionRevisionByThreadKey: {
+      ...state.userActionRevisionByThreadKey,
+      [threadKey]: (state.userActionRevisionByThreadKey[threadKey] ?? 0) + 1,
+    },
+    ...(closesView
+      ? {
+          closeRevisionByThreadKey: {
+            ...state.closeRevisionByThreadKey,
+            [threadKey]: (state.closeRevisionByThreadKey[threadKey] ?? 0) + 1,
+          },
+        }
+      : {}),
+  };
+};
+
+const withoutSurfaces = (
+  current: ThreadRightPanelState,
+  closing: ReadonlySet<string>,
+): ThreadRightPanelState => {
+  const surfaces = current.surfaces.filter((surface) => !closing.has(surface.id));
+  if (surfaces.length === current.surfaces.length) return current;
+  let activeSurfaceId = current.activeSurfaceId;
+  if (activeSurfaceId !== null && closing.has(activeSurfaceId)) {
+    const activeIndex = current.surfaces.findIndex((surface) => surface.id === activeSurfaceId);
+    const fallbackIndex = current.surfaces
+      .slice(0, activeIndex)
+      .filter((surface) => !closing.has(surface.id)).length;
+    activeSurfaceId = surfaces[Math.min(fallbackIndex, surfaces.length - 1)]?.id ?? null;
+  }
+  return {
+    ...current,
+    isOpen: surfaces.length > 0 && current.isOpen,
+    surfaces,
+    activeSurfaceId,
+  };
+};
 
 const withoutTerminal = (
   current: ThreadRightPanelState,
@@ -956,6 +1006,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                   ...(typeof validThreadState?.proactiveDiffTurnId === "string"
                     ? { proactiveDiffTurnId: RunId.make(validThreadState.proactiveDiffTurnId) }
                     : {}),
+                  ...(typeof validThreadState?.proactiveSubagentsKey === "string"
+                    ? { proactiveSubagentsKey: validThreadState.proactiveSubagentsKey }
+                    : {}),
+                  ...(typeof validThreadState?.proactivePullRequestsKey === "string"
+                    ? { proactivePullRequestsKey: validThreadState.proactivePullRequestsKey }
+                    : {}),
                   ...(Array.isArray(validThreadState?.dismissedDeviceSurfaceIds)
                     ? {
                         dismissedDeviceSurfaceIds:
@@ -990,6 +1046,26 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
 
 // One counter for every file tab, so a reopened tab never reuses a request a viewer already handled.
 let lastFileRevealRequestId = 0;
+
+function subagentsKeyIds(key: string | undefined): string[] {
+  if (!key) return [];
+  return key.split(",").filter((id) => id.length > 0);
+}
+
+function subagentsKeyAlreadySeen(seenKey: string | undefined, nextKey: string): boolean {
+  const nextIds = subagentsKeyIds(nextKey);
+  if (nextIds.length === 0) return true;
+  const seenIds = new Set(subagentsKeyIds(seenKey).flatMap((entry) => entry.split("|")));
+  // One child's records are `|`-joined; a follow-up adds a record to an entry already offered.
+  return nextIds.every((entry) => entry.split("|").some((id) => seenIds.has(id)));
+}
+
+function mergeSubagentsKeys(seenKey: string | undefined, nextKey: string): string {
+  const merged = new Set(
+    [...subagentsKeyIds(seenKey), ...subagentsKeyIds(nextKey)].flatMap((entry) => entry.split("|")),
+  );
+  return [...merged].sort().join(",");
+}
 
 export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
@@ -1039,22 +1115,51 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               proactiveDiffTurnId: request.turnId,
             }));
           }
-          if (
-            (state.userActionRevisionByThreadKey[threadKey] ?? 0) !== expectedUserActionRevision
-          ) {
-            return state;
+          if (request.kind === "subagents") {
+            const current = selectThreadRightPanelState(state.byThreadKey, ref);
+            if (subagentsKeyAlreadySeen(current.proactiveSubagentsKey, request.key)) {
+              // Keep a seen child's new aliases, so it stays seen once its older records drop out.
+              const merged = mergeSubagentsKeys(current.proactiveSubagentsKey, request.key);
+              if (merged === current.proactiveSubagentsKey) return state;
+              return automaticUpdate(state, threadKey, (thread) => ({
+                ...thread,
+                proactiveSubagentsKey: merged,
+              }));
+            }
+            const alreadyInSurfaces =
+              !activateExisting &&
+              current.isOpen &&
+              current.surfaces.some((entry) => entry.id === "subagents");
+            opened =
+              (state.userActionRevisionByThreadKey[threadKey] ?? 0) ===
+                expectedUserActionRevision && !alreadyInSurfaces;
+            // Activating would unmount a side thread's composer mid-keystroke, so the tab joins behind it.
+            const activate =
+              request.activeThreadYields === true ||
+              !current.isOpen ||
+              current.surfaces.find((entry) => entry.id === current.activeSurfaceId)?.kind !==
+                "thread";
+            // Record the union of offered ids even when refused, so an omitted child shrinking the key does not reopen.
+            return automaticUpdate(state, threadKey, (thread) => ({
+              ...(opened ? upsertSurface(thread, singletonSurface("subagents"), activate) : thread),
+              proactiveSubagentsKey: mergeSubagentsKeys(thread.proactiveSubagentsKey, request.key),
+            }));
           }
+          const current = selectThreadRightPanelState(state.byThreadKey, ref);
+          const offerKey =
+            request.kind === "pull-requests" ? (request.key ?? request.id) : request.id;
+          if (!activateExisting && current.proactivePullRequestsKey === offerKey) return state;
           // Keep an existing PR tab where the user left it when revisiting a thread.
-          if (
-            !activateExisting &&
-            selectThreadRightPanelState(state.byThreadKey, ref).surfaces.some(
-              (entry) => entry.id === request.id,
-            )
-          ) {
-            return state;
-          }
-          opened = true;
-          return automaticUpdate(state, threadKey, (current) => upsertSurface(current, request));
+          opened =
+            (state.userActionRevisionByThreadKey[threadKey] ?? 0) === expectedUserActionRevision &&
+            (activateExisting || !current.surfaces.some((entry) => entry.id === request.id));
+          const surface: RightPanelSurface =
+            request.kind === "pull-requests" ? { id: request.id, kind: request.kind } : request;
+          // Record the offer even when refused, so a revisit does not reopen a closed tab.
+          return automaticUpdate(state, threadKey, (thread) => ({
+            ...(opened ? upsertSurface(thread, surface) : thread),
+            proactivePullRequestsKey: offerKey,
+          }));
         });
         return opened;
       },
@@ -1071,8 +1176,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
-            const id =
-              `device:${encodeURIComponent(target.hostId)}:${encodeURIComponent(target.deviceId)}` as const;
+            const id = deviceSurfaceId(target);
             if (automatic && current.dismissedDeviceSurfaceIds?.includes(id)) return current;
             const surface: RightPanelSurface = { id, kind: "device", target };
             const existing = current.surfaces.find((entry) => entry.id === id);
@@ -1131,7 +1235,19 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      renameDevice: (ref, surfaceId, title) =>
+      closeStoppedDevice: (environmentId, device) => {
+        const closing = new Set([deviceSurfaceId(device)]);
+        set((state) =>
+          Object.keys(state.byThreadKey)
+            .filter((key) => parseScopedThreadKey(key)?.environmentId === environmentId)
+            .reduce<RightPanelStoreData>(
+              (next, key) =>
+                updateThread(next, key, (current) => withoutSurfaces(current, closing)),
+              state,
+            ),
+        );
+      },
+      renameDevice: (ref, surfaceId, title, fallback) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => ({
             ...current,
@@ -1139,10 +1255,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               surface.id === surfaceId && surface.kind === "device"
                 ? {
                     ...surface,
-                    title:
-                      title.trim() ||
-                      surface.target?.name ||
-                      m(msg({ context: "a simulator or emulator" })`Device`),
+                    title: title.trim() || surface.target?.name || fallback,
                   }
                 : surface,
             ),
@@ -1401,26 +1514,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       closeSurfaces: (ref, surfaceIds) => {
         const closing = new Set(surfaceIds);
         set((state) =>
-          closeAction(state, scopedThreadKey(ref), (current) => {
-            const surfaces = current.surfaces.filter((surface) => !closing.has(surface.id));
-            if (surfaces.length === current.surfaces.length) return current;
-            let activeSurfaceId = current.activeSurfaceId;
-            if (activeSurfaceId !== null && closing.has(activeSurfaceId)) {
-              const activeIndex = current.surfaces.findIndex(
-                (surface) => surface.id === activeSurfaceId,
-              );
-              const fallbackIndex = current.surfaces
-                .slice(0, activeIndex)
-                .filter((surface) => !closing.has(surface.id)).length;
-              activeSurfaceId = surfaces[Math.min(fallbackIndex, surfaces.length - 1)]?.id ?? null;
-            }
-            return {
-              ...current,
-              isOpen: surfaces.length > 0 && current.isOpen,
-              surfaces,
-              activeSurfaceId,
-            };
-          }),
+          closeAction(state, scopedThreadKey(ref), (current) => withoutSurfaces(current, closing)),
         );
       },
       closeOtherSurfaces: (ref, surfaceId) =>
@@ -1546,29 +1640,30 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         });
         if (next.byThreadKey !== state.byThreadKey) set(next);
       },
-      reconcileFileSurfaces: (ref, workspaceAvailable) =>
-        set((state) =>
-          automaticUpdate(state, scopedThreadKey(ref), (current) => {
-            if (workspaceAvailable) return current;
-            const surfaces = current.surfaces.filter(
-              (surface) =>
-                surface.kind !== "files" &&
-                (surface.kind !== "file" || surface.attachment !== undefined),
-            );
-            if (surfaces.length === current.surfaces.length) return current;
-            const activeStillExists = surfaces.some(
-              (surface) => surface.id === current.activeSurfaceId,
-            );
-            return {
-              ...current,
-              isOpen: surfaces.length > 0 ? current.isOpen : false,
-              surfaces,
-              activeSurfaceId: activeStillExists
-                ? current.activeSurfaceId
-                : (surfaces.at(-1)?.id ?? null),
-            };
-          }),
-        ),
+      reconcileFileSurfaces: (ref, workspaceAvailable) => {
+        if (workspaceAvailable) return;
+        const state = get();
+        const next = automaticUpdate(state, scopedThreadKey(ref), (current) => {
+          const surfaces = current.surfaces.filter(
+            (surface) =>
+              surface.kind !== "files" &&
+              (surface.kind !== "file" || surface.attachment !== undefined),
+          );
+          if (surfaces.length === current.surfaces.length) return current;
+          const activeStillExists = surfaces.some(
+            (surface) => surface.id === current.activeSurfaceId,
+          );
+          return {
+            ...current,
+            isOpen: surfaces.length > 0 ? current.isOpen : false,
+            surfaces,
+            activeSurfaceId: activeStillExists
+              ? current.activeSurfaceId
+              : (surfaces.at(-1)?.id ?? null),
+          };
+        });
+        if (next.byThreadKey !== state.byThreadKey) set(next);
+      },
       reconcileTerminalSurfaces: (ref, serverIds, snapshotId) => {
         const state = get();
         const threadKey = scopedThreadKey(ref);
@@ -1626,27 +1721,19 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return maximized ? { ...rest, maximized: true } : rest;
           }),
         ),
-      toggleVisibility: (ref) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => ({
-            ...current,
-            isOpen: !current.isOpen,
-          })),
-        ),
-      toggle: (ref, kind) =>
+      toggleVisibility: (ref, inPopout) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
-            const active = current.surfaces.find(
-              (surface) => surface.id === current.activeSurfaceId,
-            );
-            if (current.isOpen && active?.kind === kind) {
-              return { ...current, isOpen: false };
+            // With only hidden tabs, explicitly opening the panel shows the launcher.
+            if (
+              inPopout &&
+              current.activeSurfaceId !== null &&
+              current.surfaces.every(isConversationSurface)
+            ) {
+              const { maximized: _maximized, ...rest } = current;
+              return { ...rest, isOpen: true, activeSurfaceId: null };
             }
-            if (kind === "preview") {
-              const existing = current.surfaces.find((surface) => surface.kind === "preview");
-              return upsertSurface(current, existing ?? browserSurface(null));
-            }
-            return upsertSurface(current, singletonSurface(kind));
+            return { ...current, isOpen: !current.isOpen };
           }),
         ),
       setThreadPanelOpen: (ref, presentation, open, fallback) =>
@@ -1778,6 +1865,27 @@ useRightPanelStore.subscribe((next, previous) => {
   }
 });
 
+function isConversationSurface(surface: RightPanelSurface) {
+  return surface.kind === "thread" || surface.kind === "linked-thread";
+}
+
+/**
+ * A panel as a thread pop-out shows it: without the tabs that hold another conversation. A
+ * pop-out has one conversation, and the stored tabs wait for the thread to return.
+ */
+export function withoutConversationSurfaces(state: ThreadRightPanelState): ThreadRightPanelState {
+  const surfaces = state.surfaces.filter((surface) => !isConversationSurface(surface));
+  if (surfaces.length === state.surfaces.length) return state;
+  if (
+    state.activeSurfaceId === null ||
+    surfaces.some((surface) => surface.id === state.activeSurfaceId)
+  ) {
+    return { ...state, surfaces };
+  }
+  const fallback = surfaces[0];
+  return fallback ? { ...state, surfaces, activeSurfaceId: fallback.id } : EMPTY_THREAD_STATE;
+}
+
 export function selectThreadRightPanelState(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
@@ -1811,6 +1919,20 @@ export function shownRightPanelState(
   };
   shownStates.set(state, shown);
   return shown;
+}
+
+/**
+ * A thread's panel as its view shows it, and the tab in front. A hook so the chat view gets values
+ * React Compiler treats as settled; derived in the view, they cost it most of its memoization.
+ */
+export function useShownRightPanelState(ref: ScopedThreadRef | null, boardTaskInView: boolean) {
+  const saved = useRightPanelStore((state) => selectThreadRightPanelState(state.byThreadKey, ref));
+  const rightPanelState = shownRightPanelState(saved, boardTaskInView);
+  const activeRightPanelSurface = rightPanelState.isOpen
+    ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
+      null)
+    : null;
+  return { rightPanelState, activeRightPanelSurface };
 }
 
 /** Where a move to `toIndex` among the shown tabs lands among the saved ones. */

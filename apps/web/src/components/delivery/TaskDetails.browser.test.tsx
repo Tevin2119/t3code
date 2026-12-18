@@ -8,19 +8,55 @@ import { render } from "../../../test/render";
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { BoardTaskContext, type BoardTask } from "./BoardTaskContext";
 import { TaskDetailsItem } from "./TaskDetails";
+import { additionalFiledTasks } from "./relatedTaskGroups";
 import { TaskLineage } from "./TaskLineage";
 
+const save = vi.hoisted(() => vi.fn());
+const providers = vi.hoisted(() => ({
+  codex: "codex",
+  claudeAgent: "claude",
+  opencode: "opencode",
+  pi: "pi",
+  kimi: "kimi",
+  hermes: "hermes",
+  deepseek: "dsh",
+  antigravity: "agy",
+}));
 vi.mock(import("../../state/delivery"), async (importOriginal) => ({
   ...(await importOriginal()),
   usePersonName: () => "Sam",
-  useDeliveryAct: () => vi.fn(),
+  useDeliveryAct: () => save,
   useDeliveryRead: () =>
     ({ body: [], error: null, isPending: false, readAt: null, refresh: () => {} }) as never,
 }));
-vi.mock("./SeatSettingsPanel", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./SeatSettingsPanel")>()),
-  useSeatCatalog: () => ({ entries: [], providers: [], options: {} }),
-  SeatSettingsPanel: () => null,
+vi.mock("../../providerInstances", async (original) => ({
+  ...(await original<typeof import("../../providerInstances")>()),
+  deriveProviderInstanceEntries: () =>
+    Object.keys(providers).map((driverKind) => ({
+      driverKind,
+      instanceId: driverKind,
+      displayName: driverKind,
+      snapshot: { driver: driverKind, instanceId: driverKind, enabled: true, installed: true },
+      enabled: true,
+      isDefault: true,
+      isAvailable: true,
+      installed: true,
+      models: [],
+    })),
+}));
+vi.mock("../chat/ProviderModelPicker", () => ({
+  ProviderModelPicker: (props: {
+    instanceEntries: { instanceId: string }[];
+    onInstanceModelChange: (id: string, model: string) => void;
+  }) =>
+    props.instanceEntries.map(({ instanceId }) => (
+      <button
+        key={instanceId}
+        onClick={() => props.onInstanceModelChange(instanceId, "test-model")}
+      >
+        Choose {instanceId}
+      </button>
+    )),
 }));
 vi.mock("../ThreadHoverCard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ThreadHoverCard")>()),
@@ -163,4 +199,56 @@ it("lists the seats, the source and the related tasks as lineage rows", async ()
   expect(source?.querySelector("li")?.textContent).toContain("The conversation it came from");
   // A seat with a conversation is a row of its own, before the source and the tasks.
   expect(screen.container.querySelector("[data-task-seat='builder']")).not.toBeNull();
+});
+
+it.each(Object.entries(providers))(
+  "saves %s and rolls back a rejected switch",
+  async (driver, harness) => {
+    save.mockReset().mockResolvedValue({ ok: true });
+    const value = board({
+      task: task({
+        settings: [
+          {
+            seat: "builder",
+            title: "Builder",
+            harness: "unconfigured",
+            now: { harness: "unconfigured", model: "old", active: "off" },
+            may: { harness: Object.values(providers), model: true },
+            byHarness: { [harness]: { model: true } },
+          },
+        ],
+      }),
+    });
+    await using screen = await render(
+      <BoardTaskContext value={value}>
+        <TaskDetailsItem />
+      </BoardTaskContext>,
+    );
+    await screen.getByRole("button", { name: "Seat settings" }).click();
+    await screen.getByRole("button", { name: `Choose ${driver}` }).click();
+    const choice = { harness, model: "test-model" };
+    expect(save).toHaveBeenLastCalledWith("/api/tasks/t1/edit", {
+      seats: { builder: choice },
+      by: "Sam",
+    });
+    const toggle = screen.getByRole("switch", { name: "Builder takes part" });
+    await toggle.click();
+    expect(save).toHaveBeenLastCalledWith("/api/tasks/t1/edit", {
+      seats: { builder: { ...choice, active: "on" } },
+      by: "Sam",
+    });
+    save.mockResolvedValueOnce({ ok: false, problems: ["The team needs a builder."], why: "" });
+    await toggle.click();
+    await expect.element(screen.getByText("The team needs a builder.")).toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "true");
+  },
+);
+
+it("keeps only new board links when a task thread files nested work", () => {
+  const rows = ["t0", "t1", "t2", "qa", "nested"].map((id) => ({ id }));
+  const current = task({
+    followUps: [{ id: "qa", number: 45, title: "QA", state: "ready", lane: "queue" }],
+  });
+  expect(additionalFiledTasks(rows, current)).toEqual([{ id: "nested" }]);
+  expect(additionalFiledTasks(rows, null)).toBe(rows);
 });

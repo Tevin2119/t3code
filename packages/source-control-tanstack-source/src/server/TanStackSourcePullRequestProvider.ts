@@ -282,7 +282,7 @@ export const make = Effect.gen(function* () {
           : ("unknown" as const),
     autoMergeEnabled: pull.autoMerge != null,
     ...(pull.autoMerge?.method === "merge" || pull.autoMerge?.method === "squash"
-      ? { autoMergeMethod: pull.autoMerge.method }
+      ? ({ autoMergeMethod: pull.autoMerge.method } as const)
       : {}),
   });
 
@@ -365,9 +365,9 @@ export const make = Effect.gen(function* () {
                 Json.SourcePulls,
               );
             },
-            keep: (pull) => input.state !== "merged" || pull.state === "merged",
+            keep: (pull) => input.state === "all" || pull.state === input.state,
           });
-        // The service ends a listing at a page without rows, so a page a filter emptied reads on.
+        // Scan ahead so callers usually get a visible row before they need to request another page.
         let listing = yield* readListing(input.cursor?.resumeAfter);
         for (let scans = 1; listing.items.length === 0 && listing.next !== null; scans++) {
           if (scans >= PAGE_LIMIT) break;

@@ -2512,7 +2512,7 @@ it.effect.each([
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
           Layer.succeed(PeerMcpClient.PeerMcpClient, { call: mockPeers }),
           Layer.mock(PeerLinks.PeerLinks)({
-            enabled: Effect.succeed(true),
+            disabled: undefined,
             actingSessionId: () => Effect.succeed("caller-session"),
             challengeArrival: (sessionId) =>
               Effect.succeed(
@@ -2715,13 +2715,20 @@ describe("DeliveryService", () => {
         expect(result.diagnostics).toEqual(["invalid-request"]);
       }
       for (const board of ["work", "w%6Frk"]) {
-        const refused = yield* Effect.flip(
-          service.act({
-            path: `/api/boards/${board}/tasks`,
-            body: { title: "Bypass confirmation" },
-          }),
-        );
-        expect(refused.reason).toBe("refused");
+        for (const route of [
+          "tasks",
+          "trusted-tasks",
+          "trusted-delivery-tasks",
+          "trusted-thread",
+        ]) {
+          const refused = yield* Effect.flip(
+            service.act({
+              path: `/api/boards/${board}/${route}`,
+              body: { title: "Bypass confirmation" },
+            }),
+          );
+          expect(refused.reason).toBe("refused");
+        }
       }
       expect(fake.requests).toEqual([]);
     }).pipe(Effect.provide(layer(fake, { prefix: "discovery-cards-refused-" })));
@@ -3906,6 +3913,27 @@ describe("DeliveryService", () => {
     }).pipe(
       Effect.provide(
         layer(fake, { prefix: "discovery-caller-interruption-", environment: discoveryProfile }),
+      ),
+    );
+  });
+  it.effect("keeps discovery valid while the board renews its conversation heartbeat", () => {
+    const fake = discoveryEngine();
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const path = "/api/tasks/task-fixture/board-thread/ack";
+      fake.replies = { ...fake.replies, [path]: {} };
+      fake.beforeRequest = (url) =>
+        url.pathname === "/api/teams"
+          ? service
+              .boardThreadAct({ method: "POST", path, body: {} })
+              .pipe(Effect.asVoid, Effect.orDie)
+          : Effect.void;
+      const result = yield* service.discover({ folder: REPO, fresh: true }, ordinaryCaller);
+      expect(result.diagnostics).not.toContain("configuration-changed");
+      expect(result.boards.map((board) => board.id)).toContain("work");
+    }).pipe(
+      Effect.provide(
+        layer(fake, { prefix: "discovery-heartbeat-", environment: discoveryProfile }),
       ),
     );
   });
