@@ -1,116 +1,116 @@
-# Agent skills on every machine
+# PolyMania agent skills
 
-Instructions for a coding agent on any machine that runs this fork. Follow them in order and
-report the result table at the end.
+Use the [versioned pack](../../skills/polymania/README.md) from a reviewed fork checkout.
+The pack contains ten tstack adaptations and a separate PR sweep.
+Use Python 3.9 or later on macOS, Linux or native Windows. Run commands from the fork root.
+On Windows, use the Python script directly from PowerShell. On macOS and Linux, use either shell launcher.
+The shell launchers are the [machine entry point](machines/tstack-sync) and [the canonical launcher](../../scripts/tstack-sync.sh).
+All entry points require the checkout. Retire old standalone copies with the owner's permission.
+The tool never pulls upstream. Review source updates separately.
 
-**Goal:** every coding harness this machine's T3 Code runs (Claude, Codex, OpenCode, Antigravity,
-DeepSeek, Hermes, Kimi, Pi) can see the nine skills from
-[t3dotgg/tstack](https://github.com/t3dotgg/tstack): `council`, `sol-loop`, `full-send`,
-`full-stop`, `file-pr`, `babysit-pr`, `takeover`, `modernize`, `leaving-pr-comments`.
+## Select one profile and one target
 
-This is per-machine setup in the home folder. It changes nothing in this repository; do not commit
-or open a PR for it.
+Check the harness home in the selected T3 provider instance. A provider override takes precedence.
+Do not inspect credentials, dump a process environment or change T3 settings.
+Use `--profile pm` for the machine layout below. Use `--profile default` for standard homes.
+Both ignore provider variables. Use `--profile env` for explicit provider overrides.
+Export the relevant absolute path first. Unset variables use the default column.
 
-## Rules
+Windows uses the signed-in user's USERPROFILE, with HOMEDRIVE and HOMEPATH as the fallback.
+macOS and Linux use HOME. Use the exact spelling of each existing directory.
+On Windows, use absolute local drive paths. Avoid short names, junctions and other reparse points.
+Use lowercase letters, digits and single internal hyphens for new names. Avoid Windows device names and `synced`.
 
-- Change only the skill folders listed below and `~/.local/bin/tstack-sync`. Never touch
-  T3's database, settings, or any `skills/synced` folder (that is Claude.ai's own sync).
-- Never overwrite a skill that is not from tstack. The script marks each folder it copies with a
-  `.tstack` file and skips a same-named folder without one (`SKIP ...`). Report each skip and ask
-  the person: they keep theirs, or install tstack's under another name with
-  `--rename council=tstack-council` (renames the folder and its `name:`).
-- Use real copies, not symlinks. Some harnesses skip symlinked skill folders.
-- Do not kill or restart the running T3 server.
+| Target | Default under home | pm under home | Variable for env |
+| --- | --- | --- | --- |
+| claude | .claude/skills | .polymania/claude/skills | CLAUDE_CONFIG_DIR |
+| codex | .codex/skills | .polymania/codex/skills | CODEX_HOME |
+| kimi | .kimi/skills | .polymania/kimi/skills | KIMI_CODE_HOME |
+| hermes | .hermes/skills/tstack | .polymania/hermes/skills/tstack | HERMES_HOME |
+| shared | .agents/skills | .agents/skills | Same home |
+| opencode | .config/opencode/skills | .config/opencode/skills | XDG_CONFIG_HOME |
+| gemini | .gemini/config/skills | .gemini/config/skills | GEMINI_HOME |
 
-## Steps
+Use shared for Pi and DeepSeek. Check shared discovery before adding provider copies.
+Avoid duplicate names across roots. Shared, OpenCode and Gemini can affect multiple profiles.
+Never write to Claude's synced folder. Leave running servers and databases alone.
 
-### 1. Clone the skills
+## Inspect and apply
 
-```bash
-git clone https://github.com/t3dotgg/tstack ~/Projects/tstack   # or git -C ~/Projects/tstack pull
+```sh
+scripts/tstack-sync.sh --profile pm --target codex --dry-run
+scripts/tstack-sync.sh --profile pm --target codex --verify
 ```
 
-### 2. Find the folders T3's harnesses really use
+In PowerShell, use the same options with the Python launcher.
 
-T3's server may run with different config folders than your shell. Read the env of the running
-T3 server process (the one running `bin.ts serve` or the T3 desktop app's server):
-
-```bash
-ps eww -o command= -p <t3-server-pid> | tr ' ' '\n' | grep -E '^(CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_HOME|KIMI_CODE_HOME|HERMES_HOME|PI_CODING_AGENT_DIR|XDG_CONFIG_HOME|HOME)='
+```powershell
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --dry-run
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --verify
 ```
 
-On Linux use `tr '\0' '\n' < /proc/<pid>/environ` instead. Export every variable you found in the
-shell you run step 3 from. Unset ones fall back to defaults (`~/.claude`, `~/.codex`, ...).
+Both commands are read-only. Review the displayed path and every proposed change.
+Verify exits nonzero for missing, outdated, unowned, interrupted or changed copies.
+Dry run permits planned changes. Both reject conflicts and links.
+The tool checks the entire target plan before staging. It preserves unrelated folders.
+It adopts exact pack copies and known upstream trees with no marker or a legacy marker.
+Sync converts CRLF to LF in pack Markdown and license files before installation.
+It also recognizes an exact unmarked copy of the checkout. Live fingerprints include every byte.
+Legacy trees must match a pinned fingerprint, including helper contents and line endings.
+On Windows, writable files count as 0644 and read-only files as 0444.
+Only the writable legacy helper `scripts/pr-wait` counts as 0755 for legacy comparison.
+On macOS and Linux, sync checks the actual permission bits.
+An old marker alone proves nothing. A local change blocks the whole target.
+Keep the local copy or add `--rename council=pm-council` to each planning, apply and verify command.
+A rename changes the folder and front matter. It leaves the original in place.
 
-Also check T3's `settings.json` (in its `userdata` folder) under `providerInstances`: a
-`config.homePath` there overrides the env var for that provider. If one is set, export the
-matching variable with that path.
+After authorization, run the following commands. Record the transaction ID and path.
 
-### 3. Install the sync script and run it
-
-Copy [`scripts/tstack-sync.sh`](../../scripts/tstack-sync.sh) from this repository to
-`~/.local/bin/tstack-sync`, `chmod +x` it, then:
-
-```bash
-tstack-sync --dry-run   # shows each target folder; check they match step 2
-tstack-sync
+```sh
+scripts/tstack-sync.sh --profile pm --target codex --apply
+scripts/tstack-sync.sh --profile pm --target codex --verify
 ```
 
-Where each harness reads skills (what the script writes):
+```powershell
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --apply
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --verify
+```
 
-| Harness         | Folder                                                                   |
-| --------------- | ------------------------------------------------------------------------ |
-| Claude          | `$CLAUDE_CONFIG_DIR/skills`                                              |
-| Codex           | `$CODEX_HOME/skills`                                                     |
-| OpenCode        | `~/.config/opencode/skills`                                              |
-| Antigravity     | `~/.gemini/config/skills`                                                |
-| Hermes          | `$HERMES_HOME/skills/tstack/` (Hermes groups skills in category folders) |
-| Kimi            | `$KIMI_CODE_HOME/skills`                                                 |
-| Pi, plus shared | `~/.agents/skills`                                                       |
-| DeepSeek        | no folder of its own; it sees them through the shared folders            |
+Repeat only for approved targets. Check discovery in a fresh harness session.
+Record the profile, target, pack version, missing names and unverified providers.
+File verification alone cannot prove discovery. Do not launch delegates without authority.
 
-Pi reads both its own `skills` folder and `~/.agents/skills`. Do not copy into Pi's own folder or
-it warns about duplicates. If Kimi warns about duplicates the same way, remove its line from the
-script and delete its copies.
+## Recovery
 
-If `hermes` is installed, confirm with `hermes skills list | grep -E 'council|sol-loop'`.
+Keep editors and other installers idle during replacement. Windows permits one sync process per machine through a named mutex.
+On macOS and Linux, sync locks the home directory.
+It stages all changes on the target filesystem before moving any live folder.
+Each replacement uses two renames. A reader can briefly see a missing folder.
+The tool retains journals and backups in `.tstack-sync/<target>` beside the skills directory.
+A failed swap triggers automatic restoration. After an interruption, use the original profile and target.
 
-### 4. Test every harness through T3
+```sh
+scripts/tstack-sync.sh --profile pm --target codex --recover
+scripts/tstack-sync.sh --profile pm --target codex --rollback "$transaction_id"
+```
 
-Call `orchestrator_capabilities`. For each enabled provider, start one `delegate_task` on its
-cheapest model with this task, in parallel:
+In PowerShell, select only the operation you need. Set `$transaction_id` before rollback.
 
-> Read-only check. Do not read files, search the disk, or run commands, and do not run any skill.
-> From the skills your harness loaded for you in this session (your own available-skills list or
-> system context only), answer: 1) Is a skill named `council` available? 2) `sol-loop`? 3) `full-send`? 4) List every other skill name you can see. 5) Quote the one-line description
-> you were given for `council`, if any. If you cannot see a skills list at all, say exactly that.
-> Reply in at most 12 lines.
+```powershell
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --recover
+py -3 .\scripts\tstack-sync.py --profile pm --target codex --rollback $transaction_id
+```
 
-A pass is `council`, `sol-loop` and `full-send` all present with the description
-"Trigger this if the user says 'council'." Your own harness passes if the skills appear in your
-own skill list.
+Use recovery for an incomplete transaction. Use rollback separately to undo a completed transaction.
+Set `transaction_id` to the recorded 32-character ID. Undo updates in reverse order.
+Recovery preserves incomplete staging folders that have no journal. They never changed live skills.
+If a backup or live copy differs, preserve all files for owner review.
+After restoration, compare with the prior release. Verify against the new release can report pending changes.
+No command prunes backups. Remove them only with authority and the recorded transaction path.
 
-If a child fails before answering (login expired, out of usage), that is a provider problem, not a
-skill problem. Report it as untested with the error; do not count it as a pass.
+## Independent QA
 
-### 5. Report
-
-| Harness | Model | Result                                            |
-| ------- | ----- | ------------------------------------------------- |
-| ...     | ...   | pass / fail (what was missing) / untested (error) |
-
-Plus the folders the script wrote to.
-
-## Keeping it updated
-
-When tstack changes, run `tstack-sync --pull` on each machine. When this guide or the script
-changes, copy the script again.
-
-## What the skills do and when they fire
-
-| Skill                                            | Fires                                                               |
-| ------------------------------------------------ | ------------------------------------------------------------------- |
-| `council`, `sol-loop`, `full-send`               | Only on those words                                                 |
-| `full-stop`                                      | On "full stop", even as an emphatic sentence ending                 |
-| `file-pr`, `babysit-pr`, `takeover`, `modernize` | Automatically when you ask to file, watch, take over or rebase a PR |
-| `leaving-pr-comments`                            | Silently whenever an agent comments on GitHub                       |
+Run `python3 scripts/tstack-sync.test.py` in a review checkout.
+In PowerShell, run `py -3 .\scripts\tstack-sync.test.py` instead.
+The fixtures use temporary homes and a temporary copy of the pack and launchers.
+Check the selected harness separately after any approved installation.
