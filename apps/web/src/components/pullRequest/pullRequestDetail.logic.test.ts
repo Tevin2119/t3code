@@ -1195,8 +1195,9 @@ describe("a promotion's sync pull request conflicts", () => {
 });
 
 describe("shouldLoadPullRequestActivity", () => {
-  it("defers activity while viewing only the guide tab", () => {
+  it("defers activity for tabs that do not use the conversation", () => {
     expect(pullRequestTabUsesActivity("guide")).toBe(false);
+    expect(shouldLoadPullRequestActivity({ activeTab: "artifacts" })).toBe(false);
     expect(
       shouldLoadPullRequestActivity({
         activeTab: "guide",
