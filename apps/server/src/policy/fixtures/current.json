@@ -34,6 +34,7 @@
     "defaultTheme": { "value": "", "locked": true },
     "defaultThemeSetAt": { "value": "", "locked": true },
     "defaultThreadEnvMode": { "value": "worktree", "locked": true },
+    "delivery": { "value": {}, "locked": true },
     "deviceHosts": {
       "value": [{ "kind": "ssh", "id": "mac-1", "label": "Mac 1", "target": "ci@mac-1" }],
       "locked": true
@@ -134,6 +135,7 @@
     "textGenerators": { "value": {}, "locked": true },
     "threadGroupsEnabled": { "value": false, "locked": true },
     "threadTitleInstructions": { "value": "", "locked": true },
+    "usageAccounts": { "value": {}, "locked": true },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },
     "usageModelAliases": { "value": {}, "locked": true },
@@ -169,7 +171,10 @@
         "kiro",
         "pi",
         "muse",
-        "acpRegistry"
+        "acpRegistry",
+        "deepseek",
+        "hermes",
+        "kimi"
       ],
       "instances": {
         "claudeAgent": {
