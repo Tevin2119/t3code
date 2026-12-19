@@ -42,11 +42,21 @@ scripts/tstack-sync.sh --profile pm --target codex --dry-run
 scripts/tstack-sync.sh --profile pm --target codex --verify
 ```
 
-In PowerShell, use the same options with the Python launcher.
+In PowerShell, use the same options with a verified Python executable.
+Do not assume that `py` or `python` works. Some machines lack `py.exe`, and `python` can open the Microsoft Store stub.
+Set `$python` to the full path of an installed Python. Adjust this example for a different version or location.
 
 ```powershell
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --dry-run
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --verify
+$python = "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe"
+& $python --version
+```
+
+Continue only if the command prints Python 3.9 or later. Set `$python` again in each new PowerShell session.
+All PowerShell commands in this guide use it.
+
+```powershell
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --dry-run
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --verify
 ```
 
 Both commands are read-only. Review the displayed path and every proposed change.
@@ -64,7 +74,8 @@ An old marker alone proves nothing. A local change blocks the whole target.
 Keep the local copy or add `--rename council=pm-council` to each planning, apply and verify command.
 A rename changes the folder and front matter. It leaves the original in place.
 
-After authorization, run the following commands. Record the transaction ID and path.
+After authorization, run the following commands. Apply prints `Transaction` and a path when it changes files.
+Record the path. The transaction ID is its final folder name, which has 32 characters.
 
 ```sh
 scripts/tstack-sync.sh --profile pm --target codex --apply
@@ -72,8 +83,8 @@ scripts/tstack-sync.sh --profile pm --target codex --verify
 ```
 
 ```powershell
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --apply
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --verify
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --apply
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --verify
 ```
 
 Repeat only for approved targets. Check discovery in a fresh harness session.
@@ -97,12 +108,12 @@ scripts/tstack-sync.sh --profile pm --target codex --rollback "$transaction_id"
 In PowerShell, select only the operation you need. Set `$transaction_id` before rollback.
 
 ```powershell
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --recover
-py -3 .\scripts\tstack-sync.py --profile pm --target codex --rollback $transaction_id
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --recover
+& $python -B .\scripts\tstack-sync.py --profile pm --target codex --rollback $transaction_id
 ```
 
 Use recovery for an incomplete transaction. Use rollback separately to undo a completed transaction.
-Set `transaction_id` to the recorded 32-character ID. Undo updates in reverse order.
+Set `transaction_id` to the final 32-character ID only. Rollback rejects the full path. Undo updates in reverse order.
 Recovery preserves incomplete staging folders that have no journal. They never changed live skills.
 If a backup or live copy differs, preserve all files for owner review.
 After restoration, compare with the prior release. Verify against the new release can report pending changes.
@@ -111,6 +122,6 @@ No command prunes backups. Remove them only with authority and the recorded tran
 ## Independent QA
 
 Run `python3 scripts/tstack-sync.test.py` in a review checkout.
-In PowerShell, run `py -3 .\scripts\tstack-sync.test.py` instead.
+In PowerShell, run `& $python -B .\scripts\tstack-sync.test.py` instead.
 The fixtures use temporary homes and a temporary copy of the pack and launchers.
 Check the selected harness separately after any approved installation.

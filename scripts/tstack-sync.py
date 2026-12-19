@@ -327,6 +327,9 @@ def sync(args, root):
     directory(state)
     print(args.profile, args.target, root)
     history = list(state.iterdir()) if state.exists() else []
+    # Finder adds this file when someone browses the folder. Links and folders with the name still fail.
+    history = [tx for tx in history
+               if tx.name != ".DS_Store" or not inspect_path(tx, stat.S_ISREG)]
     for tx in history:
         directory(tx)
         require(re.fullmatch("[a-f0-9]{32}", tx.name), "Unknown transaction")

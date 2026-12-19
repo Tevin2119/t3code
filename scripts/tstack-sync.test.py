@@ -241,6 +241,63 @@ class SyncTest(unittest.TestCase):
         self.sync("--rollback", latest.name)
         self.assertEqual(path.read_bytes(), old)
 
+    def transactions(self):
+        return {tx for tx in self.state.iterdir() if tx.name != ".DS_Store"}
+
+    def test_finder_metadata_lifecycle(self):
+        self.state.mkdir(parents=True, mode=0o700)
+        metadata = self.state / ".DS_Store"
+        metadata.write_bytes(b"finder")
+        self.sync("--dry-run")
+        self.sync("--verify", ok=False)
+        self.sync("--apply")
+        self.sync("--verify")
+        first, = self.transactions()
+        path = self.root / "council/SKILL.md"
+        old = path.read_bytes()
+        (self.pack / "skills/council/SKILL.md").write_bytes(old + b"change\n")
+        self.sync("--apply")
+        tx, = self.transactions() - {first}
+        (tx / "complete").unlink()
+        path.parent.rename(tx / "stage/council")
+        self.sync("--apply", ok=False)
+        self.sync("--recover")
+        self.assertEqual(path.read_bytes(), old)
+        self.sync("--apply")
+        latest, = self.transactions() - {first, tx}
+        self.sync("--rollback", latest.name)
+        self.assertEqual(path.read_bytes(), old)
+        self.assertEqual(metadata.read_bytes(), b"finder")
+
+    def test_unsafe_state_entries(self):
+        self.sync("--apply")
+        tx, = self.transactions()
+
+        def snapshot():
+            rows = {}
+            for item in self.home.rglob("*"):
+                info = item.lstat()
+                data = (item.read_bytes() if stat.S_ISREG(info.st_mode) else
+                        os.readlink(item) if stat.S_ISLNK(info.st_mode) else None)
+                rows[item] = info.st_mode, data
+            return rows
+
+        outside = self.home / "outside"
+        outside.write_bytes(b"finder")
+        cases = [(".DS_Store", Path.mkdir), (".ds_store", Path.touch), ("._codex", Path.touch)]
+        if os.name != "nt":
+            cases += [(".DS_Store", lambda item: item.symlink_to(outside)), (".DS_Store", os.mkfifo)]
+        for index, (name, create) in enumerate(cases):
+            with self.subTest(name=name, index=index):
+                self.sync("--verify")
+                entry = self.state / name
+                create(entry)
+                before = snapshot()
+                for mode in (["--verify"], ["--apply"], ["--recover"], ["--rollback", tx.name]):
+                    self.sync(*mode, ok=False)
+                    self.assertEqual(snapshot(), before)
+                entry.rmdir() if entry.is_dir() else entry.unlink()
+
 
 if __name__ == "__main__":
     unittest.main()
