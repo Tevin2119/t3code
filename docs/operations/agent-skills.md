@@ -21,15 +21,15 @@ macOS and Linux use HOME. Use the exact spelling of each existing directory.
 On Windows, use absolute local drive paths. Avoid short names, junctions and other reparse points.
 Use lowercase letters, digits and single internal hyphens for new names. Avoid Windows device names and `synced`.
 
-| Target | Default under home | pm under home | Variable for env |
-| --- | --- | --- | --- |
-| claude | .claude/skills | .polymania/claude/skills | CLAUDE_CONFIG_DIR |
-| codex | .codex/skills | .polymania/codex/skills | CODEX_HOME |
-| kimi | .kimi/skills | .polymania/kimi/skills | KIMI_CODE_HOME |
-| hermes | .hermes/skills/tstack | .polymania/hermes/skills/tstack | HERMES_HOME |
-| shared | .agents/skills | .agents/skills | Same home |
-| opencode | .config/opencode/skills | .config/opencode/skills | XDG_CONFIG_HOME |
-| gemini | .gemini/config/skills | .gemini/config/skills | GEMINI_HOME |
+| Target   | Default under home      | pm under home                   | Variable for env  |
+| -------- | ----------------------- | ------------------------------- | ----------------- |
+| claude   | .claude/skills          | .polymania/claude/skills        | CLAUDE_CONFIG_DIR |
+| codex    | .codex/skills           | .polymania/codex/skills         | CODEX_HOME        |
+| kimi     | .kimi/skills            | .polymania/kimi/skills          | KIMI_CODE_HOME    |
+| hermes   | .hermes/skills/tstack   | .polymania/hermes/skills/tstack | HERMES_HOME       |
+| shared   | .agents/skills          | .agents/skills                  | Same home         |
+| opencode | .config/opencode/skills | .config/opencode/skills         | XDG_CONFIG_HOME   |
+| gemini   | .gemini/config/skills   | .gemini/config/skills           | GEMINI_HOME       |
 
 Use shared for Pi and DeepSeek. Check shared discovery before adding provider copies.
 Avoid duplicate names across roots. Shared, OpenCode and Gemini can affect multiple profiles.
