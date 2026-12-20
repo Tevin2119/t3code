@@ -113,6 +113,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly message: ChatMessage;
       readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
+      readonly optimistic?: true;
     }
   | {
       readonly id: string;
@@ -883,6 +884,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       entries.push({
         id: message.id,
         kind: "message",
+        optimistic: true,
         createdAt: message.createdAt,
         message,
       });

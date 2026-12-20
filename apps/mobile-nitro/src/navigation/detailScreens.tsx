@@ -5,6 +5,7 @@ import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.t
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { boardScreens } from "../features/delivery/boardScreens.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
+import { ThreadGroupEditSheet } from "../features/home/ThreadGroupEditSheet.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
 import { ImagePreviewScreen } from "../features/files/FilePreviews.tsx";
@@ -333,6 +334,11 @@ export function detailScreens(m: MessageResolver) {
         name="NativeChildWork"
         component={NativeChildWorkSheet}
         options={{ title: m(msg("Subagent work")) }}
+      />
+      <DetailStack.Screen
+        name="ThreadGroupEdit"
+        component={ThreadGroupEditSheet}
+        options={{ title: m(msg("Edit group")) }}
       />
       <DetailStack.Screen
         name="ThreadArrangement"

@@ -137,7 +137,7 @@ import { useDiffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
-import { chatMarkdownClipboardPayload } from "../markdown-clipboard";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import {
   isLocalEditorFileHref,
   normalizeMarkdownLinkHrefKey,
@@ -185,6 +185,7 @@ import {
   findAgentReplyFile,
   type AgentDirectoryGroup,
   needsWorkspaceBasenameLookup,
+  pickCaseInsensitiveLinkMatch,
   pickProjectLinkMatch,
   pickWorkspaceLinkMatch,
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
@@ -218,8 +219,8 @@ import { resolveLinkTarget } from "../browser/browserLinkTarget";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPreview";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
-import { createMarkdownRenderer } from "./chat/markdownRenderer";
-import type { MarkdownExtensions, WordsHastOptions } from "../markdown/wordsHast";
+import { createMarkdownRenderer, type MarkdownParseOptions } from "./chat/markdownRenderer";
+import type { MarkdownExtensions } from "../markdown/wordsHast";
 import {
   type MarkdownIslandOptions,
   renderHastWithIslands,
@@ -241,6 +242,8 @@ import {
   MarkdownLinkContext,
   markdownDestination,
   markdownImageCopy,
+  resolvePanelFilePath,
+  threadPanelRoot,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
@@ -261,6 +264,7 @@ const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
 interface ChatMarkdownProps {
   renderInsights?: boolean;
+  speechOffsets?: boolean;
   previewMarkdownFences?: boolean;
   /** Compact markdown transforms remove blocks before rendering inside a label. */
   inline?: boolean;
@@ -853,7 +857,10 @@ function useChatMarkdownState(
           environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
         createAssetUrl,
         onOpenFile: threadRef
-          ? (path) => useRightPanelStore.getState().openFile(threadRef, path)
+          ? (path) =>
+              useRightPanelStore
+                .getState()
+                .openFile(threadRef, resolvePanelFilePath(threadRef, path, cwd))
           : undefined,
       });
     void resolvePreview().then(
@@ -1136,7 +1143,10 @@ function useChatMarkdownState(
         ? [project.workspaceRoot]
         : [],
     );
-    if (otherRoots.length === 0 && !agentDirectories) return null;
+    let projectSearches: ReadonlyArray<typeof own> = [];
+    const caseInsensitiveMatch = () =>
+      pickCaseInsensitiveLinkMatch(workspaceRelativePath, own, projectSearches);
+    if (otherRoots.length === 0 && !agentDirectories) return caseInsensitiveMatch();
     // Another project's file never replaces a thread-local file the search missed.
     if (basenameLookup) {
       const metadata = await getFilesystemMetadata({
@@ -1146,11 +1156,11 @@ function useChatMarkdownState(
       if (metadata._tag !== "Success" || metadata.value.entries[0] !== null) return null;
     }
     if (otherRoots.length > 0) {
-      const projectSearches = await Promise.all(otherRoots.map(searchRoot));
+      projectSearches = await Promise.all(otherRoots.map(searchRoot));
       const projectMatch = pickProjectLinkMatch(workspaceRelativePath, [own, ...projectSearches]);
       if (projectMatch !== null) return projectMatch;
     }
-    if (!agentDirectories) return null;
+    if (!agentDirectories) return caseInsensitiveMatch();
     // An unresolved project lookup falls back to the agent's working directories.
     const groups = agentDirectories().map(
       (group) => () =>
@@ -1167,32 +1177,17 @@ function useChatMarkdownState(
       if (metadata._tag !== "Success") return null;
       return paths.find((_, index) => metadata.value.entries[index]?.kind === "file") ?? null;
     };
-    return findAgentReplyFile(workspaceRelativePath, groups, literalFile, searchRoot);
-  };
-  const threadPanelRoot = (ref: ScopedThreadRef) => {
-    const shell = readThreadShell(ref);
     return (
-      shell?.worktreePath ??
-      projects.find(
-        (project) => project.environmentId === environmentId && project.id === shell?.projectId,
-      )?.workspaceRoot
+      (await findAgentReplyFile(workspaceRelativePath, groups, literalFile, searchRoot)) ??
+      caseInsensitiveMatch()
     );
   };
   const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {
     if (!threadRef) return;
-    // The panel reads relative paths from the thread's folder. A pull request body's `cwd` is the
-    // checkout of its repository, which can be another folder.
-    const panelRoot = threadPanelRoot(threadRef);
     const openAt = (path: string) =>
       useRightPanelStore
         .getState()
-        .openFile(
-          threadRef,
-          cwd && panelRoot !== undefined && cwd !== panelRoot
-            ? resolveWorkspaceFilePath(path, cwd)
-            : path,
-          fileLinkMeta.line,
-        );
+        .openFile(threadRef, resolvePanelFilePath(threadRef, path, cwd), fileLinkMeta.line);
     if (
       fileLinkMeta.workspaceLookupPath === null ||
       !cwd ||
@@ -2378,16 +2373,16 @@ function PreviewableMarkdownFence({
   );
 }
 
-const markdownOptions = new WeakMap<MarkdownExtensions, Map<string, WordsHastOptions>>();
+const markdownOptions = new WeakMap<MarkdownExtensions, Map<string, MarkdownParseOptions>>();
 
 /** One options object per configuration, so equal messages share a renderer and its cache. */
-function wordsOptions(
+function parseOptions(
   extensions: MarkdownExtensions,
-  flags: Omit<WordsHastOptions, "extensions">,
-): WordsHastOptions {
+  flags: Omit<Required<MarkdownParseOptions>, "extensions">,
+): MarkdownParseOptions {
   let byFlags = markdownOptions.get(extensions);
   if (!byFlags) markdownOptions.set(extensions, (byFlags = new Map()));
-  const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}`;
+  const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}${+flags.speechOffsets}`;
   let options = byFlags.get(key);
   if (!options) byFlags.set(key, (options = { ...flags, extensions }));
   return options;
@@ -2395,10 +2390,10 @@ function wordsOptions(
 
 const markdownRenderers = new WeakMap<
   MarkdownComponents,
-  WeakMap<WordsHastOptions, ReturnType<typeof createMarkdownRenderer>>
+  WeakMap<MarkdownParseOptions, ReturnType<typeof createMarkdownRenderer>>
 >();
 
-function markdownRenderer(markdown: WordsHastOptions, components: MarkdownComponents) {
+function markdownRenderer(markdown: MarkdownParseOptions, components: MarkdownComponents) {
   let byOptions = markdownRenderers.get(components);
   if (!byOptions) markdownRenderers.set(components, (byOptions = new WeakMap()));
   let renderer = byOptions.get(markdown);
@@ -2534,7 +2529,7 @@ const MarkdownSource = memo(function MarkdownSource({
 }: {
   text: string;
   offset: number;
-  markdown: WordsHastOptions;
+  markdown: MarkdownParseOptions;
   allowMedia: boolean;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
@@ -2561,16 +2556,16 @@ const MarkdownSource = memo(function MarkdownSource({
 const EMPTY_MARKDOWN_ELEMENTS: ReadonlyArray<React.ReactElement> = [];
 const finishedEvidenceElementsCache = new WeakMap<
   ReadonlyArray<string>,
-  WeakMap<WordsHastOptions, ReadonlyArray<React.ReactElement>>
+  WeakMap<MarkdownParseOptions, ReadonlyArray<React.ReactElement>>
 >();
 const finishedMarkdownElementsCache = new WeakMap<
   ReadonlyArray<string>,
-  WeakMap<WordsHastOptions, ReadonlyArray<React.ReactElement>>
+  WeakMap<MarkdownParseOptions, ReadonlyArray<React.ReactElement>>
 >();
 
 function getFinishedMarkdownElements(
   finishedBlocks: ReadonlyArray<string>,
-  markdown: WordsHastOptions,
+  markdown: MarkdownParseOptions,
   allowMedia: boolean,
 ): ReadonlyArray<React.ReactElement> {
   if (finishedBlocks.length === 0) return EMPTY_MARKDOWN_ELEMENTS;
@@ -2612,6 +2607,7 @@ function ChatMarkdown({
   allowMedia = true,
   extensions = NO_EXTENSIONS,
   renderInsights = false,
+  speechOffsets = false,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2642,10 +2638,11 @@ function ChatMarkdown({
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
   };
-  const markdown = wordsOptions(extensions, {
+  const markdown = parseOptions(extensions, {
     math: componentState.mathEnabled,
     breaks: lineBreaks,
     escapeHtml: !parseRawHtml,
+    speechOffsets,
     insights:
       renderInsights &&
       (streamingBlocks !== null

@@ -64,7 +64,7 @@ import {
   UnplugIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { memo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
@@ -79,8 +79,13 @@ import {
   useReopenedRemoteTasks,
   useHiddenThreadKeys,
   useAnyEnvironmentHiding,
+  useThreadHasSubagents,
 } from "../../state/entities";
-import { useEnvironment, useEnvironmentProviders } from "../../state/environments";
+import {
+  useEnvironmentConnected,
+  useEnvironmentLabel,
+  useEnvironmentProvidersIgnoringCheckedAt,
+} from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import {
   applyProviderInstanceSettings,
@@ -344,7 +349,7 @@ function RemoteSubagentRow(props: {
   const { remoteChild } = props.agent;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childTitle = useQuietThreadShellSelector(childRef, selectShellTitle);
-  const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
+  const connected = useEnvironmentConnected(remoteChild.environmentId);
   const titles = useEnvironmentQuery(
     connected && childTitle === null
       ? orchestrationEnvironment.threadTitles({
@@ -462,13 +467,13 @@ function DelegatedFromRow(props: {
   const router = useRouter();
   const inspectThread = useThreadInspection();
   const { delegatedFrom, relation } = props;
-  const environment = useEnvironment(delegatedFrom.environmentId);
+  const environmentLabel = useEnvironmentLabel(delegatedFrom.environmentId);
   const parentRef = scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const parentTitle = useQuietThreadShellSelector(parentRef, selectShellTitle);
   const readParent = useAtomCommand(threadTitlesRead);
   const [opening, setOpening] = useState(false);
-  const label = environment?.label ?? props.fallbackLabel;
+  const label = environmentLabel ?? props.fallbackLabel;
   const title = parentTitle ?? delegatedFrom.title;
   // The parent may have been deleted there since delegation, and the shell can't
   // tell a deleted parent from one this client never loaded, so ask its environment.
@@ -523,9 +528,9 @@ function DelegatedFromRow(props: {
               size="sm"
               variant="ghost"
               part="row"
-              aria-disabled={environment === null || undefined}
+              aria-disabled={environmentLabel === null || undefined}
               onClick={() => {
-                if (environment === null) return;
+                if (environmentLabel === null) return;
                 if (inspectThread) {
                   inspectThread(parentRef);
                   return;
@@ -567,20 +572,20 @@ function DelegatedFromRow(props: {
             title={title}
             hint={
               relation === "source"
-                ? environment === null
+                ? environmentLabel === null
                   ? gt`Made on another environment. Connect to it to open the conversation.`
                   : gt`Open the conversation this task came from`
                 : relation !== undefined
-                  ? environment === null
+                  ? environmentLabel === null
                     ? gt`On another environment. Connect to it to open the thread.`
                     : relation === "side"
                       ? gt`Open side chat`
                       : gt`Open thread`
-                  : environment === null
+                  : environmentLabel === null
                     ? label
                       ? gt`Delegated from ${{ label }}. Connect to it to open the parent thread.`
                       : gt`Delegated from a linked environment. Connect to it to open the parent thread.`
-                    : gt`Open parent agent on ${{ label: environment.label }}`
+                    : gt`Open parent agent on ${{ label: environmentLabel }}`
             }
           />
         </TooltipPopup>
@@ -628,7 +633,8 @@ export function TaskRelatedThreadRows(props: {
   );
 }
 
-export function ThreadRelationshipsPanel(props: {
+// Memoized: ancestors re-render on every environment config push, and its usual props are all primitives.
+export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly showLineage: boolean;
@@ -640,9 +646,10 @@ export function ThreadRelationshipsPanel(props: {
   const m = useMessages();
   const ref = scopeThreadRef(props.environmentId, props.threadId);
   const projection = useQuietThreadProjection(ref)?.projection ?? null;
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const relationshipShells = useThreadRelationshipShells(ref);
+  const threadHasSubagents = useThreadHasSubagents(ref);
   const hiddenKeys = useHiddenThreadKeys();
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
@@ -1312,12 +1319,9 @@ export function ThreadRelationshipsPanel(props: {
     );
   };
 
+  // Previous rows include archived children, which the Subagents panel leaves out.
   const hasSubagents =
-    active.length > 0 ||
-    previous.length > 0 ||
-    remoteActive.length > 0 ||
-    remotePrevious.length > 0 ||
-    hasProjectionSubagents;
+    subagentsOpen || active.length > 0 || remoteActive.length > 0 || threadHasSubagents;
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
 
   return (
@@ -1456,4 +1460,4 @@ export function ThreadRelationshipsPanel(props: {
       ) : null}
     </TooltipProvider>
   );
-}
+});

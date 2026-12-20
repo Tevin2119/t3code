@@ -320,6 +320,7 @@ export const make = Effect.gen(function* () {
       ...(checkoutSupervised ? { checkoutUpdate: true } : {}),
       serverBrowser: true,
       peerLinks: true,
+      threadHandoffBlocked: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,
