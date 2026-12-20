@@ -313,22 +313,25 @@ describe("usage pricing", () => {
   });
 
   it("prices a model reached through a coding plan at the maker's own rate", () => {
-    // Resellers price the bare name differently, so it has no rate of its own.
     const table = parseRateTable({
       "zai/glm-5.3": rate(1.4e-6),
       "nebius/zai-org/glm-5.3": rate(9e-7),
       "sail/zai-org/glm-5.3": rate(2e-6),
       "moonshot/kimi-k3": rate(3e-6),
+      "nebius/open-model": rate(9e-7),
+      "sail/open-model": rate(2e-6),
     });
 
-    expect(lookupRate(table, "glm-5.3")).toBeNull();
+    expect(lookupRate(table, "glm-5.3")?.inputCostPerToken).toBe(1.4e-6);
     expect(lookupRate(table, "glm-5.3", "zai-coding-plan")?.inputCostPerToken).toBe(1.4e-6);
     expect(lookupRate(table, "glm-5.3", "zai")?.inputCostPerToken).toBe(1.4e-6);
     expect(lookupRate(table, "kimi-k3", "kimi-code")?.inputCostPerToken).toBe(3e-6);
     // A plan alias the maker publishes no rate for stays unpriced.
     expect(lookupRate(table, "kimi-for-coding", "kimi-code")).toBeNull();
     // Only the provider that answered is asked, never another reseller.
-    expect(lookupRate(table, "glm-5.3", "openrouter")).toBeNull();
+    expect(lookupRate(table, "open-model")).toBeNull();
+    expect(lookupRate(table, "open-model", "nebius")?.inputCostPerToken).toBe(9e-7);
+    expect(lookupRate(table, "open-model", "openrouter")).toBeNull();
     expect(
       priceUsage(table, { ...record("glm-5.3"), modelProvider: "zai-coding-plan" }),
     ).toMatchObject({
