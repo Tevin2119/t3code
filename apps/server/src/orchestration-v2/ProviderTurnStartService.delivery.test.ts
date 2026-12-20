@@ -954,6 +954,7 @@ function makeLocalCommandHarness(input: {
           childThreadId,
           providerThreadId,
         })),
+      omittedCompletedRuns: false,
       hasConversation: projection.messages.some(
         (m) =>
           m.role === "user" &&
@@ -1069,6 +1070,7 @@ function makeLocalCommandHarness(input: {
         input.gitWorkflow === undefined
           ? Layer.mock(GitWorkflow.GitWorkflowService)({
               pruneWorktrees: () => Effect.void,
+              repositoryRoot: (cwd) => Effect.succeed(cwd),
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
               updateWorktreeSubmodules,
@@ -1078,12 +1080,14 @@ function makeLocalCommandHarness(input: {
           getById: () =>
             Effect.succeedSome({
               workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              trackedFolders: [],
             } as never),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           get: () =>
             Effect.succeedSome({
               workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              trackedFolders: [],
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({

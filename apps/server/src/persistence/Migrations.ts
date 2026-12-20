@@ -485,6 +485,15 @@ const migrationEntries = [
     "ProviderThreadNativeIdIndex",
     () => import("./Migrations/168_ProviderThreadNativeIdIndex.ts"),
   ],
+  [169, "ProviderTurnUsageIndex", () => import("./Migrations/169_ProviderTurnUsageIndex.ts")],
+  [
+    170,
+    "PendingMergeBackTransferIndex",
+    () => import("./Migrations/170_PendingMergeBackTransferIndex.ts"),
+  ],
+  [171, "RemoteDelegatedTaskIndex", () => import("./Migrations/171_RemoteDelegatedTaskIndex.ts")],
+  [172, "TurnPlanningIndexes", () => import("./Migrations/172_TurnPlanningIndexes.ts")],
+  [173, "LiveWindowReadIndexes", () => import("./Migrations/173_LiveWindowReadIndexes.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -492,8 +501,16 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 134, 137, 138, 143, 153, 157,
-  165, 167,
+  165, 167, 169, 172,
 ]);
+
+// The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
+// a large database. Under one, a remote update refuses a large database with it pending. Move this
+// to a newer migration that rebuilds indexes over every turn item, event, or message.
+export const LATEST_DEADLINE_BREAKING_MIGRATION_ID = 143;
+
+// Node accounts for the process's cgroup limit. Leave room for the WAL and other allocations.
+export const migrationPrefetchBytes = (availableBytes: number) => Math.floor(availableBytes * 0.75);
 
 // SQLite skips overflow pages during index builds, defeating filesystem read-ahead.
 // Closing another descriptor here would drop SQLite's POSIX locks. Only a child opens the file.
@@ -529,11 +546,10 @@ const migrationPrefetch = Effect.fn("migrationPrefetch")(
       return;
     }
 
-    // Node accounts for the process's cgroup limit. Leave room for the WAL and other allocations.
     const available = yield* HostProcess.AvailableMemoryBytes;
     const count = Math.min(
       Math.ceil(db.bytes / (4 * MiB)),
-      Math.floor((available() * 0.75) / (4 * MiB)),
+      Math.floor(migrationPrefetchBytes(available()) / (4 * MiB)),
     );
     if (count < 1) return;
     // exitCode scopes each child to its read so a failure stops the other readers before migrations run.

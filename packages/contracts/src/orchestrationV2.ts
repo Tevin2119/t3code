@@ -251,10 +251,15 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   launchedFromThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   sideChat: Schema.optional(Schema.Boolean),
   engineIntake: Schema.optional(TrimmedNonEmptyString),
+  /** On a regular fork of a side chat, the thread that supplied the side chat's context. */
+  sideChatContextThreadId: Schema.optional(ThreadId),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
+
+export const sideChatContextThreadId = (lineage: OrchestrationV2AppThreadLineage) =>
+  lineage.sideChat === true ? lineage.parentThreadId : (lineage.sideChatContextThreadId ?? null);
 
 /**
  * Work the server started for itself: an engine intake, or a board task's conversation. It opens
@@ -1730,7 +1735,10 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       otherPullRequests: Schema.optional(Schema.Array(MonitorPullRequestStamp)),
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
-    Schema.Struct({ kind: Schema.Literal("system") }),
+    Schema.Struct({
+      kind: Schema.Literal("system"),
+      launchedThreadId: Schema.optional(ThreadId),
+    }),
     EngineStageNotificationSource,
   ],
   (kind) => Schema.Struct({ kind }),
