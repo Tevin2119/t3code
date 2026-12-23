@@ -1,3 +1,4 @@
+import { seatCommandId, isEngineStageMessageId } from "../delivery/boardTaskAttempts.ts";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -57,7 +58,7 @@ import {
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -158,12 +159,15 @@ type PreparationInput = Pick<
   | "prepareBoardDependencies"
   | "projectCheckStartedAt"
 > & {
+  readonly authorizeRelease?: Effect.Effect<boolean>;
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
   readonly askedByAgent?: { readonly threadId: ThreadId | undefined };
 };
 
 export interface ThreadLaunchPreparationInput {
+  /** Server-only. Re-evaluated after setup, never put in a command or a projection. */
+  readonly authorizeRelease?: Effect.Effect<boolean>;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -355,6 +359,7 @@ const make = Effect.gen(function* () {
   const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
   const terminals = yield* TerminalManager.TerminalManager;
   const git = yield* GitWorkflow.GitWorkflowService;
+  const vcs = yield* GitVcsDriver.GitVcsDriver;
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -374,6 +379,41 @@ const make = Effect.gen(function* () {
     strategy.type === "root" && strategy.branch === undefined
       ? git.currentBranch(workspaceRoot).pipe(Effect.orElseSucceed(() => null))
       : Effect.succeed(strategy.branch ?? null);
+  const boardSeatPrefix = ids.derive.delegatedTaskThread({
+    commandId: CommandId.make("board-stage:"),
+  });
+  // Retry commands have fresh IDs. Only the original persisted stage can establish ordinary v2.
+  const ordinaryBoardSeat = Effect.fn("ThreadLaunchService.ordinaryBoardSeat")(
+    function* (threadId: ThreadId) {
+      const {
+        thread: { lineage },
+      } = yield* threads.getThreadRecords(threadId, []);
+      const parent = lineage.parentThreadId;
+      if (!parent || lineage.relationshipToParent !== "subagent") return false;
+      const { subagents } = yield* threads.getThreadRecords(parent, ["subagents"], {
+        subagentChildThreadIds: [threadId],
+      });
+      const task = subagents[0];
+      if (subagents.length !== 1 || !task?.runId || task.teamChat?.stage !== "engine") return false;
+      const { messages } = yield* threads.getThreadRecords(parent, ["messages"], {
+        messageRunIds: [task.runId],
+      });
+      const seats = messages.flatMap((message) => {
+        const source = message.notification?.source;
+        return isEngineStageMessageId(message.id) && source?.kind === "engine_stage"
+          ? source.seats.filter((seat) => seat.childThreadId === threadId)
+          : [];
+      });
+      const seat = seats[0];
+      if (seats.length !== 1 || !seat || seat.leadRun) return false;
+      const commandId = seatCommandId(parent, seat.attemptId);
+      return (
+        ids.derive.delegatedTaskThread({ commandId }) === threadId &&
+        ids.derive.delegatedTaskNode({ commandId }) === task.id
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
@@ -707,6 +747,11 @@ const make = Effect.gen(function* () {
     );
 
     const reused = input.reusedWorktree;
+    const base =
+      input.workspaceStrategy.type === "worktree"
+        ? input.workspaceStrategy.baseRef
+        : reused?.baseRef;
+    const pinned = base && /^[0-9a-f]{40}$/i.test(base) ? base.toLowerCase() : undefined;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
@@ -874,6 +919,12 @@ const make = Effect.gen(function* () {
               refName: startRef === "-" ? "@{-1}" : startRef,
             })
             .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId))));
+        if (pinned && (!projectIsRepository || !recordedBaseResolves))
+          return yield* mapError(
+            input,
+            "provision-worktree",
+            threadId,
+          )("The required commit is unavailable.");
         if (!recordedBaseResolves) {
           const remoteName =
             remote?.remoteName ??
@@ -1228,6 +1279,7 @@ const make = Effect.gen(function* () {
           },
         }));
         if (setup.completion) {
+          const background = setup.async && !pinned && !input.authorizeRelease;
           const awaitCompletion = Effect.gen(function* () {
             const completion = yield* setup.completion!;
             if (completion.skipped) {
@@ -1242,14 +1294,14 @@ const make = Effect.gen(function* () {
               completion.exitCode === 0 ? "done" : "failed",
               `exited with ${completion.exitCode ?? "no exit code"}`,
             );
-            if (completion.exitCode !== 0 && !setup.async)
+            if (completion.exitCode !== 0 && !background)
               return yield* mapError(
                 input,
                 "run-setup-script",
                 threadId,
               )(`Setup script exited with ${completion.exitCode ?? "no exit code"}.`);
           });
-          if (setup.async) {
+          if (background) {
             // Record the result when the script ends, not after the agent starts.
             const asyncSetup = yield* awaitCompletion.pipe(
               Effect.catchCause((cause) =>
@@ -1278,6 +1330,29 @@ const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "agent", "running");
       yield* Effect.gen(function* () {
         if (runId !== null) {
+          if (pinned) {
+            const head =
+              worktreePath &&
+              (yield* vcs
+                .resolveCommit({ cwd: worktreePath, revision: "HEAD" })
+                .pipe(Effect.mapError(mapError(input, "release-run", threadId))));
+            if (!head || head.commitSha !== pinned)
+              return yield* mapError(
+                input,
+                "release-run",
+                threadId,
+              )("The prepared checkout does not match the required commit.");
+          }
+          const authorized = input.authorizeRelease
+            ? ids.derive.delegatedTaskThread({ commandId: input.commandId }) === threadId &&
+              (yield* input.authorizeRelease)
+            : !threadId.startsWith(boardSeatPrefix) || (yield* ordinaryBoardSeat(threadId));
+          if (!authorized)
+            return yield* mapError(
+              input,
+              "release-run",
+              threadId,
+            )("The board assignment is no longer authorized.");
           yield* threads
             .dispatch({
               type: "prepared-run.release",
@@ -1988,6 +2063,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
+        ...(input.authorizeRelease ? { authorizeRelease: input.authorizeRelease } : {}),
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
         ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),

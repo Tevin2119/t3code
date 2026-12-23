@@ -222,8 +222,11 @@ export const BoardAgentTasksToolResult = Schema.Struct({
 });
 export type BoardAgentTasksToolResult = typeof BoardAgentTasksToolResult.Type;
 
-/** Who runs a board's model steps: the engine's own workers, or T3 threads. */
-export const DeliveryBoardExecutionMode = Schema.Literals(["engine", "t3"]);
+/**
+ * Who runs a board's model steps: the engine's own workers, T3 threads, or an opt-in lead that
+ * only an engine advertising `capabilities.leadExecution` accepts.
+ */
+export const DeliveryBoardExecutionMode = Schema.Literals(["engine", "t3", "lead"]);
 export type DeliveryBoardExecutionMode = typeof DeliveryBoardExecutionMode.Type;
 
 const ServeFields = {

@@ -150,7 +150,15 @@ export const isMovedThreadId = (threadId: string) => threadId.startsWith("thread
  * The thread in a linked environment that delegated this one, when it did:
  * this thread is that parent's subagent, run here instead of there.
  */
+export const OrchestrationV2BoardCheck = Schema.Struct({
+  candidate: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  role: Schema.Literals(["test", "review"]),
+  assignment: TrimmedNonEmptyString,
+  checklist: Schema.optional(TrimmedNonEmptyString),
+  acceptanceCount: Schema.optional(NonNegativeInt),
+});
 export const OrchestrationV2DelegatedFrom = Schema.Struct({
+  boardCheck: Schema.optional(OrchestrationV2BoardCheck),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: Schema.String,
@@ -999,6 +1007,8 @@ export const OrchestrationV2Run = Schema.Struct({
     }),
   ),
   delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
+  preparationCancelledBy: Schema.optional(CommandId),
+  preparedWorktreePath: Schema.optional(Schema.String),
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
@@ -1161,6 +1171,7 @@ const DedupedBodyMarker = Schema.optionalKey(Schema.Literal(true));
  * as there. Such a task has no `childThreadId`.
  */
 export const OrchestrationV2RemoteTaskChild = Schema.Struct({
+  boardCheck: Schema.optional(OrchestrationV2BoardCheck),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   label: Schema.String,
@@ -1198,7 +1209,9 @@ const TeamChatParticipation = Schema.Struct({
   ),
 });
 
+const QaFiling = Schema.Struct({ key: TrimmedNonEmptyString, seat: TrimmedNonEmptyString });
 export const OrchestrationV2Subagent = Schema.Struct({
+  qaFiling: Schema.optional(QaFiling),
   id: NodeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -1546,6 +1559,8 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
 export type OrchestrationV2ContextHandoff = typeof OrchestrationV2ContextHandoff.Type;
 
 export const OrchestrationV2ProviderTurn = Schema.Struct({
+  /** Recovery and Stop can mark a turn interrupted before its adapter acknowledges it. */
+  providerConfirmedEnd: Schema.optional(Schema.Literal(true)),
   id: ProviderTurnId,
   providerThreadId: ProviderThreadId,
   nodeId: NodeId,
@@ -1662,6 +1677,12 @@ const SubagentNotificationSource = Schema.Struct({
 const CommandNotificationSource = Schema.Struct({ kind: Schema.Literal("command") });
 /** One seat of an engine stage: a board task's native attempt, run as a child of the task thread. */
 export const OrchestrationV2EngineStageSeat = Schema.Struct({
+  leadRun: Schema.optional(
+    Schema.Struct({
+      id: TrimmedNonEmptyString,
+      candidate: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))),
+    }),
+  ),
   attemptId: TrimmedNonEmptyString,
   seat: TrimmedNonEmptyString,
   childThreadId: ThreadId,
@@ -3604,6 +3625,7 @@ export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJs
 
 const DelegatedTaskRequest = Schema.Struct({
   type: Schema.Literal("delegated_task.request"),
+  qaFiling: Schema.optional(QaFiling),
   ...OrchestrationV2CreationFields,
   commandId: CommandId,
   parentThreadId: ThreadId,
@@ -4322,6 +4344,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
    */
   Schema.Struct({
     type: Schema.Literal("delegated_task.remote.request"),
+    qaFiling: Schema.optional(QaFiling),
     commandId: CommandId,
     parentThreadId: ThreadId,
     parentRunId: RunId,

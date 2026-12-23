@@ -51,7 +51,19 @@ export function agentEngine() {
   let numbers = 0;
   const tick = () => DateTime.formatIso(DateTime.makeUnsafe((clock += 1_000)));
   /** What `/api/health` reports as `versions`; null leaves them out, as older engines do. */
-  const health: { versions: unknown } = { versions: null };
+  const health: {
+    versions: unknown;
+    /** `capabilities` as sent; undefined leaves it out, as engines before lead mode do. */
+    capabilities?: unknown;
+    /** A status other than 200 answers an error. */
+    status: number;
+    /** Whether `/api/health` never answers. */
+    hang: boolean;
+    reads: number;
+  } = { versions: null, status: 200, hang: false, reads: 0 };
+  /** Every board execution write, with its method. */
+  const executionWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> =
+    [];
   const execution = new Map<string, { mode: string; by: string; since: string }>();
   /** Whether `GET /api/boards/:id/execution` exists. The engine has no such read yet. */
   const executionRead = { enabled: false };
@@ -97,11 +109,18 @@ export function agentEngine() {
         return refuse(400, "That name is used by the engine. Sign with your own name.");
       writes.push({ path, body });
     }
-    if (method === "GET" && path === "/api/health")
+    if (method === "GET" && path === "/api/health") {
+      health.reads += 1;
+      if (health.status !== 200) return refuse(health.status, "the engine failed");
       return {
         status: 200,
-        body: { ok: true, ...(health.versions === null ? {} : { versions: health.versions }) },
+        body: {
+          ok: true,
+          ...(health.versions === null ? {} : { versions: health.versions }),
+          ...(health.capabilities === undefined ? {} : { capabilities: health.capabilities }),
+        },
       };
+    }
     const executionPath = /^\/api\/boards\/([^/]+)\/execution$/.exec(path);
     if (executionPath && method === "GET" && executionRead.enabled) {
       const board = decodeURIComponent(executionPath[1]!);
@@ -109,11 +128,13 @@ export function agentEngine() {
     }
     if (executionPath && method === "PUT") {
       writes.push({ path, body });
+      executionWrites.push({ method, path, body });
       // The keyed refusal of an enveloped route (api.mjs `keyed`, `enveloped: true`).
       if (body.key !== KEY) return refuse(403, `the approval key ${String(body.key)} is wrong`);
       const board = decodeURIComponent(executionPath[1]!);
       if (!boards.has(board)) return refuse(404, "no such custom board");
-      if (body.mode !== "engine" && body.mode !== "t3") return refuse(400, "mode is engine or t3");
+      if (body.mode !== "engine" && body.mode !== "t3" && body.mode !== "lead")
+        return refuse(400, "mode is engine or t3 or lead");
       const by = typeof body.by === "string" ? body.by.trim() : "";
       if (!by) return refuse(400, "name the person setting the board's execution");
       const previous = execution.get(board) ?? null;
@@ -334,6 +355,7 @@ export function agentEngine() {
     keyChecks: { inFlight: 0, most: 0 },
     handle,
     writes,
+    executionWrites,
     tasks,
     addBoard: (id: string, board: Partial<Board> = {}) =>
       void boards.set(id, {
@@ -395,6 +417,10 @@ export const agentEngineHttp = (engine: AgentEngine) =>
           );
           return HttpClientResponse.fromWeb(request, Response.json(answered, { status }));
         };
+        if (request.method === "GET" && url.pathname === "/api/health" && engine.health.hang)
+          return Effect.sync(() => void (engine.health.reads += 1)).pipe(
+            Effect.andThen(Effect.never),
+          );
         if (!("key" in body)) return Effect.sync(answer);
         // A key check takes a turn of the scheduler, so checks sent at once are seen together.
         const checks = engine.keyChecks;

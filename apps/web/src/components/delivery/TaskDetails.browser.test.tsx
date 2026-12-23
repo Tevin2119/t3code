@@ -10,6 +10,7 @@ import { BoardTaskContext, type BoardTask } from "./BoardTaskContext";
 import { TaskDetailsItem } from "./TaskDetails";
 import { additionalFiledTasks } from "./relatedTaskGroups";
 import { TaskLineage } from "./TaskLineage";
+import { Info } from "./TaskInfo";
 
 const save = vi.hoisted(() => vi.fn());
 const providers = vi.hoisted(() => ({
@@ -58,6 +59,7 @@ vi.mock("../chat/ProviderModelPicker", () => ({
       </button>
     )),
 }));
+vi.mock("./RunPanel", () => ({ RunPanel: () => null }));
 vi.mock("../ThreadHoverCard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../ThreadHoverCard")>()),
   ThreadHoverCardPopup: (_props: { children: ReactNode }) => null,
@@ -251,4 +253,60 @@ it("keeps only new board links when a task thread files nested work", () => {
   });
   expect(additionalFiledTasks(rows, current)).toEqual([{ id: "nested" }]);
   expect(additionalFiledTasks(rows, null)).toBe(rows);
+});
+
+// The Evidence tab shows the mode the engine recorded for the run, never the board's preference.
+const evidence = (execution: unknown) => {
+  const view = task({
+    card: {
+      id: "t1",
+      number: 12,
+      title: "Fix the sync",
+      lane: "ready",
+      run: { id: "run-9", state: "running", stage: "build", configuration: "c", execution },
+    },
+  });
+  return <Info environmentId={null} task={view} onChanged={() => {}} />;
+};
+const openRun = async (screen: Awaited<ReturnType<typeof render>>) =>
+  screen.getByRole("button", { name: "Run and evidence" }).click();
+
+it("shows lead as the mode a run actually ran in", async () => {
+  await using screen = await render(evidence({ mode: "lead", fallback: null }));
+  await openRun(screen);
+  await expect.element(screen.getByText("Ran in")).toBeVisible();
+  expect(screen.container.querySelector("[data-task-run-mode]")?.textContent).toBe("Lead");
+  expect(screen.container.querySelector("[data-task-run-fallback]")).toBeNull();
+});
+
+it("shows the recorded fallback and its reason instead of lead", async () => {
+  await using screen = await render(
+    evidence({
+      mode: "engine",
+      fallback: { from: "lead", reason: "Lead execution is unavailable." },
+    }),
+  );
+  await openRun(screen);
+  expect(screen.container.querySelector("[data-task-run-mode]")?.textContent).toBe(
+    "Engine workers",
+  );
+  await expect.element(screen.getByText("Lead execution is unavailable.")).toBeVisible();
+  expect(screen.container.querySelector("[data-task-run-mode='lead']")).toBeNull();
+});
+
+it("shows whatever mode the engine recorded, not a fixed fallback label", async () => {
+  await using screen = await render(
+    evidence({ mode: "t3", fallback: { from: "lead", reason: "Synthetic t3 fallback." } }),
+  );
+  await openRun(screen);
+  expect(screen.container.querySelector("[data-task-run-mode]")?.textContent).toBe("T3 threads");
+  await expect.element(screen.getByText("Synthetic t3 fallback.")).toBeVisible();
+});
+
+it("shows no mode for a run its engine recorded none for", async () => {
+  await using screen = await render(evidence(undefined));
+  await openRun(screen);
+  await expect.element(screen.getByText("Setup")).toBeVisible();
+  expect(screen.container.querySelector("[data-task-run-mode]")).toBeNull();
+  expect(screen.container.querySelector("[data-task-run-fallback]")).toBeNull();
 });

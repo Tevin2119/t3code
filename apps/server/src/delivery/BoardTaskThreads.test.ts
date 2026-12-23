@@ -613,9 +613,22 @@ it.effect("neither beats nor claims a task given back to the engine, until it is
     yield* threads.reconcile();
     assert.isTrue(yield* threads.heartbeatLive("task-7", THREAD));
     assert.isNotNull(engine.leaseOf("task-7"));
+    assert.isDefined(threads.leaseHolder("task-7", THREAD));
+    assert.isUndefined(threads.leaseHolder("task-7", QUEUED_THREAD));
+    assert.notInclude(
+      JSON.stringify(threads.leaseHolder("task-7", THREAD)),
+      engine.leaseOf("task-7")!.holder,
+    );
+    const original = threads.leaseHolder("task-7", THREAD);
+    engine.answerNext(/orchestration\/tasks\/task-7\/ack$/, 503, { error: "Disconnected" });
+    assert.isFalse(yield* threads.holdTask("task-7", THREAD));
+    assert.isUndefined(threads.leaseHolder("task-7", THREAD));
+    assert.isTrue(yield* threads.holdTask("task-7", THREAD));
+    assert.strictEqual(threads.leaseHolder("task-7", THREAD), original);
     // A step of it that no provider here runs: the engine's fallback must not wait on this server.
     yield* threads.yieldTasks(new Set(["task-7"]));
     assert.isNull(engine.leaseOf("task-7"));
+    assert.isUndefined(threads.leaseHolder("task-7", THREAD));
     assert.isFalse(yield* threads.heartbeatLive("task-7", THREAD));
     const before = acks(engine, "task-7").length;
     yield* threads.reconcile();

@@ -93,6 +93,18 @@ export const DeliveryEngineCapabilities = Schema.Struct({
   mainCheck: Schema.optional(Schema.Boolean),
 });
 
+/**
+ * Whether an engine's `/api/health` advertises the opt-in lead execution mode. Read apart from
+ * `DeliveryEngineCapabilities` so a malformed value never hides the other capabilities. Only a
+ * literal `true` counts; anything missing or malformed reads as unsupported.
+ */
+export function deliveryLeadExecutionSupported(health: unknown): boolean {
+  if (typeof health !== "object" || health === null) return false;
+  const capabilities = (health as { readonly capabilities?: unknown }).capabilities;
+  if (typeof capabilities !== "object" || capabilities === null) return false;
+  return (capabilities as { readonly leadExecution?: unknown }).leadExecution === true;
+}
+
 export const DeliveryEngineLifecycleReceipt = Schema.Struct({
   accepted: Schema.Literal(true),
   id: TrimmedNonEmptyString,
@@ -148,6 +160,9 @@ export const DeliveryPath = TrimmedNonEmptyString.check(
   Schema.isMaxLength(512),
 );
 export type DeliveryPath = typeof DeliveryPath.Type;
+
+export const isWorkerEvidencePath = (path: string) =>
+  /^\/api\/worker-evidence\/[a-f0-9]{64}$/.test(path);
 
 export const DeliveryReadInput = Schema.Struct({ path: DeliveryPath });
 export type DeliveryReadInput = typeof DeliveryReadInput.Type;
@@ -250,6 +265,7 @@ export const DeliveryQaReceiptInput = Schema.Struct({
   evidence: Schema.Array(Schema.String),
 });
 export const DeliveryQaReceiptResult = Schema.Struct({
+  staged: Schema.optional(Schema.Literal(true)),
   qaReceipt: DeliveryQaReceipt,
   unchanged: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });

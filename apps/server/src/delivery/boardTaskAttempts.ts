@@ -10,6 +10,20 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+const BoardRun = Schema.Struct({
+  id: Schema.String,
+  execution: Schema.optional(Schema.NullOr(Schema.Struct({ mode: Schema.String }))),
+  candidate: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export const BoardRunFields = {
+  held: Schema.optional(Schema.Boolean),
+  state: Schema.optional(Schema.String),
+  run: Schema.optional(Schema.NullOr(BoardRun)),
+  card: Schema.optional(
+    Schema.NullOr(Schema.Struct({ run: Schema.optional(Schema.NullOr(BoardRun)) })),
+  ),
+};
+
 const NATIVE_ATTEMPT_KINDS = [
   "team-plan",
   "plan",
@@ -39,6 +53,15 @@ export const NativeAttempt = Schema.Struct({
   seat: Schema.String,
   role: Schema.optional(Schema.NullOr(Schema.String)),
   lead: Schema.Boolean,
+  leadBinding: Schema.optional(
+    Schema.Struct({
+      environmentId: Schema.String,
+      threadId: Schema.String,
+      commandId: Schema.String,
+      childThreadId: Schema.NullOr(Schema.String),
+    }),
+  ),
+  leadCandidate: Schema.optional(Schema.NullOr(Schema.String)),
   access: Schema.Literals(["full", "workspace", "read-only"]),
   participants: Schema.optional(Schema.Array(Participant)),
   worktree: Schema.String,
@@ -71,6 +94,11 @@ export const nativeAttemptPath = (id: string) => `/api/native-builds/${encodeURI
 export const isTerminalAttempt = (state: string) =>
   ["completed", "failed", "cancelled", "interrupted"].includes(state);
 
+const LEAD_PREFIX = "message:board-lead:";
+export const leadMessageId = (attemptId: string) => MessageId.make(LEAD_PREFIX + attemptId);
+export const leadAttemptOf = (id: string | null | undefined) =>
+  id?.startsWith(LEAD_PREFIX) ? id.slice(LEAD_PREFIX.length) : null;
+
 const BRIEF_PREFIX = "message:board-brief:";
 const STAGE_PREFIX = "message:board-stage:";
 
@@ -90,7 +118,7 @@ export const isEngineStageMessageId = (id: string | null | undefined) =>
 
 /** A message the engine sent: its brief or a stage turn, which a board card never shows. */
 export const isEngineMessageId = (id: string | null | undefined) =>
-  isBoardBriefMessageId(id) || isEngineStageMessageId(id);
+  leadAttemptOf(id) !== null || isBoardBriefMessageId(id) || isEngineStageMessageId(id);
 
 /** One command per message, so a replay after any restart sends it once. */
 export const turnCommandId = (messageId: MessageId) => CommandId.make(`${messageId}:dispatch`);

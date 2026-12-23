@@ -1,3 +1,4 @@
+import * as BoardLease from "./boardLease.ts";
 // A board task's conversation, made by the server once the engine shows the task submitted or in
 // work. Engine facts only: its lanes say what started and which thread each task holds, its teams
 // say who leads. This never starts a task, and no client asks it to make a thread.
@@ -21,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -268,6 +270,10 @@ export class BoardTaskThreads extends Context.Service<
      * holds it now. A step T3 runs for the engine keeps its task's claim alive with this, so the
      * engine never takes the step for abandoned while T3 works it.
      */
+    readonly leaseHolder: (
+      taskId: string,
+      threadId: ThreadId,
+    ) => Redacted.Redacted<string> | undefined;
     readonly holdTask: (taskId: string, threadId: ThreadId) => Effect.Effect<boolean>;
     /**
      * Whether the engine renewed this thread's heartbeat on its task within its window, by this
@@ -328,7 +334,16 @@ export const make = Effect.gen(function* () {
     );
   // The token of each claim this server holds. It is kept in memory only: after a restart the
   // old lease lapses within its window and the task is claimed again, still by the same thread.
-  const holders = new Map<string, string>();
+  const holders = Option.getOrElse(
+    yield* Effect.serviceOption(BoardLease.BoardLeases),
+    () => new Map() as BoardLease.BoardLeases["Service"],
+  );
+  const leaseHolder = (taskId: string, threadId: ThreadId) => {
+    const lease = holders.get(taskId);
+    return lease?.threadId === threadId && lease.verified && !yielded.has(taskId)
+      ? lease.holder
+      : undefined;
+  };
   const told = new Map<string, BoardThreadHold>();
   const toldTeamless = new Set<string>();
   const toldUnread = new Map<string, string>();
@@ -455,11 +470,15 @@ export const make = Effect.gen(function* () {
       .boardThreadAct({
         method: "POST",
         path: `/api/orchestration/tasks/${taskId}/ack`,
-        body: { holder: held },
+        body: { holder: Redacted.value(held.holder) },
       })
       .pipe(Effect.result);
+    if (holders.get(taskId) !== held) return false;
+    held.verified = renewed._tag === "Success";
     if (renewed._tag === "Success") return true;
-    holders.delete(taskId);
+    // A lost reply suspends dispatch. Retry the same token until the engine refuses it.
+    if (renewed.failure.status !== undefined && renewed.failure.status < 500)
+      holders.delete(taskId);
     return false;
   });
 
@@ -475,7 +494,9 @@ export const make = Effect.gen(function* () {
   ) {
     const path = `/api/orchestration/tasks/${taskId}`;
     if (yielded.has(taskId)) return yield* releaseClaim(taskId);
-    if (yield* renewClaim(taskId)) return;
+    if (holders.has(taskId) && holders.get(taskId)?.threadId !== threadId)
+      yield* releaseClaim(taskId);
+    if ((yield* renewClaim(taskId)) || holders.has(taskId)) return;
     const claimed = yield* delivery
       .boardThreadAct({
         method: "POST",
@@ -490,7 +511,12 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.result);
     if (claimed._tag !== "Success") return;
     const decoded = decodeClaimed(claimed.success.body);
-    if (Option.isSome(decoded)) holders.set(taskId, decoded.value.holder);
+    if (Option.isSome(decoded))
+      holders.set(taskId, {
+        threadId,
+        verified: true,
+        holder: Redacted.make(decoded.value.holder),
+      });
   });
 
   const releaseClaim = Effect.fn("BoardTaskThreads.releaseClaim")(function* (taskId: string) {
@@ -501,7 +527,7 @@ export const make = Effect.gen(function* () {
       .boardThreadAct({
         method: "POST",
         path: `/api/orchestration/tasks/${taskId}/release`,
-        body: { holder },
+        body: { holder: Redacted.value(holder.holder) },
       })
       .pipe(Effect.ignore);
   });
@@ -960,7 +986,7 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId,
   ) {
     yield* holdClaim(taskId, yield* identity.getEnvironmentId, threadId);
-    return holders.has(taskId);
+    return leaseHolder(taskId, threadId) !== undefined;
   });
   const heartbeatLive = (taskId: string, threadId: ThreadId) =>
     Clock.currentTimeMillis.pipe(
@@ -978,7 +1004,14 @@ export const make = Effect.gen(function* () {
       yield* releaseClaim(taskId);
     }
   });
-  return BoardTaskThreads.of({ reconcile, holdTask, heartbeatLive, yieldTasks, start });
+  return BoardTaskThreads.of({
+    reconcile,
+    holdTask,
+    leaseHolder,
+    heartbeatLive,
+    yieldTasks,
+    start,
+  });
 });
 
-export const layer = Layer.effect(BoardTaskThreads, make);
+export const layer = Layer.effect(BoardTaskThreads, make).pipe(Layer.provide(BoardLease.layer));

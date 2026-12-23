@@ -2,6 +2,11 @@ import * as Schema from "effect/Schema";
 
 import { ThreadId, TurnItemId } from "./baseSchemas.ts";
 
+/** The engine's brief in a board task's thread is the message whose id starts with this. */
+const BOARD_BRIEF_MESSAGE_PREFIX = "message:board-brief:";
+export const isBoardBriefMessageId = (id: string | null | undefined) =>
+  typeof id === "string" && id.startsWith(BOARD_BRIEF_MESSAGE_PREFIX);
+
 export const BoardTaskBoardId = Schema.String.check(Schema.isPattern(/^[\w-]{1,100}$/));
 
 export function isReservedBoardTaskBoard(board: string): boolean {

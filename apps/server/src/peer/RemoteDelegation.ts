@@ -60,6 +60,8 @@ import {
   remoteQuestionNotice,
   remoteQuestionPrefix,
 } from "./remoteQuestion.ts";
+import { makeLeadGuard, ownsAssignment } from "../delivery/boardLead.ts";
+import { leadAttemptOf } from "../delivery/boardTaskAttempts.ts";
 import { makeBoardPlacement } from "./boardPlacement.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -164,6 +166,7 @@ const isFinal = (error: OrchestratorMcpFailure) =>
 
 const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
+  const guardLead = yield* makeLeadGuard;
   const placeBoardWork = yield* makeBoardPlacement;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
@@ -302,6 +305,12 @@ const make = Effect.gen(function* () {
         });
       }
       const parentNodeId = parentRun.rootNodeId;
+      const isLead = !!scope.boardHandoff || leadAttemptOf(parentRun.userMessageId) !== null;
+      if (isLead && !input.boardCandidate)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A linked lead assignment requires a board candidate.",
+        });
       const named = input.target;
       const place = Effect.fn("RemoteDelegation.place")(function* () {
         if (input.boardCandidate === undefined) {
@@ -330,7 +339,16 @@ const make = Effect.gen(function* () {
             code: "target_required",
             message: "The board project is unavailable.",
           });
-        return yield* placeBoardWork(
+        const check = guardLead(
+          parent.thread.lineage.engineIntake,
+          parentRun,
+          scope,
+          here.workspaceRoot,
+          input.role,
+          parent.runs,
+        );
+        const lead = yield* check;
+        const placement = yield* placeBoardWork(
           scope,
           input,
           parent.thread.lineage.engineIntake,
@@ -360,7 +378,9 @@ const make = Effect.gen(function* () {
               });
             return yield* resolveRemoteProject(scope, environmentId, here.id, undefined);
           }),
+          lead,
         );
+        return { ...placement, check, lead };
       });
       const target = yield* place();
       // The provider and model inherit as they do for a task here. Another
@@ -422,14 +442,92 @@ const make = Effect.gen(function* () {
         parent.thread.projectId,
         target.projectId,
       );
-      // One key for the launch there and the record here, so a retry finds both.
-      // Both are scoped to the provider session, as every key a caller passes is:
-      // the forwarder scopes the launch's, and the record's names it.
-      const key = input.clientRequestId ?? (yield* random.uuidV4());
+      // A verified board attempt survives a provider reconnect. Caller-supplied keys stay
+      // scoped to their provider session.
+      const boardKey = "boardKey" in target ? target.boardKey : undefined;
+      if ("check" in target && boardKey) {
+        const current = yield* target.check;
+        if (
+          current?.candidate !== input.boardCandidate ||
+          current?.checklist !== target.lead?.checklist ||
+          current?.attempt !== target.lead?.attempt ||
+          current?.run !== target.lead?.run
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "The candidate changed before launch.",
+          });
+      }
+      const boardCheck =
+        boardKey &&
+        input.boardCandidate &&
+        (input.role === "test" || input.role === "review") &&
+        "lead" in target &&
+        target.lead
+          ? {
+              candidate: input.boardCandidate,
+              role: input.role,
+              assignment: boardKey,
+              checklist: target.lead.checklist,
+              acceptanceCount: target.lead.acceptanceCount,
+            }
+          : undefined;
+      const key = boardKey ?? input.clientRequestId ?? (yield* random.uuidV4());
+      const launchScope = boardKey
+        ? { ...scope, requestNamespace: "board-lead:" + boardKey }
+        : scope;
+      const commandId = CommandId.make(
+        `command:mcp:${encodeURIComponent(launchScope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+      );
+      if (boardCheck) {
+        const { subagents } = yield* threads
+          .getThreadRecords(scope.thread.threadId, ["subagents"])
+          .pipe(
+            Effect.tapError((cause) =>
+              Effect.logWarning("remote-delegation.lookup-failed", { cause }),
+            ),
+            Effect.mapError(
+              () =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Cannot verify the recorded board assignment.",
+                }),
+            ),
+          );
+        const matches = subagents.filter(
+          (row) => row.remoteChild?.boardCheck?.assignment === boardCheck.assignment,
+        );
+        const existing = matches[0];
+        if (existing) {
+          const remote = existing.remoteChild;
+          if (
+            matches.length !== 1 ||
+            (!scope.boardHandoff && existing.runId !== parentRun.id) ||
+            !ownsAssignment(scope, commandId, existing, parent.runs) ||
+            existing.childThreadId !== null ||
+            !remote?.runId ||
+            !(yield* threads.hasReceipt(commandId)) ||
+            remote?.environmentId !== target.environmentId ||
+            remote.boardCheck?.candidate !== boardCheck.candidate ||
+            remote.boardCheck.role !== boardCheck.role ||
+            remote.boardCheck.checklist !== boardCheck.checklist
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "The recorded board assignment has changed.",
+            });
+          return { taskId: existing.id };
+        }
+        if (scope.boardHandoff?.expectedTaskId || (yield* threads.hasReceipt(commandId)))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Cannot verify the original board assignment.",
+          });
+      }
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
+        .call(launchScope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
           projectId,
           title,
           ...("boardPreparation" in target && target.boardPreparation
@@ -454,6 +552,7 @@ const make = Effect.gen(function* () {
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
+            ...(boardCheck ? { boardCheck } : {}),
             environmentId: hereId,
             threadId: parent.thread.id,
             title: parent.thread.title,
@@ -477,12 +576,10 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
-      );
       const remoteChild: OrchestrationV2RemoteTaskChild = {
         environmentId: target.environmentId,
         threadId: launched.threadId,
+        ...(boardCheck ? { boardCheck } : {}),
         label: link?.label ?? target.environmentId,
         title,
         ...(launched.runId === null ? {} : { runId: launched.runId }),
@@ -490,6 +587,7 @@ const make = Effect.gen(function* () {
       const recorded = yield* threads
         .dispatch({
           type: "delegated_task.remote.request",
+          ...(scope.boardHandoff?.filing ? { qaFiling: scope.boardHandoff.filing } : {}),
           commandId,
           parentThreadId: scope.thread.threadId,
           parentRunId: parentRun.id,
@@ -536,7 +634,12 @@ const make = Effect.gen(function* () {
             yield* threads.getThreadRecords(scope.thread.threadId, ["subagents"]).pipe(
               Effect.map(
                 ({ subagents }) =>
-                  subagents.find((task) => task.remoteChild?.threadId === launched.threadId)?.id,
+                  subagents.find(
+                    (task) =>
+                      task.remoteChild?.threadId === launched.threadId &&
+                      task.remoteChild.environmentId === target.environmentId &&
+                      task.remoteChild.runId === (launched.runId ?? undefined),
+                  )?.id,
               ),
               Effect.orElseSucceed(() => undefined),
             );
@@ -1076,6 +1179,16 @@ const make = Effect.gen(function* () {
       .pipe(Effect.raceFirst(endedHere));
     // The next look reads the result and stops it there.
     if ("endedHere" in waited) return false;
+    if (
+      waited.threadId !== remote.threadId ||
+      (remote.runId !== undefined &&
+        (remote.boardCheck || waited.runId !== null) &&
+        waited.runId !== remote.runId)
+    )
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "The peer answered for a different delegated run.",
+      });
     if (waited.pendingQuestionRequestIds !== undefined) {
       yield* syncQuestions(parentThreadId, taskId, questions, waited.pendingQuestionRequestIds);
     }

@@ -849,7 +849,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* BoardTaskSideChats.BoardTaskSideChats).start();
     }),
   ).pipe(
-    Layer.provide(BoardTaskExecution.layer.pipe(Layer.provide(IdAllocator.layer))),
+    Layer.provide(
+      BoardTaskExecution.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(IdAllocator.layer, RuntimeLayer.layerEventSink, GitVcsDriver.layer),
+        ),
+      ),
+    ),
     Layer.provideMerge(BoardTaskThreads.layer),
     Layer.provideMerge(BoardTaskSideChats.layer),
     Layer.provide(BoardConversation.layer),

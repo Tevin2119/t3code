@@ -34,7 +34,11 @@ export interface ScratchTask {
   seatModels?: Record<string, { model: string | null; harness: string; source: string }>;
   /** Served on the card as given, over the fields above: an engine shape T3 may not read. */
   served?: Record<string, unknown>;
-  run?: { readonly id: string } | null;
+  run?: {
+    readonly id: string;
+    readonly execution?: { readonly mode: string };
+    readonly candidate?: string | null;
+  } | null;
   hold?: {
     readonly stage: string;
     readonly deadline: string;
@@ -78,6 +82,13 @@ export interface ScratchAttempt {
   readonly seat: string;
   readonly role: string | null;
   readonly lead: boolean;
+  leadBinding?: {
+    environmentId: string;
+    threadId: string;
+    commandId: string;
+    childThreadId: string | null;
+  };
+  readonly leadCandidate?: string | null;
   readonly access: "full" | "workspace" | "read-only";
   readonly contract: string;
   readonly participants?: ReadonlyArray<{
@@ -134,6 +145,12 @@ export function scratchEngine(
     readonly sourceScoped?: boolean;
     /** `false` models an engine before slice L2: no related threads and no routes for them. */
     readonly servesRelated?: boolean;
+    /**
+     * Set, the engine serves `/api/health` advertising lead execution this way and a board
+     * execution read with `boardMode`. Unset models the default: neither route is served.
+     */
+    readonly leadExecution?: boolean;
+    readonly boardMode?: "engine" | "t3" | null;
   } = {},
 ) {
   const key = options.key ?? "scratch approval passphrase";
@@ -513,6 +530,53 @@ export function scratchEngine(
   const attemptAct = (id: string, action: string, body: Record<string, unknown>): Answer => {
     const record = attempts.get(id);
     if (!record) return refused(404, "No native build has this attempt id.");
+    if (record.leadBinding && action === "complete" && body.reconciliation) {
+      const proof = body.reconciliation as Record<string, unknown>;
+      const binding = record.leadBinding;
+      const rejection = proof.rejection as Record<string, unknown> | undefined;
+      if (
+        body.key !== key ||
+        !record.cancelRequested ||
+        body.state !== "cancelled" ||
+        body.text ||
+        body.owner !== record.owner ||
+        body.environmentId !== binding.environmentId ||
+        proof.commandId !== binding.commandId ||
+        (record.lead
+          ? body.threadId !== binding.threadId
+          : body.childThreadId !== binding.childThreadId) ||
+        (proof.outcome === "not-started"
+          ? (record.native &&
+              (record.lead ||
+                record.native.runId != null ||
+                body.threadId != null ||
+                record.native.childThreadId !== binding.childThreadId ||
+                rejection?.status !== "rejected" ||
+                rejection.threadId !== binding.threadId ||
+                rejection.commandId !== binding.commandId ||
+                rejection.commandType !== "delegated_task.request")) ||
+            proof.dispatchFenced !== true ||
+            body.runId !== undefined
+          : proof.outcome !== "terminated" ||
+            !body.runId ||
+            !proof.status ||
+            (record.native?.runId && body.runId !== record.native.runId))
+      )
+        return refused(409, "Unverified reconciliation");
+      record.state = "cancelled";
+      record.result = { text: "" };
+      return { status: 200, body: record };
+    }
+    if (record.leadCandidate !== undefined) {
+      const lease = live().get(record.task);
+      if (
+        !lease ||
+        record.cancelRequested ||
+        body.holder !== lease.holder ||
+        (action === "claim" && record.owner && !record.native)
+      )
+        return refused(409, "The current lead must authorize this assignment.");
+    }
     if (action === "claim") {
       // No slot under the engine's limits: the claim is refused, and the step waits on.
       if (!record.owner && claimRefusals.has(id))
@@ -527,6 +591,22 @@ export function scratchEngine(
       if (record.owner && record.owner !== body.owner)
         return refused(409, "This native attempt already has a coordinator.");
       if (!TERMINAL_ATTEMPT.includes(record.state)) {
+        if (record.leadCandidate !== undefined) {
+          const link = links.get(record.task);
+          if (!link || body.owner !== "t3-board:" + link.environmentId)
+            return refused(409, "Wrong environment.");
+          const commandId = record.lead
+            ? `message:board-brief:${id}:dispatch`
+            : `board-stage:${link.threadId}:${id}:seat`;
+          record.leadBinding = {
+            environmentId: link.environmentId,
+            threadId: link.threadId,
+            commandId,
+            childThreadId: record.lead
+              ? null
+              : "thread:delegated-task:" + encodeURIComponent(commandId),
+          };
+        }
         record.owner = body.owner;
         record.state = "claimed";
         events.push({ kind: "native.claimed", task: record.task, data: { attempt: id } });
@@ -596,6 +676,27 @@ export function scratchEngine(
     requests.push({ method, path: pathname, body: raw });
     const forced = answers.findIndex((entry) => entry.path.test(pathname));
     if (forced >= 0) return answers.splice(forced, 1)[0]!.answer;
+    if (options.leadExecution !== undefined && method === "GET") {
+      if (pathname === "/api/health")
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            capabilities: { launcherLifecycle: true, leadExecution: options.leadExecution },
+          },
+        };
+      const board = /^\/api\/boards\/([^/]+)\/execution$/.exec(pathname);
+      if (board) {
+        const mode = options.boardMode ?? null;
+        return {
+          status: 200,
+          body: {
+            board: board[1],
+            entry: mode && { mode, by: "Sam", since: "2026-12-01T00:00:00.000Z" },
+          },
+        };
+      }
+    }
     if (method === "GET" && pathname === "/api/native-builds") {
       const pending = [...attempts.values()]
         .filter((record) => !TERMINAL_ATTEMPT.includes(record.state))

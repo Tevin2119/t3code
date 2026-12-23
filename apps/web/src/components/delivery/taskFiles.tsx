@@ -1,4 +1,5 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { isWorkerEvidencePath, type EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import {
   DownloadIcon,
   FileIcon,
@@ -148,6 +149,56 @@ function saveBlob(blob: Blob, name: string) {
   link.download = name;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function WorkerEvidenceDownload({
+  environmentId,
+  route,
+}: {
+  environmentId: EnvironmentId;
+  route: string;
+}) {
+  const gt = useGT();
+  const read = useDeliveryFetch(environmentId);
+  const [state, setState] = useState<"ready" | "saving" | "failed">("ready");
+  const button = useRef<HTMLButtonElement>(null);
+  async function download() {
+    if (state === "saving" || !isWorkerEvidencePath(route)) return;
+    setState("saving");
+    const result = await read(route);
+    if (!button.current) return;
+    const body = result.ok ? result.body : null;
+    if (body && typeof body === "object" && "data" in body && typeof body.data === "string") {
+      try {
+        saveBlob(
+          new Blob([fromBase64(body.data)], { type: "application/octet-stream" }),
+          "evidence.bin",
+        );
+        setState("ready");
+        return;
+      } catch {
+        // A malformed binary response cannot be saved.
+      }
+    }
+    setState("failed");
+  }
+  return (
+    <div>
+      <Button
+        ref={button}
+        size="xs"
+        variant="ghost"
+        disabled={state === "saving"}
+        onClick={download}
+      >
+        <DownloadIcon />
+        {state === "failed" ? gt`Try again` : gt`Download`}
+      </Button>
+      {state === "failed" ? (
+        <p role="alert" className="text-xs text-muted-foreground">{gt`Could not download file`}</p>
+      ) : null}
+    </div>
+  );
 }
 
 /** A file's content as something the page can show. Let go of when the component goes. */

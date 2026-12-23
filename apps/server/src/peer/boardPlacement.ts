@@ -1,4 +1,5 @@
 import {
+  canonicalJsonDigest,
   type EnvironmentId,
   type OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpFailure,
@@ -43,7 +44,11 @@ const decodeTask = Schema.decodeUnknownOption(
     boardThread: Schema.Struct({ environmentId: Schema.String, threadId: Schema.String }),
     card: Schema.Struct({
       set: Schema.String,
-      run: Schema.Struct({ id: Schema.String, candidate: Schema.String }),
+      run: Schema.Struct({
+        id: Schema.String,
+        candidate: Schema.String,
+        execution: Schema.optional(Schema.NullOr(Schema.Struct({ mode: Schema.String }))),
+      }),
     }),
   }),
 );
@@ -51,9 +56,22 @@ const decodeTask = Schema.decodeUnknownOption(
 const refuse = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
+export const makeBoardPreferences = Effect.gen(function* () {
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+  const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const paths = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
+  return config?.mode === "desktop" && fs && paths
+    ? fs.readFileString(paths.join(config.stateDir, CLIENT_SETTINGS_FILE_NAME)).pipe(
+        Effect.flatMap(decodeClientSettingsJson),
+        Effect.orElseSucceed(() => null),
+      )
+    : Effect.succeed(null);
+});
+
 // The desktop owner, never the agent, chooses which links may take automatic work.
 // A headless or older server has no desktop settings to rely on.
 export const makeBoardPlacement = Effect.gen(function* () {
+  const preferencesOf = yield* makeBoardPreferences;
   const git = Option.getOrUndefined(yield* Effect.serviceOption(Git.GitVcsDriver));
   const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
@@ -69,12 +87,23 @@ export const makeBoardPlacement = Effect.gen(function* () {
     projectRoot: string,
     forwarding: PeerForwarding["Service"],
     match: (environmentId: EnvironmentId) => Effect.Effect<ProjectId, OrchestratorMcpFailure>,
+    lead?: {
+      readonly candidate?: string | null | undefined;
+      readonly attempt: string;
+      readonly run: string;
+      readonly base: string;
+    } | null,
   ) {
     const task = boardTaskOfMarker(marker);
     const candidate = input.boardCandidate;
     if (
       !task ||
       !candidate ||
+      (scope.boardHandoff &&
+        (!lead ||
+          lead.run !== scope.boardHandoff.run ||
+          lead.candidate !== candidate ||
+          scope.boardHandoff.candidate !== candidate)) ||
       !/^[a-f0-9]{40}$/.test(candidate) ||
       scope.delivery === false ||
       scope.linkedEnvironments === false ||
@@ -99,12 +128,7 @@ export const makeBoardPlacement = Effect.gen(function* () {
       return yield* refuse(
         "Choose review or test. Omit shared isolation, project, environment and clientRequestId.",
       );
-    const preferences = yield* fs
-      .readFileString(paths.join(config.stateDir, CLIENT_SETTINGS_FILE_NAME))
-      .pipe(
-        Effect.flatMap(decodeClientSettingsJson),
-        Effect.orElseSucceed(() => null),
-      );
+    const preferences = yield* preferencesOf;
     if (!preferences?.loadBalancingEnabled)
       return yield* refuse("The desktop has no active load balancing preferences.");
 
@@ -119,7 +143,12 @@ export const makeBoardPlacement = Effect.gen(function* () {
       if (
         !current ||
         current.held ||
-        current.state !== "doing" ||
+        (!lead && current.card.run.execution?.mode === "lead") ||
+        (current.state !== "doing" && !(lead && current.state === "running")) ||
+        (lead &&
+          (current.card.run.id !== lead.run ||
+            current.card.run.execution?.mode !== "lead" ||
+            current.target.base !== lead.base)) ||
         current.linkedHidden ||
         current.id !== task.id ||
         current.card.set !== task.board ||
@@ -220,10 +249,58 @@ export const makeBoardPlacement = Effect.gen(function* () {
         ),
       { concurrency: 4 },
     );
-    const candidates = found.filter((row) => row !== null);
+    const candidates = found
+      .filter((row) => row !== null)
+      .filter((row) => !lead || row.supportsTransfer);
     const selected = chooseLoadBalancedEnvironment(candidates, yield* Clock.currentTimeMillis);
-    const chosen = candidates.find((item) => item.environmentId === selected);
-    if (!chosen) return yield* refuse("No eligible linked machine can check this candidate.");
+    let chosen = candidates.find((item) => item.environmentId === selected);
+    const boardKey = lead
+      ? canonicalJsonDigest([
+          scope.environmentId,
+          scope.thread.threadId,
+          task.id,
+          lead.run,
+          lead.attempt,
+          scope.requestNamespace.startsWith("delivery-handoff:") ? scope.requestNamespace : null,
+          base,
+          candidate,
+          input.role,
+        ])
+      : undefined;
+    // An unanswered launch may already be running. Replays must reach the same peer and its
+    // original idempotency namespace, even after a restart changes the load ranking.
+    if (boardKey && chosen) {
+      const dir = paths.join(config.stateDir, "board-delegations");
+      const file = paths.join(dir, boardKey);
+      const receipt = (peer: (typeof candidates)[number]) =>
+        JSON.stringify({
+          environmentId: peer.environmentId,
+          projectId: peer.projectId,
+          request: canonicalJsonDigest([
+            input.task,
+            input.target,
+            input.title,
+            input.runtimeMode,
+            input.interactionMode,
+          ]),
+        });
+      yield* fs
+        .makeDirectory(dir, { recursive: true, mode: 0o700 })
+        .pipe(Effect.mapError(() => invalid));
+      const proposed = receipt(chosen);
+      const saved = yield* fs.writeFileString(file, proposed, { flag: "wx", mode: 0o600 }).pipe(
+        Effect.as(proposed),
+        Effect.catch(() => fs.readFileString(file)),
+        Effect.mapError(() => invalid),
+      );
+      chosen = candidates.find((peer) => receipt(peer) === saved);
+    }
+    if (
+      !chosen ||
+      chooseLoadBalancedEnvironment([chosen], yield* Clock.currentTimeMillis) !==
+        chosen.environmentId
+    )
+      return yield* refuse("No eligible linked machine can check this candidate.");
     const transfer = chosen.ready
       ? undefined
       : git
@@ -238,6 +315,7 @@ export const makeBoardPlacement = Effect.gen(function* () {
       return yield* invalid;
     return {
       ...input.target,
+      boardKey,
       environmentId: chosen.environmentId,
       projectId: chosen.projectId,
       boardPreparation: chosen.supportsTransfer

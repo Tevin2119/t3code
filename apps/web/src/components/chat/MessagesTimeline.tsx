@@ -377,6 +377,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Shown in place of the "send a message" placeholder, such as a board task's team. */
   emptyState?: ReactNode;
+  /** Rows above the first message once there is one, such as a board task's brief. */
+  listLeadingRows?: ReactNode;
   /** Composer space to center the empty state against; held steady through collapse. */
   emptyPlaceholderInset: number;
   topFadeEnabled?: boolean;
@@ -497,6 +499,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onFooterGrow,
   hideEmptyPlaceholder = false,
   emptyState,
+  listLeadingRows,
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
@@ -1634,6 +1637,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listHeader = (
     <>
       {parentThreadLink === null ? listHeaderLeadingContent : null}
+      {listLeadingRows}
       {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
     </>

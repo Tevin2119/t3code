@@ -1,10 +1,14 @@
+import { makeBoardQa, publishBoardQa } from "./boardQa.ts";
 // The engine's model steps of a board task, run inside the task's T3 thread. The engine stays the
 // referee: it schedules, caps and gates, and queues each step as a native attempt v2. T3 runs each
 // one as a turn or a subagent of the thread and reports its answer. Nothing here decides a step or
 // switches a board's execution.
 import {
   CommandId,
+  canonicalJsonDigest,
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   DeliveryError,
+  deliveryLeadExecutionSupported,
   DELIVERY_HARNESS_BY_DRIVER,
   type EnvironmentId,
   latestProviderTurnForAttempt,
@@ -23,6 +27,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import { matchesBinding, authorizeLaunch } from "./boardLease.ts";
+import * as DateTime from "effect/DateTime";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -39,9 +47,12 @@ import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   briefAttemptOf,
+  leadAttemptOf,
+  leadMessageId,
   briefMessageId,
   briefSetupCommandId,
   engineStageNotice,
+  BoardRunFields,
   isEngineStageMessageId,
   isTerminalAttempt,
   NATIVE_ATTEMPTS_PATH,
@@ -61,6 +72,7 @@ import { attestSeatWith } from "./SeatHandoffs.ts";
 import { resolveSeatProvider, turnSelection } from "./seatProvider.ts";
 
 const TaskDetail = Schema.Struct({
+  ...BoardRunFields,
   title: Schema.optional(Schema.NullOr(Schema.String)),
   body: Schema.optional(Schema.NullOr(Schema.String)),
   acceptance: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
@@ -97,6 +109,23 @@ const unaskedCancel = (record: Pick<NativeAttempt, "cancelRequested">, state: st
 /** The engine's name for a driver; a driver it has no name for is told by its own. */
 const harnessOf = (driver: ProviderDriverKind | string | undefined) =>
   driver === undefined ? null : (DELIVERY_HARNESS_BY_DRIVER[driver] ?? driver);
+// Stop and boot recovery can end the projection before the adapter reports its last turn.
+const providerStopped = (
+  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  run: OrchestrationV2Run,
+) => {
+  const current = latestProviderTurnForAttempt(turns, run.activeAttemptId);
+  return (
+    current?.providerConfirmedEnd === true &&
+    current.completedAt != null &&
+    terminalRun(current) &&
+    turns.every(
+      (turn) =>
+        turn.runAttemptId !== run.activeAttemptId ||
+        (turn.providerConfirmedEnd === true && terminalRun(turn)),
+    )
+  );
+};
 /** The model the provider reported running a run's turn. None reported is none known. */
 const ranModel = (
   providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
@@ -163,7 +192,9 @@ export const make = Effect.gen(function* () {
   const boardThreads = yield* BoardTaskThreads.BoardTaskThreads;
   const rows = yield* BoardThreadRows.BoardThreadRows;
   const launch = yield* ThreadLaunchService.ThreadLaunchService;
+  const inspectQa = yield* makeBoardQa;
   const ids = yield* IdAllocator.IdAllocatorV2;
+  const sink = Option.getOrUndefined(yield* Effect.serviceOption(EventSink.EventSinkV2));
   const lock = yield* Semaphore.make(1);
   // The identity each step was attested with, kept in memory: after a restart each attached step
   // is attested once more.
@@ -186,7 +217,11 @@ export const make = Effect.gen(function* () {
     engine(delivery.read({ path: nativeAttemptPath(id) })).pipe(
       Effect.flatMap((response) => engine(decodeAttempt(response.body))),
     );
-  const act = (record: NativeAttempt, action: "claim" | "attach" | "complete", body: object) =>
+  const writeAttempt = (
+    record: NativeAttempt,
+    action: "claim" | "attach" | "complete",
+    body: object,
+  ) =>
     engine(
       delivery.nativeBuildAct({ path: `${nativeAttemptPath(record.id)}/${action}`, body }),
     ).pipe(Effect.flatMap((response) => engine(decodeAttempt(response.body))));
@@ -216,11 +251,19 @@ export const make = Effect.gen(function* () {
     taskId: string,
     environmentId: EnvironmentId,
     threadId: ThreadId,
+    expected?: NonNullable<TaskDetail["run"]>,
   ) {
     const detail = yield* engine(delivery.read({ path: `/api/tasks/${taskId}` })).pipe(
       Effect.flatMap((response) => engine(decodeTaskDetail(response.body))),
     );
+    const current = detail.card?.run ?? detail.run;
     return (
+      (!expected ||
+        (detail.held === false &&
+          ["running", "doing"].includes(detail.state ?? "") &&
+          current?.execution?.mode === "lead" &&
+          current.id === expected.id &&
+          current.candidate === expected.candidate)) &&
       detail.boardThread?.environmentId === environmentId &&
       detail.boardThread.threadId === threadId
     );
@@ -353,7 +396,7 @@ export const make = Effect.gen(function* () {
     // Moving a thread's folder ends its provider sessions, so it waits for an idle thread.
     if (runs.some((run) => ACTIVE_RUN.has(run.status))) return;
     for (const run of runs) {
-      const attemptId = briefAttemptOf(run.userMessageId);
+      const attemptId = briefAttemptOf(run.userMessageId) ?? leadAttemptOf(run.userMessageId);
       if (attemptId === null || !terminalRun(run)) continue;
       const owed = (step: "folder" | "mode", back: "folder-back" | "mode-back") =>
         Effect.all([
@@ -381,15 +424,305 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  /** Stops a turn the engine no longer wants: a queued one is cancelled, a live one interrupted. */
+  const stopRun = (
+    threadId: ThreadId,
+    attemptId: string,
+    run: OrchestrationV2Run,
+    queued: "cancel-queued" | "cancel-stage" = "cancel-queued",
+  ) =>
+    run.status === "queued"
+      ? local(
+          threads.dispatch({
+            type: "queued-run.cancel",
+            commandId: stopCommandId(attemptId, queued),
+            threadId,
+            runId: run.id,
+          }),
+        )
+      : ACTIVE_RUN.has(run.status)
+        ? local(
+            threads.dispatch({
+              type: "run.interrupt",
+              commandId: stopCommandId(attemptId, "interrupt"),
+              threadId,
+              runId: run.id,
+              reason: "The delivery engine asked to stop this step.",
+            }),
+          )
+        : Effect.void;
+
+  /**
+   * Stops a seat's child as task_cancel stops a delegated task: the child thread and every task
+   * under it, then the child's queued turns, which a stop keeps for a resume.
+   */
+  const stopSeat = Effect.fn("BoardTaskExecution.stopSeat")(function* (
+    threadId: ThreadId,
+    record: NativeAttempt,
+    task: OrchestrationV2Subagent,
+    childThreadId: ThreadId,
+  ) {
+    const commandId = stopCommandId(record.id, "stop-seat");
+    const reason = "The delivery engine asked to stop this step.";
+    yield* local(
+      threads.cancelDelegatedTask({
+        parentThreadId: threadId,
+        taskId: task.id,
+        command: {
+          type: "thread.stop",
+          commandId,
+          threadId: childThreadId,
+          stopDelegatedTasks: false,
+          reason,
+        },
+        stopDescendants: (remoteDispatch) =>
+          threads.stopDelegatedTasks({
+            threadId: childThreadId,
+            commandId,
+            reason,
+            remoteDispatch,
+          }),
+      }),
+    );
+    const child = yield* local(projections.getThreadRecords(childThreadId, ["runs"]));
+    for (const run of child.runs) {
+      if (run.status !== "queued" || run.delegatedTaskId !== task.id) continue;
+      yield* local(
+        threads.dispatch({
+          type: "queued-run.cancel",
+          commandId: CommandId.make(`${commandId}:queued:${run.id}`),
+          threadId: childThreadId,
+          runId: run.id,
+        }),
+      );
+    }
+  });
+
+  // A terminal run alone is ambiguous. The committed preparation stop and the rejection
+  // of its original release together prove that the provider start was never enqueued.
+  const preparationStopped = Effect.fn("BoardTaskExecution.preparationStopped")(function* (
+    threadId: ThreadId,
+    commandId: CommandId,
+    run: OrchestrationV2Run,
+    turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  ) {
+    const recovery =
+      run.status === "cancelled" || run.status === "interrupted"
+        ? run.preparationCancelledBy
+        : undefined;
+    if (
+      !sink ||
+      (run.status !== "failed" && !recovery) ||
+      run.startedAt !== null ||
+      !run.workspacePreparation ||
+      turns.length ||
+      ids.derive.delegatedTaskThread({ commandId }) !== threadId ||
+      run.userMessageId !== ids.derive.delegatedTaskMessage({ commandId })
+    )
+      return false;
+    const events = yield* local(
+      sink
+        .readByCommandId({ commandId: recovery ?? CommandId.make(commandId + ":fail") })
+        .pipe(Stream.runCollect),
+    );
+    const exact = events
+      .map(({ event }) => event)
+      .filter((event) => event.threadId === threadId && event.runId === run.id);
+    if (
+      !exact.some(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.status === run.status &&
+          event.payload.preparationCancelledBy === recovery &&
+          event.payload.startedAt === null &&
+          event.payload.activeAttemptId === run.activeAttemptId,
+      ) ||
+      (run.status === "interrupted" &&
+        !exact.some(
+          (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "command_execution" &&
+            event.payload.status === "interrupted" &&
+            event.nodeId === run.rootNodeId,
+        )) ||
+      (!recovery &&
+        !exact.some(
+          (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "error" &&
+            event.payload.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+        ))
+    )
+      return false;
+    const release = CommandId.make(commandId + ":release");
+    const receipt = yield* local(
+      sink.commitRejectedCommand({
+        threadId,
+        commandId: release,
+        commandType: "prepared-run.release",
+        rejectedAt: yield* DateTime.now,
+        error: "Board assignment stopped before provider startup.",
+      }),
+    );
+    return (
+      receipt.status === "rejected" &&
+      receipt.threadId === threadId &&
+      receipt.commandId === release &&
+      receipt.commandType === "prepared-run.release"
+    );
+  });
+  const reconcileCancelled = Effect.fn("BoardTaskExecution.reconcileCancelled")(function* (
+    record: NativeAttempt,
+    environmentId: EnvironmentId,
+  ) {
+    const binding = record.leadBinding;
+    if (
+      !binding ||
+      !record.cancelRequested ||
+      record.state !== "claimed" ||
+      record.leadCandidate === undefined
+    )
+      return;
+    const health = yield* engine(delivery.read({ path: "/api/health" }));
+    if (!deliveryLeadExecutionSupported(health.body)) return;
+    const threadId = ThreadId.make(binding.threadId);
+    const commandId = record.lead
+      ? turnCommandId(briefMessageId(record.id))
+      : seatCommandId(threadId, record.id);
+    const child = record.lead ? null : ids.derive.delegatedTaskThread({ commandId });
+    if (
+      !matchesBinding(record, environmentId, threadId, child) ||
+      (record.native &&
+        (record.native.environmentId !== environmentId ||
+          (child === null
+            ? record.native.threadId !== threadId
+            : record.native.childThreadId !== child)))
+    )
+      return;
+    const parent = yield* local(
+      projections.getThreadRecords(threadId, ["runs", "subagents", "providerTurns"]),
+    );
+    if (boardTaskOfMarker(parent.thread.lineage.engineIntake)?.id !== record.task) return;
+    let terminal: OrchestrationV2Run | undefined;
+    if (child === null) {
+      const turns = parent.runs.filter((run) => run.userMessageId === leadMessageId(record.id));
+      if (turns.length > 1) return;
+      const turn = turns[0];
+      if (record.native?.runId && record.native.runId !== turn?.id) return;
+      if (turn && !terminalRun(turn)) return yield* stopRun(threadId, record.id, turn);
+      if (turn && !providerStopped(parent.providerTurns, turn)) return;
+      terminal = turn;
+    } else {
+      const taskId = ids.derive.delegatedTaskNode({ commandId });
+      const task = parent.subagents.find(
+        (task) => task.id === taskId || task.childThreadId === child,
+      );
+      if (task) {
+        if (task.id !== taskId || task.childThreadId !== child) return;
+        if (!terminalTask(task)) return yield* stopSeat(threadId, record, task, child);
+        const { runs, providerTurns } = yield* local(
+          projections.getThreadRecords(child, ["runs", "providerTurns"]),
+        );
+        if (
+          runs.length !== 1 ||
+          runs[0]?.userMessageId !== ids.derive.delegatedTaskMessage({ commandId }) ||
+          (runs[0].delegatedTaskId !== undefined && runs[0].delegatedTaskId !== task.id) ||
+          !terminalRun(runs[0]) ||
+          (!providerStopped(providerTurns, runs[0]) &&
+            !(yield* preparationStopped(child, commandId, runs[0], providerTurns)))
+        )
+          return;
+        terminal = runs[0];
+      }
+    }
+    const key = yield* delivery.boardApprovalKey;
+    if (!key) return;
+    let rejection;
+    if (!terminal) {
+      // A seat attachment reserves its child ID before creation. A lead attachment identifies a turn.
+      if ((record.native && (record.lead || record.native.runId != null)) || !sink) return;
+      // A missing run can race a queued dispatch. Only a durable rejection can prove non-start.
+      const commandType = record.lead ? "message.dispatch" : "delegated_task.request";
+      const receipt = yield* local(
+        sink.commitRejectedCommand({
+          threadId,
+          commandId,
+          commandType,
+          rejectedAt: yield* DateTime.now,
+          error: "The engine cancelled this board assignment before dispatch.",
+        }),
+      );
+      if (
+        receipt.status !== "rejected" ||
+        receipt.threadId !== threadId ||
+        receipt.commandType !== commandType ||
+        receipt.commandId !== commandId
+      )
+        return;
+      if (record.native)
+        rejection = {
+          threadId: receipt.threadId,
+          commandId: receipt.commandId,
+          commandType: receipt.commandType,
+          status: receipt.status,
+        };
+    }
+    yield* writeAttempt(record, "complete", {
+      key,
+      owner: record.owner,
+      environmentId,
+      state: "cancelled",
+      text: "",
+      ...(child === null ? { threadId } : { childThreadId: child }),
+      ...(terminal
+        ? {
+            runId: terminal.id,
+            reconciliation: { commandId, outcome: "terminated", status: terminal.status },
+          }
+        : {
+            reconciliation: {
+              commandId,
+              outcome: "not-started",
+              dispatchFenced: true,
+              ...(rejection ? { rejection } : {}),
+            },
+          }),
+    });
+  });
+
   const reconcileTask = Effect.fn("BoardTaskExecution.reconcileTask")(function* (
     taskId: string,
     records: ReadonlyArray<NativeAttempt>,
     environmentId: EnvironmentId,
     owner: string,
+    writers: Map<string, string>,
+    unread: boolean,
   ) {
     const found = yield* taskThreadOf(taskId, environmentId);
     if (found === null) return { yielded: true };
     const { threadId, detail } = found;
+    const run = detail.card?.run ?? detail.run;
+    const lead = run?.execution?.mode === "lead";
+    if (
+      !lead &&
+      records.some(
+        (record) => record.leadCandidate !== undefined || record.leadBinding !== undefined,
+      )
+    )
+      return { yielded: false };
+    if (lead) {
+      const health = yield* engine(delivery.read({ path: "/api/health" }));
+      if (
+        !deliveryLeadExecutionSupported(health.body) ||
+        detail.held !== false ||
+        !["doing", "running"].includes(detail.state ?? "")
+      )
+        return { yielded: false };
+    }
+    if (run) {
+      records = records.filter((record) => record.run === run.id);
+      if (!records.length) return { yielded: false };
+    }
     let shell = found.records;
     const refresh = Effect.suspend(() =>
       local(projections.getThreadRecords(threadId, ["runs", "subagents", "providerTurns"])),
@@ -401,8 +734,22 @@ export const make = Effect.gen(function* () {
         Option.getOrUndefined,
       ) ?? [];
     const planned: Array<{ record: NativeAttempt; plan: Plan }> = [];
-    for (const record of records)
-      planned.push({ record, plan: yield* planOf(record, shell.thread.modelSelection, lineup) });
+    const independent = (record: NativeAttempt) => record.kind === "review" || record.kind === "qa";
+    for (const record of records) {
+      if (!lead && shell.runs.some((turn) => leadAttemptOf(turn.userMessageId) === record.id))
+        continue;
+      if (lead && independent(record) && !/^[0-9a-f]{40}$/.test(run.candidate ?? "")) continue;
+      if (lead && !independent(record) && (record.lead || record.access !== "read-only")) {
+        const writer = writers.get(record.worktree);
+        if ((writer && writer !== record.id) || (unread && !record.owner)) continue;
+        writers.set(record.worktree, record.id);
+      }
+      const plan: Plan =
+        lead && record.lead && !independent(record)
+          ? { mode: "turn", modelSelection: undefined }
+          : yield* planOf(record, shell.thread.modelSelection, lineup);
+      planned.push({ record, plan });
+    }
     // The engine holds every waiting step of a task back from its fallback while the task's
     // thread beats or is claimed. A step no provider here runs is given back by withholding both,
     // once the steps claimed here have ended.
@@ -430,23 +777,63 @@ export const make = Effect.gen(function* () {
     // heartbeat or the task's claim, so neither is ever renewed for a step left waiting. A task
     // holding only read-only steps takes no lease for them.
     const beating = yield* boardThreads.heartbeatLive(taskId, threadId);
-    const held = records.every(runsOnHeartbeat)
-      ? false
-      : yield* boardThreads.holdTask(taskId, threadId);
+    const held =
+      !lead && records.every(runsOnHeartbeat)
+        ? false
+        : yield* boardThreads.holdTask(taskId, threadId);
+    const holder = lead && held ? boardThreads.leaseHolder(taskId, threadId) : undefined;
+    if (lead && !holder) return { yielded: false };
+    const act = (record: NativeAttempt, action: "claim" | "attach" | "complete", body: object) =>
+      writeAttempt(
+        record,
+        action,
+        holder
+          ? {
+              ...body,
+              holder: Redacted.value(holder),
+              ...(action === "claim" ? { expect: { environmentId, threadId } } : {}),
+            }
+          : body,
+      );
     const idle = () => !shell.runs.some((run) => ACTIVE_RUN.has(run.status));
 
     const claim = Effect.fn("BoardTaskExecution.claim")(function* (record: NativeAttempt) {
       // Without a live claim or heartbeat no step advances here, one this server owns included:
       // the engine takes a step whose claim lapsed for abandoned.
-      if (!held && !beating) return null;
-      if (record.owner !== null) return record;
+      if (!held && (lead || !beating)) return null;
+      if (lead && (record.leadCandidate !== (run.candidate ?? null) || record.cancelRequested))
+        return null;
+      if (lead && record.native && record.native.environmentId !== environmentId) return null;
+      if (lead && !(yield* linkedHere(taskId, environmentId, threadId, run))) return null;
+      const bound = (entry: NativeAttempt) =>
+        matchesBinding(
+          entry,
+          environmentId,
+          threadId,
+          entry.lead
+            ? null
+            : ids.derive.delegatedTaskThread({ commandId: seatCommandId(threadId, entry.id) }),
+        );
+      if (record.owner !== null) return !lead || bound(record) ? record : null;
       // A step the engine stopped before it was claimed stays the engine's.
       if (record.cancelRequested) return null;
       // The link is read again just before: a task relinked to another environment since this
       // pass began is that environment's to claim, whatever heartbeat was cached here.
-      if (!(yield* linkedHere(taskId, environmentId, threadId))) return null;
+      if (!lead && !(yield* linkedHere(taskId, environmentId, threadId))) return null;
       const claimed = yield* act(record, "claim", { owner, worktree: record.worktree });
-      return claimed.owner === owner ? claimed : null;
+      return claimed.owner === owner &&
+        claimed.task === taskId &&
+        claimed.id === record.id &&
+        claimed.run === record.run &&
+        claimed.worktree === record.worktree &&
+        claimed.kind === record.kind &&
+        claimed.seat === record.seat &&
+        claimed.lead === record.lead &&
+        (!lead || (claimed.state === "claimed" && !claimed.cancelRequested && bound(claimed))) &&
+        claimed.leadCandidate === record.leadCandidate &&
+        claimed.access === record.access
+        ? claimed
+        : null;
     });
 
     const attest = Effect.fn("BoardTaskExecution.attest")(function* (
@@ -458,6 +845,7 @@ export const make = Effect.gen(function* () {
       const identity = `${model}/${harness}`;
       if (attested.get(record.id) === identity || model === null) return;
       const result = yield* attestSeatWith(delivery, {
+        ...(holder ? { authority: { holder, candidate: run?.candidate ?? null } } : {}),
         environmentId,
         run: record.run,
         seat: record.seat,
@@ -511,33 +899,6 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.tap(() => Effect.sync(() => attested.delete(record.id))));
     };
 
-    /** Stops a turn the engine no longer wants: a queued one is cancelled, a live one interrupted. */
-    const stopRun = (
-      attemptId: string,
-      run: OrchestrationV2Run,
-      queued: "cancel-queued" | "cancel-stage" = "cancel-queued",
-    ) =>
-      run.status === "queued"
-        ? local(
-            threads.dispatch({
-              type: "queued-run.cancel",
-              commandId: stopCommandId(attemptId, queued),
-              threadId,
-              runId: run.id,
-            }),
-          )
-        : ACTIVE_RUN.has(run.status)
-          ? local(
-              threads.dispatch({
-                type: "run.interrupt",
-                commandId: stopCommandId(attemptId, "interrupt"),
-                threadId,
-                runId: run.id,
-                reason: "The delivery engine asked to stop this step.",
-              }),
-            )
-          : Effect.void;
-
     /**
      * The team plan: the brief, a turn of the task thread so its team round runs. The thread is
      * moved into the engine's worktree first, and a read-only plan runs in the mode that asks,
@@ -547,7 +908,7 @@ export const make = Effect.gen(function* () {
       record: NativeAttempt,
       plan: Extract<Plan, { mode: "turn" }>,
     ) {
-      const messageId = briefMessageId(record.id);
+      const messageId = lead ? leadMessageId(record.id) : briefMessageId(record.id);
       let current = yield* claim(record);
       if (current === null || isTerminalAttempt(current.state)) return;
       const sent = (yield* local(projections.getMessagesById(threadId, [messageId]))).has(
@@ -577,7 +938,8 @@ export const make = Effect.gen(function* () {
         yield* local(
           threads.dispatch({
             type: "message.dispatch",
-            commandId: turnCommandId(messageId),
+            // The engine pins the brief command at claim, including for a solo lead.
+            commandId: turnCommandId(briefMessageId(record.id)),
             threadId,
             messageId,
             text: briefText(detail, prompt),
@@ -592,17 +954,24 @@ export const make = Effect.gen(function* () {
       }
       const run = shell.runs.find((candidate) => candidate.userMessageId === messageId);
       if (run === undefined) return;
+      if (
+        lead &&
+        current.native &&
+        (current.native.threadId !== threadId || current.native.runId !== run.id)
+      )
+        return;
       if (current.native === null)
         current = yield* act(current, "attach", { owner, environmentId, threadId, runId: run.id });
       // What the turn ran on, as its provider turn reports it, and nothing when it reports none.
       const model = ranModel(shell.providerTurns, run);
       const harness = model === null ? null : yield* harnessOfInstance(run.providerInstanceId);
       if (!terminalRun(run)) {
-        if (current.cancelRequested) yield* stopRun(current.id, run);
+        if (current.cancelRequested) yield* stopRun(threadId, current.id, run);
         // The lead's turn is attested as it runs, so its seat counts for the current run.
         else yield* attest(current, threadId, model, harness);
         return;
       }
+      if (lead && run.status !== "completed" && !providerStopped(shell.providerTurns, run)) return;
       const children = shell.subagents.filter(
         (task) => task.runId === run.id || task.teamChat?.sourceRunId === run.id,
       );
@@ -640,54 +1009,9 @@ export const make = Effect.gen(function* () {
           text: yield* lastReply(threadId, run.id),
           model,
           harness,
-          contributions: contributions.slice(0, 32),
+          ...(record.kind === "team-plan" ? { contributions: contributions.slice(0, 32) } : {}),
         },
       );
-    });
-
-    /**
-     * Stops a seat's child as task_cancel stops a delegated task: the child thread and every task
-     * under it, then the child's queued turns, which a stop keeps for a resume.
-     */
-    const stopSeat = Effect.fn("BoardTaskExecution.stopSeat")(function* (
-      record: NativeAttempt,
-      task: OrchestrationV2Subagent,
-      childThreadId: ThreadId,
-    ) {
-      const commandId = stopCommandId(record.id, "stop-seat");
-      const reason = "The delivery engine asked to stop this step.";
-      yield* local(
-        threads.cancelDelegatedTask({
-          parentThreadId: threadId,
-          taskId: task.id,
-          command: {
-            type: "thread.stop",
-            commandId,
-            threadId: childThreadId,
-            stopDelegatedTasks: false,
-            reason,
-          },
-          stopDescendants: (remoteDispatch) =>
-            threads.stopDelegatedTasks({
-              threadId: childThreadId,
-              commandId,
-              reason,
-              remoteDispatch,
-            }),
-        }),
-      );
-      const child = yield* local(projections.getThreadRecords(childThreadId, ["runs"]));
-      for (const run of child.runs) {
-        if (run.status !== "queued" || run.delegatedTaskId !== task.id) continue;
-        yield* local(
-          threads.dispatch({
-            type: "queued-run.cancel",
-            commandId: CommandId.make(`${commandId}:queued:${run.id}`),
-            threadId: childThreadId,
-            runId: run.id,
-          }),
-        );
-      }
     });
 
     /** Every other step: subagents of one system turn per batch, in the engine's worktree. */
@@ -789,6 +1113,14 @@ export const make = Effect.gen(function* () {
         const sorted = batch.toSorted((a, b) => a.record.id.localeCompare(b.record.id));
         const seats: Array<OrchestrationV2EngineStageSeat> = sorted.map(({ record, plan }) => ({
           attemptId: record.id,
+          ...(lead
+            ? {
+                leadRun: {
+                  id: run.id,
+                  ...(independent(record) ? { candidate: run.candidate! } : {}),
+                },
+              }
+            : {}),
           seat: record.seat,
           childThreadId: childOf(record),
           modelSelection: plan.modelSelection,
@@ -823,10 +1155,18 @@ export const make = Effect.gen(function* () {
       for (const { record } of owned) {
         if (record.native === null || isTerminalAttempt(record.state)) continue;
         const child = childOf(record);
+        if (lead && (record.lead ? record.native.threadId : record.native.childThreadId) !== child)
+          continue;
+        if (lead && independent(record)) {
+          const pinned = stageOf(record.id)?.seats.find(
+            (seat) => seat.attemptId === record.id,
+          )?.leadRun;
+          if (pinned?.id !== run.id || pinned.candidate !== run.candidate) continue;
+        }
         const task = shell.subagents.find((candidate) => candidate.childThreadId === child);
         if (task !== undefined) {
           if (record.cancelRequested && !terminalTask(task) && task.childThreadId !== null) {
-            yield* stopSeat(record, task, task.childThreadId);
+            yield* stopSeat(threadId, record, task, task.childThreadId);
             continue;
           }
           if (!terminalTask(task) && task.childThreadId !== null) {
@@ -838,18 +1178,97 @@ export const make = Effect.gen(function* () {
               projections.getThreadRecords(task.childThreadId, ["runs"]),
             );
             for (const childRun of childRuns.runs)
-              if (childRun.status === "preparing" && childRun.workspacePreparation !== undefined)
+              if (childRun.status === "preparing" && childRun.workspacePreparation !== undefined) {
+                const authorizeRelease = Effect.gen(function* () {
+                  if (!lead) return true;
+                  if (!holder || !(yield* linkedHere(taskId, environmentId, threadId, run)))
+                    return false;
+                  const current = boardThreads.leaseHolder(taskId, threadId);
+                  if (!current || Redacted.value(current) !== Redacted.value(holder)) return false;
+                  const allowed = yield* authorizeLaunch(
+                    delivery,
+                    record,
+                    current,
+                    environmentId,
+                    threadId,
+                    { childThreadId: child },
+                  );
+                  const latest = boardThreads.leaseHolder(taskId, threadId);
+                  return (
+                    allowed &&
+                    latest !== undefined &&
+                    Redacted.value(latest) === Redacted.value(holder)
+                  );
+                }).pipe(Effect.orElseSucceed(() => false));
+                if (!(yield* authorizeRelease)) continue;
                 yield* launch.prepareRun({
                   commandId: seatCommandId(threadId, record.id),
                   threadId: task.childThreadId,
                   runId: childRun.id,
+                  authorizeRelease,
                 });
+              }
           }
           if (!terminalTask(task)) continue;
+          if (lead) {
+            const childState = yield* local(
+              projections.getThreadRecords(child, ["runs", "providerTurns"]),
+            );
+            if (
+              childState.runs.length !== 1 ||
+              !childState.runs[0] ||
+              !terminalRun(childState.runs[0]) ||
+              (task.status === "completed"
+                ? childState.runs[0].status !== "completed"
+                : !providerStopped(childState.providerTurns, childState.runs[0]) &&
+                  !(yield* preparationStopped(
+                    child,
+                    seatCommandId(threadId, record.id),
+                    childState.runs[0],
+                    childState.providerTurns,
+                  )))
+            )
+              continue;
+          }
           const outcome = yield* childOutcome(task);
           // Attested again when the seat ran on something other than it was attested with.
           if (!unaskedCancel(record, attemptState(task.status)))
             yield* attest(record, child, outcome.model, outcome.harness);
+          if (lead && independent(record) && task.status === "completed") {
+            if (!run.candidate || !holder) continue;
+            const acceptance = detail.acceptance ?? [];
+            const proof = yield* inspectQa(child, {
+              candidate: run.candidate,
+              assignment: run.id,
+              checklist: canonicalJsonDigest(acceptance),
+              acceptanceCount: acceptance.length,
+            }).pipe(Effect.option);
+            if (Option.isNone(proof)) {
+              yield* complete(record, receiptOf(record), {
+                state: "failed",
+                text: "",
+                reason: "The prepared checkout no longer verifies the assigned candidate.",
+              });
+              continue;
+            }
+            if (record.kind === "qa" && proof.value.receipts.length) {
+              if (!(yield* linkedHere(taskId, environmentId, threadId, run))) continue;
+              yield* local(
+                publishBoardQa(delivery, {
+                  task: taskId,
+                  run: run.id,
+                  seat: record.seat,
+                  environmentId,
+                  threadId: child,
+                  coordinator: environmentId,
+                  holder,
+                  candidate: run.candidate,
+                  acceptance,
+                  proof: proof.value,
+                }),
+              );
+            }
+          }
           yield* complete(record, receiptOf(record), {
             state: attemptState(task.status),
             ...outcome,
@@ -865,7 +1284,8 @@ export const make = Effect.gen(function* () {
             const other = wanted.get(seat.attemptId);
             return other === undefined || other.cancelRequested;
           });
-          if (stopped) yield* stopRun(stage.seats[0]!.attemptId, stage.run, "cancel-stage");
+          if (stopped)
+            yield* stopRun(threadId, stage.seats[0]!.attemptId, stage.run, "cancel-stage");
           continue;
         }
         // The stage turn is settled past its seats' start: a seat with no child never gets one.
@@ -922,13 +1342,23 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(list)) return;
       const byTask = new Map<string, Array<NativeAttempt>>();
       const unread = new Set<string>();
+      const writers = new Map<string, string>();
       for (const { id } of list.value.pending) {
         if (!/^att-[A-Za-z0-9-]+$/.test(id)) continue;
         const record = yield* readAttempt(id).pipe(Effect.option);
-        if (Option.isNone(record)) unread.add(id);
-        // Another coordinator's step, or one this build cannot read, is left alone.
-        if (Option.isNone(record) || !TASK_ID.test(record.value.task)) continue;
+        if (Option.isNone(record) || record.value.id !== id || !TASK_ID.test(record.value.task)) {
+          unread.add(id);
+          continue;
+        }
+        // A claimed checkout stays reserved across tasks and restarts, including a foreign
+        // coordinator's writer. An unread attempt cannot safely be assumed to be a reader.
+        if (record.value.owner && (record.value.lead || record.value.access !== "read-only"))
+          writers.set(record.value.worktree, record.value.id);
         if (record.value.owner !== null && record.value.owner !== owner) continue;
+        if (record.value.leadBinding && record.value.cancelRequested) {
+          yield* reconcileCancelled(record.value, environmentId).pipe(Effect.ignore);
+          continue;
+        }
         byTask.set(record.value.task, [...(byTask.get(record.value.task) ?? []), record.value]);
       }
       const kept = new Map<string, ReadonlySet<string>>();
@@ -938,9 +1368,14 @@ export const make = Effect.gen(function* () {
       for (const [taskId, records] of byTask) {
         if (kept.has(taskId)) continue;
         // One task's step never stops the pass: it is tried again on the next one.
-        const result = yield* reconcileTask(taskId, records, environmentId, owner).pipe(
-          Effect.result,
-        );
+        const result = yield* reconcileTask(
+          taskId,
+          records,
+          environmentId,
+          owner,
+          writers,
+          unread.size > 0,
+        ).pipe(Effect.result);
         if (result._tag === "Success" && result.success.yielded)
           kept.set(taskId, new Set(records.map((record) => record.id)));
         // A pass that could not decide keeps what the last one gave back.

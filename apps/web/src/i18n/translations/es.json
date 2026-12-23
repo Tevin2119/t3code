@@ -3927,6 +3927,8 @@
   "59c34cdab4f5caec": "Comentar en un hilo",
   "200832540cbf78cf": "Criterios de aceptación",
   "d0db4188279b7f0e": "Registro del motor",
+  "3aea645444f83b88": "Se ejecutó en",
+  "43d8f6c7b524ded2": "Alternativa",
   "462615ad702c433a": [
     "Comprobantes de QA: ",
     ["pass"],
@@ -3955,6 +3957,16 @@
   "db9839e56320efa9": "Independencia sin verificar",
   "b02ef5131344edd3": "Registrado para una versión anterior del criterio",
   "28c1a87b0aa235ff": "Sin comprobante",
+  "23b5f4edc5d06e7a": "Requisitos",
+  "07406f76b1e1f43c": [
+    "El propio intento del motor sustituyó a ",
+    ["seat"],
+    " en ",
+    ["stage"],
+    "."
+  ],
+  "5507548d77535e96": "Historial no disponible.",
+  "9f0d1d59d2f7a538": "El motor no proporcionó el historial de esta tarea. La descripción y los comentarios se mantienen.",
   "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
   "1a574617bc31ba56": "La tarea no aceptó tu mensaje",
   "5b30491d8a233d99": [
@@ -24184,8 +24196,11 @@
   ],
   "11260c59a769dd03": "Workers del motor",
   "0943e0792a053b57": "Hilos de T3",
+  "838b3ac42a9c81ae": "Líder",
+  "dd06a2f9955c9716": "Este motor no ofrece el modo líder. Las nuevas ejecuciones en modo líder registran el modo al que recurrieron. Elige los workers del motor o los hilos de T3.",
   "004f607e78de6918": "Ejecución del tablero",
   "0a949be539221033": "Quién ejecuta los pasos de modelo de este tablero",
+  "6b45f38694a7b1e7": "Las nuevas ejecuciones de este tablero las coordina un líder. Una ejecución que el motor no puede hacer en modo líder registra el modo al que recurrió.",
   "e72a479849edd29c": "Las nuevas ejecuciones de este tablero hacen sus pasos de modelo en hilos de T3.",
   "594d9888fc1eeb58": "Las nuevas ejecuciones de este tablero hacen sus pasos de modelo en los workers del motor.",
   "15fbf832826c8bb5": ["Cambiar a ", ["mode"]],

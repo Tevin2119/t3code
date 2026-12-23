@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
 import { splitTaskActions } from "@t3tools/client-runtime/delivery/task-actions";
 import { taskPanelRef, useRightPanelStore } from "../../rightPanelStore";
-import { useDeliveryRead, useStaleReading } from "../../state/delivery";
+import { deliveryStatus, useDeliveryRead, useStaleReading } from "../../state/delivery";
 import type { BoardTask } from "./BoardTaskContext";
 import { DecisionBar } from "./DecisionBar";
 import { useTaskActions } from "./taskActions";
@@ -30,7 +30,9 @@ function useBoardTaskValue(
     taskId ? `/api/tasks/${taskId}` : null,
     { pollMs: 3_000 },
   );
-  const parsed = parseTask(read.body);
+  const status = deliveryStatus(read.failure);
+  const accessDenied = status === 401 || status === 403 || status === 404;
+  const parsed = accessDenied ? null : parseTask(read.body);
   // A reading of the task opened before is not this one's.
   const task = parsed && parsed.id === taskId ? parsed : null;
   const stale = useStaleReading(read.readAt);
@@ -51,6 +53,7 @@ function useBoardTaskValue(
         taskId,
         task,
         stale: stale || !!read.error,
+        accessDenied,
         refresh: read.refresh,
         openTask: options.onOpenTask,
         openTab: (tab) => useRightPanelStore.getState().open(panelRef, tab),

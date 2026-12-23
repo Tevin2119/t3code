@@ -462,7 +462,7 @@ const NativeBuildStepTool = Tool.make("delivery_native_build_step", {
 
 const FileBoardTaskTool = Tool.make("delivery_file_task", {
   description:
-    "Use start: true to file and submit authorized work on a full-auto board or from its trusted thread. Omit start for a draft with confirmation. For requested delivery, use start: true and specify the saved route ID in route. Omit route for ordinary work.",
+    "Use start=true for authorized work on full-auto boards or from trusted task threads. Otherwise omit start for draft confirmation. For requested delivery only, use start=true and the saved route ID in route.",
   parameters: Schema.Struct({
     ...BoardTaskDraft.fields,
     start: Schema.optionalKey(Schema.Boolean),
@@ -479,7 +479,7 @@ const FileBoardTaskTool = Tool.make("delivery_file_task", {
 
 const QaReceiptTool = Tool.make("delivery_qa_receipt", {
   description:
-    "From a QA seat thread, file one acceptance item's verdict and evidence refs. The server fills in task, seat and hash.",
+    "Submit one QA item verdict with evidence from a QA seat thread. Lead runs verify the checkout before filing.",
   parameters: DeliveryQaReceiptInput,
   success: DeliveryQaReceiptResult,
   failure: OrchestratorMcpFailure,
@@ -529,7 +529,7 @@ const BoardTool = Tool.make("delivery_board", {
 
 const TaskTool = Tool.make("delivery_task", {
   description:
-    "One task: `get` includes the engine blocker and offered actions. `pause`, `resume`, `retry`, `deliver` and `discard` use preview then confirmation. `edit` (body on drafts only), `move` to `lane` or `board` (null: none; other repo needs `base`), `submit` a draft, `close` with `reason`. Close and discard only when asked. Guarded changes need `force`. On full-auto tasks, the filing thread or task conversation can use `instruct` with `body` and optional `seat`. Use `recover` for an automatic hold after a timing check fails. Use `set-seat` with `seat` and `choice` for the next run. Switching off a working seat requests a stop. These actions require no confirmation turn. Owner threads can use `revise` for a paused task. Supply the change in `body` and the authorizing person in `by`. Show the preview and get consent before confirmation. Resume separately. Owner-only `repair-qa` previews enabling an existing independent seat (name `seat` and the authorizing person in `by`).",
+    "Get shows blockers and actions. Preview pause, resume, retry, deliver or discard before confirmation. Close or discard only on request. Close needs reason. Guarded changes need force. Edit body only on drafts. Submit drafts. Move to lane or board (null clears it). Cross-repository moves need base. On full-auto tasks, filing and task threads can instruct with body and optional seat. Recover clears timing holds. Use set-seat with seat and choice for the next run. Disabling an active seat requests a stop. Neither needs confirmation. Only owners can revise paused tasks (body) or use repair-qa to enable an existing independent seat (seat). Name the approver in by. Show the preview. Get consent before confirmation. Resume separately.",
   parameters: onBoard(BoardAgentTaskToolInput),
   success: BoardAgentTaskToolResult,
   failure: OrchestratorMcpFailure,
@@ -568,7 +568,7 @@ const DeploymentsTool = Tool.make("delivery_deployments", {
 
 const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   description:
-    "Owner only. stop/restart the engine. t3-update (this server restarts; running turns continue), engine-update, execution (board, mode engine|t3; no mode reads) preview; on explicit go resend with confirm: true, dryRunToken, by: approver's name. Acceptance, not completion.",
+    "Owners only. Stop and restart act immediately. Preview updates and mode changes. Omit mode to read it. Use lead only if advertised. Turns persist after t3-update. After explicit approval, resend with confirm=true, dryRunToken and by (approver). Acceptance does not mean completion.",
   parameters: onBoard(DeliveryEngineLifecycleInput),
   success: Schema.Union([DeliveryEngineLifecycleReceipt, DeliveryServeResult]),
   failure: OrchestratorMcpFailure,

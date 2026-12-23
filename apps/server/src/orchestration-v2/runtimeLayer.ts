@@ -279,6 +279,7 @@ const layerLimitedSeatSwapProvided = LimitedSeatSwap.layer.pipe(
 const layerNativeTeamChatProvided = NativeTeamChat.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      GitVcsDriver.layer,
       layerEventSink,
       layerThreadManagementProvided,
       ProjectStore.layer,
@@ -321,7 +322,7 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
       layerCommandReceiptStoreProvided,
       layerEventSink,
       IdAllocator.layer,
-    ).pipe(Layer.provideMerge(layerProjectService)),
+    ).pipe(Layer.provideMerge(layerProjectService), Layer.provideMerge(GitVcsDriver.layer)),
   ),
 );
 const layerThreadImportProvided = ThreadImportService.layer.pipe(

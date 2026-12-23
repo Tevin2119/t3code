@@ -333,7 +333,7 @@ it.effect(
             mode: "auto" as unknown as "t3",
           }),
         );
-        assert.include(badMode.detail, "engine or t3");
+        assert.include(badMode.detail, "engine, t3 or lead");
         assert.isFalse(isLifecycleInput({ action: "execution", board: "work", mode: "auto" }));
 
         const preview = yield* serve.serve(owner, {
@@ -381,6 +381,192 @@ it.effect(
   },
 );
 
+const wsCaller = { namespace: "ws:session", linked: false };
+const NOT_ADVERTISED = "does not advertise lead execution";
+const NOT_READ = "could not be read";
+
+it.effect(
+  "lead is refused with a reason unless health advertises it, and nothing is written",
+  () => {
+    const engine = agentEngine();
+    engine.addBoard("work");
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const serve = yield* ServeUpdates;
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey(engine.key);
+        const cases: ReadonlyArray<{ capabilities?: unknown; status?: number; why: string }> = [
+          { why: NOT_ADVERTISED },
+          { capabilities: null, why: NOT_ADVERTISED },
+          { capabilities: { launcherLifecycle: true, mainCheck: true }, why: NOT_ADVERTISED },
+          { capabilities: { launcherLifecycle: true, leadExecution: false }, why: NOT_ADVERTISED },
+          { capabilities: { launcherLifecycle: true, leadExecution: "true" }, why: NOT_ADVERTISED },
+          { capabilities: { launcherLifecycle: true, leadExecution: 1 }, why: NOT_ADVERTISED },
+          { capabilities: { leadExecution: true }, status: 500, why: NOT_READ },
+        ];
+        for (const entry of cases) {
+          engine.health.capabilities = entry.capabilities;
+          engine.health.status = entry.status ?? 200;
+          for (const caller of [owner, wsCaller]) {
+            const refused = yield* Effect.flip(
+              serve.serve(caller, { action: "execution", board: "work", mode: "lead" }),
+            );
+            assert.equal(refused.reason, "refused");
+            assert.include(refused.detail, entry.why);
+          }
+        }
+        // A board already saved as lead is not answered "Already set." once support is gone.
+        engine.health.status = 200;
+        engine.health.capabilities = { launcherLifecycle: true };
+        engine.execution.set("work", {
+          mode: "lead",
+          by: "Sam",
+          since: "2026-12-01T00:00:00.000Z",
+        });
+        engine.executionRead.enabled = true;
+        const already = yield* Effect.flip(
+          serve.serve(owner, { action: "execution", board: "work", mode: "lead" }),
+        );
+        assert.include(already.detail, NOT_ADVERTISED);
+        assert.isEmpty(engine.executionWrites);
+        assert.isEmpty(engine.writes);
+      }),
+    );
+  },
+);
+
+it.effect("an engine that never answers its health read is treated as not supporting lead", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  engine.health.hang = true;
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const serve = yield* ServeUpdates;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey(engine.key);
+      const pending = yield* serve
+        .serve(owner, { action: "execution", board: "work", mode: "lead" })
+        .pipe(Effect.flip, Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("5 seconds");
+      const refused = yield* Fiber.join(pending);
+      assert.equal(refused.reason, "refused");
+      assert.include(refused.detail, NOT_READ);
+      assert.isAbove(engine.health.reads, 0);
+      assert.isEmpty(engine.executionWrites);
+    }),
+  );
+});
+
+it.effect(
+  "on an engine advertising lead, a confirmed lead saves with one PUT and reads back as lead",
+  () => {
+    const engine = agentEngine();
+    engine.addBoard("work");
+    engine.addBoard("home");
+    engine.health.capabilities = { launcherLifecycle: true, leadExecution: true };
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const serve = yield* ServeUpdates;
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey(engine.key);
+        for (const [caller, board] of [
+          [owner, "work"],
+          [wsCaller, "home"],
+        ] as const) {
+          const preview = yield* serve.serve(caller, { action: "execution", board, mode: "lead" });
+          assert.include(preview, { state: "preview", board, mode: "lead" });
+          assert.isEmpty(engine.executionWrites);
+          const saved = yield* serve.serve(caller, {
+            action: "execution",
+            board,
+            mode: "lead",
+            confirm: true,
+            dryRunToken: preview.dryRunToken ?? undefined,
+            by: "Sam",
+          });
+          assert.include(saved, { state: "done", board, mode: "lead" });
+          assert.deepEqual(engine.executionWrites.splice(0), [
+            {
+              method: "PUT",
+              path: `/api/boards/${board}/execution`,
+              body: { mode: "lead", by: "Sam", key: engine.key },
+            },
+          ]);
+        }
+        engine.executionRead.enabled = true;
+        const read = yield* serve.serve(owner, { action: "execution", board: "work" });
+        assert.include(read, { state: "read", mode: "lead" });
+        assert.include(read.note, "a lead");
+        assert.notInclude(read.note, "defaults to engine");
+
+        // Withdrawn support never strands a lead board: engine and t3 switch without a health read.
+        engine.health.capabilities = { launcherLifecycle: true, leadExecution: false };
+        const reads = engine.health.reads;
+        for (const mode of ["engine", "t3"] as const) {
+          const preview = yield* serve.serve(owner, { action: "execution", board: "work", mode });
+          const saved = yield* serve.serve(owner, {
+            action: "execution",
+            board: "work",
+            mode,
+            confirm: true,
+            dryRunToken: preview.dryRunToken ?? undefined,
+            by: "Sam",
+          });
+          assert.include(saved, { state: "done", mode });
+        }
+        yield* serve.serve(owner, { action: "execution", board: "work" });
+        assert.equal(engine.health.reads, reads, "engine, t3 and a read ask nothing of health");
+        assert.deepEqual(
+          engine.executionWrites.map((write) => write.body.mode),
+          ["engine", "t3"],
+        );
+      }),
+    );
+  },
+);
+
+it.effect(
+  "lead withdrawn between preview and confirm refuses the confirm and writes nothing",
+  () => {
+    const engine = agentEngine();
+    engine.addBoard("work");
+    engine.health.capabilities = { launcherLifecycle: true, leadExecution: true };
+    return run(
+      engine,
+      Effect.gen(function* () {
+        const serve = yield* ServeUpdates;
+        const delivery = yield* DeliveryService.DeliveryService;
+        yield* delivery.setBoardApprovalKey(engine.key);
+        const preview = yield* serve.serve(owner, {
+          action: "execution",
+          board: "work",
+          mode: "lead",
+        });
+        assert.include(preview, { state: "preview", mode: "lead" });
+        engine.health.capabilities = { launcherLifecycle: true };
+        const refused = yield* Effect.flip(
+          serve.serve(owner, {
+            action: "execution",
+            board: "work",
+            mode: "lead",
+            confirm: true,
+            dryRunToken: preview.dryRunToken ?? undefined,
+            by: "Sam",
+          }),
+        );
+        assert.equal(refused.reason, "refused");
+        assert.include(refused.detail, NOT_ADVERTISED);
+        assert.isEmpty(engine.executionWrites);
+        assert.isFalse(engine.execution.has("work"));
+      }),
+    );
+  },
+);
+
 it.effect("a linked caller is refused every serving control and reaches nothing", () => {
   const engine = agentEngine();
   engine.addBoard("work");
@@ -398,6 +584,7 @@ it.effect("a linked caller is refused every serving control and reaches nothing"
         { action: "engine-update" },
         { action: "execution", board: "work" },
         { action: "execution", board: "work", mode: "t3" },
+        { action: "execution", board: "work", mode: "lead" },
       ] as const) {
         const refused = yield* Effect.flip(serve.serve(callerOf(linked), input));
         assert.equal(refused.reason, "refused");
@@ -406,6 +593,7 @@ it.effect("a linked caller is refused every serving control and reaches nothing"
       assert.deepEqual(record, { checks: 0, starts: 0 });
       assert.isEmpty(engine.writes);
       assert.equal(engine.keyChecks.most, 0);
+      assert.equal(engine.health.reads, 0);
     }),
     { state: checkoutState(true), record },
   );

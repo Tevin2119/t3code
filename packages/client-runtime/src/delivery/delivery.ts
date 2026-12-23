@@ -1049,6 +1049,11 @@ export interface DeliveryCard {
     readonly stage: string;
     readonly candidate: string | null;
     readonly configuration: string;
+    /**
+     * The mode the engine recorded this run actually ran in, and why it fell back, if it did.
+     * Null on runs and engines that record none. Never the board's saved preference.
+     */
+    readonly execution?: RunExecution | null;
   } | null;
   /** The stage being worked in now, or null when nothing is. */
   readonly stage: string | null;
@@ -1278,6 +1283,24 @@ const parseQueueFact = (value: unknown): DeliveryQueueFact | null => {
   };
 };
 
+export interface RunExecution {
+  readonly mode: string;
+  readonly fallbackReason: string | null;
+}
+
+/** A run's `execution` record, `{ mode, fallback: { from, reason } | null }`, or null. */
+export const parseRunExecution = (value: unknown): RunExecution | null => {
+  if (!isRecord(value) || typeof value.mode !== "string" || !value.mode.trim()) return null;
+  const fallback = isRecord(value.fallback) ? value.fallback : null;
+  return {
+    mode: value.mode,
+    fallbackReason:
+      fallback && typeof fallback.reason === "string" && fallback.reason.trim()
+        ? fallback.reason
+        : null,
+  };
+};
+
 export const parseCard = (value: Json): DeliveryCard => {
   const run = isRecord(value.run) ? value.run : null;
   const paused = isRecord(value.paused) ? value.paused : null;
@@ -1316,6 +1339,7 @@ export const parseCard = (value: Json): DeliveryCard => {
           stage: text(run.stage),
           candidate: textOrNull(run.candidate),
           configuration: text(run.configuration),
+          execution: parseRunExecution(run.execution),
         }
       : null,
     stage: textOrNull(value.stage),
@@ -1573,6 +1597,10 @@ export const parseTaskFile = (value: Json): TaskFile => ({
   path: text(value.path),
 });
 
+export function isPublicTaskEntry(entry: Json) {
+  return entry.private !== true && (entry.visibility == null || entry.visibility === "public");
+}
+
 /** One line of a task's history: something said, or something that happened. */
 export interface TimelineEntry {
   readonly fullAuto: { readonly by: string; readonly since: string } | null;
@@ -1612,8 +1640,10 @@ export function fullAutoAttribution(entry: Pick<TimelineEntry, "by" | "fullAuto"
   return entry.by === "full auto" ? { by: null, since: null } : null;
 }
 
+const publicEntries = (value: unknown) => records(value).filter(isPublicTaskEntry);
+
 export const parseTimeline = (value: unknown): ReadonlyArray<TimelineEntry> =>
-  records(value).map((entry) => {
+  publicEntries(value).map((entry) => {
     const change = entry.change;
     const auto = entry.fullAuto;
     return {
@@ -1736,6 +1766,9 @@ export interface TaskView {
   readonly card: DeliveryCard;
   readonly actions: ReadonlyArray<string>;
   readonly timeline: ReadonlyArray<TimelineEntry>;
+  /** Whether the engine served a timeline at all: an empty one is not a missing one. */
+  readonly timelineServed: boolean;
+  readonly timelineWithheld?: boolean;
   /** The steers queued for the task's conversation, newest first. */
   readonly steers: ReadonlyArray<TaskSteer>;
   readonly questions: ReadonlyArray<{
@@ -2034,6 +2067,7 @@ const parseCouncil = (council: Json): TaskCouncil => {
 
 export function parseTask(body: unknown): TaskView | null {
   if (!isRecord(body) || !isRecord(body.card) || text(body.id).length === 0) return null;
+  const timeline = parseTimeline(body.timeline);
   const parent = isRecord(body.parent) ? body.parent : null;
   const council = isRecord(body.council) ? body.council : null;
   const state = text(body.state);
@@ -2063,7 +2097,10 @@ export function parseTask(body: unknown): TaskView | null {
     card: parseCard(body.card),
     actions: strings(body.actions),
     brief: parseBriefing(body.brief),
-    timeline: parseTimeline(body.timeline),
+    timeline,
+    timelineServed: Array.isArray(body.timeline),
+    timelineWithheld:
+      Array.isArray(body.timeline) && body.timeline.length > 0 && timeline.length === 0,
     steers: records(body.steers).map((steer) => ({
       id: count(steer.id),
       author: text(steer.author),

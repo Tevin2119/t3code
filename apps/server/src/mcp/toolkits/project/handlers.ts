@@ -603,6 +603,19 @@ const launchesThread = McpToolAccess.startsThreads(
               startFromOrigin: projectSettings.newWorktreesStartFromOrigin,
             }
           : requestedStrategy;
+      if (
+        !replaying &&
+        input.delegatedFrom?.boardCheck &&
+        (!scope.client?.linked ||
+          scope.client.access !== "full-access" ||
+          scope.client.senderThread?.environmentId !== input.delegatedFrom.environmentId ||
+          scope.client.senderThread.threadId !== input.delegatedFrom.threadId ||
+          input.delegatedFrom.boardCheck.candidate !== input.boardPreparation?.candidate)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The linked board assignment does not match the prepared commit.",
+        });
       if (!replaying && input.boardPreparation) {
         const prep = input.boardPreparation;
         if (

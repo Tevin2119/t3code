@@ -397,7 +397,8 @@ export const layer: Layer.Layer<
       const promptDropped = terminal.promptDropped === true || stored?.promptDropped === true;
       if (
         stored === undefined ||
-        (stored.status === terminal.status &&
+        (stored.providerConfirmedEnd &&
+          stored.status === terminal.status &&
           stored.completedAt !== null &&
           promptDropped === (stored.promptDropped === true))
       ) {
@@ -410,6 +411,7 @@ export const layer: Layer.Layer<
           payload: {
             ...stored,
             status: terminal.status,
+            providerConfirmedEnd: true,
             completedAt: stored.completedAt ?? (yield* DateTime.now),
             ...(promptDropped ? { promptDropped: true } : {}),
           },
@@ -432,6 +434,7 @@ export const layer: Layer.Layer<
       if (stored === undefined || stored.status !== incoming.status) return false;
       return sameProviderTurn(stored, {
         ...incoming,
+        providerConfirmedEnd: true,
         completedAt: stored.completedAt,
         // The projection keeps stored usage when an update omits it.
         ...(incoming.tokenUsage === undefined && stored.tokenUsage !== undefined
@@ -715,7 +718,9 @@ export const layer: Layer.Layer<
                 yield* makeDomainEvent(input, {
                   type: "provider-turn.updated",
                   ...(input.event.threadId === undefined ? {} : { threadId: input.event.threadId }),
-                  payload: input.event.providerTurn,
+                  payload: isEndedProviderTurn(input.event.providerTurn.status)
+                    ? { ...input.event.providerTurn, providerConfirmedEnd: true }
+                    : input.event.providerTurn,
                   nodeId: input.event.providerTurn.nodeId,
                 }),
               ];

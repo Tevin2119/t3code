@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { DeliveryQaReceiptInput } from "./delivery.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -624,6 +625,15 @@ export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
 export type OrchestratorMcpThreadTimelineItem = typeof OrchestratorMcpThreadTimelineItem.Type;
 
 export const OrchestratorMcpThreadReadResult = Schema.Struct({
+  boardQa: Schema.optional(
+    Schema.Struct({
+      runId: RunId,
+      candidate: TrimmedNonEmptyString,
+      assignment: TrimmedNonEmptyString,
+      checklist: TrimmedNonEmptyString,
+      receipts: Schema.Array(DeliveryQaReceiptInput).check(Schema.isMaxLength(128)),
+    }),
+  ),
   thread: OrchestratorMcpThreadDetail,
   recentRuns: Schema.Array(OrchestratorMcpThreadRun),
   items: Schema.Array(OrchestratorMcpThreadTimelineItem),

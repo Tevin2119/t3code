@@ -627,6 +627,7 @@ export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
     readonly acceptCommands?: boolean;
+    readonly sessionId?: string;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
@@ -673,6 +674,7 @@ export function installFakeEnvironment(
     if (url.pathname === "/api/auth/session") {
       return json({
         authenticated: true,
+        ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
         auth,
         scopes: AuthStandardClientScopes,
         sessionMethod: "browser-session-cookie",

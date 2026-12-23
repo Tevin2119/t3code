@@ -1,5 +1,8 @@
+import { cleanCandidate } from "./boardQa.ts";
 import {
   CommandId,
+  GitRefName,
+  deliveryLeadExecutionSupported,
   deliveryLimitedSeatPolicy,
   deliveryParticipantAccess,
   isCompactionCommandMessage,
@@ -36,17 +39,48 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { runtimeModeProblem } from "@t3tools/provider-core/server/runtimeModeSupport";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { ServerConfig } from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import {
   isBoardBriefMessageId,
+  leadAttemptOf,
+  BoardRunFields,
   isEngineStageMessageId,
   isTerminalAttempt,
   NativeAttempt,
   nativeAttemptPath,
   seatCommandId,
 } from "./boardTaskAttempts.ts";
+import * as BoardLease from "./boardLease.ts";
 import { boardTaskOfMarker, isBoardTaskThreadId } from "./boardThreadMarker.ts";
 
+const encodeFindings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeLeadTask = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    ...BoardRunFields,
+    council: Schema.optional(
+      Schema.NullOr(
+        Schema.Struct({
+          run: Schema.String,
+          candidate: Schema.optional(Schema.NullOr(Schema.String)),
+          findings: Schema.optional(
+            Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                seat: Schema.String,
+                title: Schema.String,
+                status: Schema.String,
+                blocking: Schema.Boolean,
+              }),
+            ),
+          ),
+        }),
+      ),
+    ),
+    id: Schema.String,
+    boardThread: Schema.Struct({ threadId: Schema.String, environmentId: Schema.String }),
+  }),
+);
 const decodeAttempt = Schema.decodeUnknownEffect(NativeAttempt);
 import * as DeliveryService from "./DeliveryService.ts";
 import * as LimitedSeats from "./LimitedSeats.ts";
@@ -131,6 +165,8 @@ const contributions = (tasks: ReadonlyArray<OrchestrationV2Subagent>) =>
     .join("\n\n");
 
 export const make = Effect.gen(function* () {
+  const git = Option.getOrUndefined(yield* Effect.serviceOption(GitVcsDriver.GitVcsDriver));
+  const leases = Option.getOrUndefined(yield* Effect.serviceOption(BoardLease.BoardLeases));
   const deliveryOption = yield* Effect.serviceOption(DeliveryService.DeliveryService);
   const limitedSeatsOption = yield* Effect.serviceOption(LimitedSeats.LimitedSeats);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -141,6 +177,34 @@ export const make = Effect.gen(function* () {
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const { attachmentsDir } = yield* ServerConfig;
+
+  const authorize = Effect.fn("NativeTeamChat.authorize")(function* (
+    delivery: DeliveryService.DeliveryService["Service"],
+    attempt: NativeAttempt,
+    threadId: ThreadId,
+    runId: RunId,
+    childThreadId?: ThreadId,
+  ) {
+    const refused = new NativeTeamChatError({ runId, reason: "state" });
+    const lease = leases?.get(attempt.task);
+    if (
+      !lease?.verified ||
+      lease.threadId !== threadId ||
+      !attempt.leadBinding ||
+      attempt.state !== "claimed" ||
+      attempt.cancelRequested
+    )
+      return yield* refused;
+    const allowed = yield* BoardLease.authorizeLaunch(
+      delivery,
+      attempt,
+      lease.holder,
+      attempt.leadBinding.environmentId,
+      threadId,
+      childThreadId ? { childThreadId } : { runId },
+    );
+    if (!allowed || leases?.get(attempt.task) !== lease || !lease.verified) return yield* refused;
+  });
 
   /** The engine's seats a board task's system turn starts, when the turn is an engine stage. */
   const engineStageOf = Effect.fn("NativeTeamChat.engineStageOf")(function* (
@@ -177,6 +241,17 @@ export const make = Effect.gen(function* () {
       const commandId = seatCommandId(input.threadId, seat.attemptId);
       const task = subagents.find((candidate) => candidate.childThreadId === seat.childThreadId);
       if (task !== undefined) {
+        if (seat.leadRun?.candidate && task.status === "completed") {
+          const child = yield* projections.getThreadRecords(seat.childThreadId, ["runs"]);
+          const result = child.runs[0];
+          if (
+            child.runs.length !== 1 ||
+            !result ||
+            result.status !== "completed" ||
+            !(yield* cleanCandidate(git, child.thread.worktreePath, result, seat.leadRun.candidate))
+          )
+            return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+        }
         started.push(task);
         if (!terminal(task)) waiting = true;
         continue;
@@ -188,6 +263,83 @@ export const make = Effect.gen(function* () {
       // A step the engine ended or asked to stop starts no child.
       if (isTerminalAttempt(attempt.state) || attempt.cancelRequested || !attempt.prompt?.trim())
         continue;
+      let prompt = attempt.prompt;
+      let isolatedBase = seat.leadRun?.candidate;
+      // No provider-independent read-only runtime exists. Keep specialists off the writer's checkout.
+      if (
+        attempt.kind === "specialist" &&
+        (attempt.access === "read-only" || seat.access === "read-only")
+      ) {
+        if (attempt.worktree !== seat.worktreePath || attempt.id !== seat.attemptId)
+          return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+        isolatedBase = attempt.leadCandidate ?? undefined;
+        if (!isolatedBase && git)
+          isolatedBase = (yield* git.resolveCommit({ cwd: attempt.worktree, revision: "HEAD" }))
+            .commitSha;
+        if (!isolatedBase || !/^[0-9a-f]{40}$/.test(isolatedBase))
+          return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+      }
+      if (!seat.leadRun && (attempt.leadCandidate !== undefined || attempt.leadBinding))
+        return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+      if (seat.leadRun) {
+        if (
+          attempt.id !== seat.attemptId ||
+          seat.childThreadId !== ids.derive.delegatedTaskThread({ commandId }) ||
+          attempt.lead ||
+          attempt.seat !== seat.seat ||
+          attempt.stage !== stage.stage ||
+          attempt.worktree !== seat.worktreePath ||
+          attempt.run !== seat.leadRun.id ||
+          attempt.state !== "claimed" ||
+          !/^[\w-]+$/.test(attempt.task) ||
+          (attempt.kind === "review" || attempt.kind === "qa") !== !!seat.leadRun.candidate
+        )
+          return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+        const health = yield* delivery.read({ path: "/api/health" });
+        const detail = yield* delivery
+          .read({ path: "/api/tasks/" + attempt.task })
+          .pipe(Effect.flatMap((response) => decodeLeadTask(response.body)));
+        const active = detail.card?.run ?? detail.run;
+        if (
+          !deliveryLeadExecutionSupported(health.body) ||
+          detail.held !== false ||
+          !["doing", "running"].includes(detail.state ?? "") ||
+          detail.id !== attempt.task ||
+          detail.boardThread.threadId !== input.threadId ||
+          attempt.owner !== "t3-board:" + detail.boardThread.environmentId ||
+          active?.execution?.mode !== "lead" ||
+          active.id !== seat.leadRun.id ||
+          attempt.leadCandidate !== (active.candidate ?? null) ||
+          attempt.leadBinding?.environmentId !== detail.boardThread.environmentId ||
+          (seat.leadRun.candidate && active.candidate !== seat.leadRun.candidate)
+        )
+          return yield* new NativeTeamChatError({ runId: input.runId, reason: "state" });
+        // Only the engine's build assignment selects the worker. A review reply alone never
+        // opens another writer or supplies a target thread.
+        const council = detail.council;
+        if (
+          attempt.kind === "build" &&
+          council?.run === active.id &&
+          active.candidate &&
+          council.candidate === active.candidate
+        ) {
+          const findings = council.findings
+            ?.filter((finding) => finding.blocking && finding.status === "open")
+            .slice(0, 32);
+          if (findings?.length)
+            prompt +=
+              "\n\n" +
+              (yield* encodeFindings({
+                candidate: active.candidate,
+                reviewFindings: findings.map(({ id, seat, title }) => ({
+                  id: id.slice(0, 128),
+                  seat: seat.slice(0, 128),
+                  title: title.slice(0, 512),
+                })),
+              }));
+        }
+        yield* authorize(delivery, attempt, input.threadId, input.runId, seat.childThreadId);
+      }
       yield* threads.dispatch({
         type: "delegated_task.request",
         commandId,
@@ -200,13 +352,17 @@ export const make = Effect.gen(function* () {
         // once the seat ends, as for a team's seats, and holds steers meanwhile.
         teamChat: { sourceRunId: input.runId, stage: "engine", seat: seat.seat },
         title: `${seat.seat} · ${stage.stage}`,
-        task: attempt.prompt,
+        task: prompt,
         modelSelection: seat.modelSelection,
-        // Every seat runs in full access so its harness skips its own approvals; a read-only
-        // seat is held by its brief and the engine's checks of what it changed.
         runtimeMode: "full-access",
         interactionMode: "default",
-        workspaceStrategy: { type: "existing_worktree", worktreePath: seat.worktreePath },
+        workspaceStrategy: isolatedBase
+          ? {
+              type: "worktree",
+              baseRef: GitRefName.make(isolatedBase),
+              startFromOrigin: false,
+            }
+          : { type: "existing_worktree", worktreePath: seat.worktreePath },
         completionWake: "settled_only",
       });
       // Its child waits in the engine's worktree until BoardTaskExecution prepares its run.
@@ -248,6 +404,40 @@ export const make = Effect.gen(function* () {
         boardTaskOfMarker(parent.thread.lineage.engineIntake) !== null &&
         !isBoardBriefMessageId(run?.userMessageId)
       ) {
+        const leadId = leadAttemptOf(run?.userMessageId);
+        if (leadId !== null) {
+          const refused = new NativeTeamChatError({ runId: input.runId, reason: "state" });
+          if (!/^att-[a-zA-Z0-9-]+$/.test(leadId)) return yield* refused;
+          const attempt = yield* delivery
+            .read({ path: nativeAttemptPath(leadId) })
+            .pipe(Effect.flatMap((response) => decodeAttempt(response.body)));
+          if (
+            attempt.id !== leadId ||
+            !attempt.lead ||
+            attempt.task !== boardTaskOfMarker(parent.thread.lineage.engineIntake)?.id ||
+            !/^[\w-]+$/.test(attempt.task)
+          )
+            return yield* refused;
+          const health = yield* delivery.read({ path: "/api/health" });
+          const detail = yield* delivery
+            .read({ path: "/api/tasks/" + attempt.task })
+            .pipe(Effect.flatMap((response) => decodeLeadTask(response.body)));
+          const active = detail.card?.run ?? detail.run;
+          if (
+            !deliveryLeadExecutionSupported(health.body) ||
+            detail.held !== false ||
+            !["doing", "running"].includes(detail.state ?? "") ||
+            detail.id !== attempt.task ||
+            detail.boardThread.threadId !== input.threadId ||
+            detail.boardThread.environmentId !== attempt.leadBinding?.environmentId ||
+            active?.execution?.mode !== "lead" ||
+            active.id !== attempt.run ||
+            attempt.leadCandidate !== (active.candidate ?? null)
+          )
+            return yield* refused;
+          yield* authorize(delivery, attempt, input.threadId, input.runId);
+          return { ready: true, context: "" };
+        }
         const stage = run === undefined ? undefined : yield* engineStageOf(input.threadId, run);
         if (run === undefined || stage === undefined) return { ready: true, context: "" };
         return yield* runEngineStage(input, run, parent.subagents, stage, delivery);
@@ -749,4 +939,4 @@ export const make = Effect.gen(function* () {
   return NativeTeamChat.of({ prepareTurn });
 });
 
-export const layer = Layer.effect(NativeTeamChat, make);
+export const layer = Layer.effect(NativeTeamChat, make).pipe(Layer.provide(BoardLease.layer));

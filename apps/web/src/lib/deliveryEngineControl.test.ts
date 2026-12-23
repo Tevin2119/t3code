@@ -25,6 +25,7 @@ describe("engine health summary", () => {
     ).toEqual({
       launcherOwned: false,
       canCheckMain: false,
+      leadExecution: false,
       stopping: false,
       pid: 27290,
       profile: "team",
@@ -42,6 +43,7 @@ describe("engine health summary", () => {
       expect(parseDeliveryEngineHealth(body)).toEqual({
         launcherOwned: false,
         canCheckMain: false,
+        leadExecution: false,
         stopping: false,
         pid: null,
         profile: null,
@@ -56,6 +58,33 @@ describe("engine health summary", () => {
 
   it("identifies a draining engine without implying it can be restarted yet", () => {
     expect(parseDeliveryEngineHealth({ stopping: true }).stopping).toBe(true);
+  });
+});
+
+describe("lead execution capability", () => {
+  it("is supported only for a literal true", () => {
+    expect(
+      parseDeliveryEngineHealth({ capabilities: { launcherLifecycle: true, leadExecution: true } })
+        .leadExecution,
+    ).toBe(true);
+    for (const body of [
+      null,
+      {},
+      { capabilities: null },
+      { capabilities: { launcherLifecycle: true } },
+      { capabilities: { leadExecution: false } },
+      { capabilities: { leadExecution: "true" } },
+      { capabilities: { leadExecution: 1 } },
+      { leadExecution: true },
+    ])
+      expect(parseDeliveryEngineHealth(body).leadExecution).toBe(false);
+  });
+
+  it("leaves the other capabilities readable when lead is malformed", () => {
+    const health = parseDeliveryEngineHealth({
+      capabilities: { launcherLifecycle: true, mainCheck: true, leadExecution: "yes" },
+    });
+    expect(health).toMatchObject({ leadExecution: false, launcherOwned: true, canCheckMain: true });
   });
 });
 

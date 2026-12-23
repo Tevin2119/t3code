@@ -13,6 +13,7 @@ export interface BoardTask {
   readonly task: TaskView | null;
   /** What is shown is the last reading, not a live one: it is old, or the engine did not answer. */
   readonly stale: boolean;
+  readonly accessDenied?: boolean;
   /** Reads the task again, after something here changed it. */
   readonly refresh: () => void;
   /** Opens another board task in place of this one. */
@@ -38,16 +39,24 @@ export const BoardTaskContext = createContext<BoardTask | null>(null);
 
 export const useBoardTask = () => useContext(BoardTaskContext);
 
+/** The board task whose own thread `ref` is; null for any other thread. */
+export function boardTaskOfThread(
+  board: BoardTask | null,
+  ref: ScopedThreadRef | null | undefined,
+): BoardTask | null {
+  const thread = board?.thread ?? null;
+  return thread &&
+    ref &&
+    thread.environmentId === ref.environmentId &&
+    thread.threadId === ref.threadId
+    ? board
+    : null;
+}
+
 /**
  * What the thread's details card shows with no stored choice: collapsed for the task's own
  * thread, whose facts are on the left, and T3's default for any other thread.
  */
 export function useThreadPanelFallback(ref: ScopedThreadRef | null | undefined) {
-  const thread = useBoardTask()?.thread ?? null;
-  return thread &&
-    ref &&
-    thread.environmentId === ref.environmentId &&
-    thread.threadId === ref.threadId
-    ? BOARD_TASK_THREAD_PANEL_VISIBILITY
-    : undefined;
+  return boardTaskOfThread(useBoardTask(), ref) ? BOARD_TASK_THREAD_PANEL_VISIBILITY : undefined;
 }

@@ -3968,6 +3968,8 @@
   "59c34cdab4f5caec": "In einem Thread besprechen",
   "200832540cbf78cf": "Abnahmekriterien",
   "d0db4188279b7f0e": "Engine-Protokoll",
+  "3aea645444f83b88": "Ausgeführt in",
+  "43d8f6c7b524ded2": "Ausweichmodus",
   "462615ad702c433a": [
     "QA-Nachweise: ",
     ["pass"],
@@ -3996,6 +3998,16 @@
   "db9839e56320efa9": "Unabhängigkeit nicht geprüft",
   "b02ef5131344edd3": "Für eine frühere Fassung des Kriteriums eingereicht",
   "28c1a87b0aa235ff": "Kein Nachweis",
+  "23b5f4edc5d06e7a": "Anforderungen",
+  "07406f76b1e1f43c": [
+    "Der eigene Versuch der Engine sprang für ",
+    ["seat"],
+    " bei ",
+    ["stage"],
+    " ein."
+  ],
+  "5507548d77535e96": "Verlauf nicht verfügbar.",
+  "9f0d1d59d2f7a538": "Die Engine hat den Verlauf dieser Aufgabe nicht geliefert. Die Beschreibung und die Kommentare bleiben.",
   "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
   "1a574617bc31ba56": "Die Aufgabe hat deine Nachricht nicht angenommen",
   "5b30491d8a233d99": [
@@ -24243,8 +24255,11 @@
   ],
   "11260c59a769dd03": "Engine-Worker",
   "0943e0792a053b57": "T3-Threads",
+  "838b3ac42a9c81ae": "Lead",
+  "dd06a2f9955c9716": "Diese Engine bietet den Lead-Modus nicht an. Neue Lead-Läufe vermerken den Modus, auf den sie ausgewichen sind. Wähle Engine-Worker oder T3-Threads.",
   "004f607e78de6918": "Board-Ausführung",
   "0a949be539221033": "Wer die Modellschritte dieses Boards ausführt",
+  "6b45f38694a7b1e7": "Neue Läufe auf diesem Board werden von einem Lead koordiniert. Ein Lauf, den die Engine nicht im Lead-Modus ausführen kann, vermerkt den Modus, auf den er ausgewichen ist.",
   "e72a479849edd29c": "Neue Läufe auf diesem Board führen ihre Modellschritte in T3-Threads aus.",
   "594d9888fc1eeb58": "Neue Läufe auf diesem Board führen ihre Modellschritte in den Workern der Engine aus.",
   "15fbf832826c8bb5": ["Zu ", ["mode"], " wechseln"],

@@ -6,6 +6,7 @@ import {
   type CheckoutUpdateState,
   DeliveryEngineVersions,
   DeliveryError,
+  deliveryLeadExecutionSupported,
   type DeliveryBoardExecutionMode,
   type DeliveryEngineLifecycleInput,
   type DeliveryServeResult,
@@ -56,7 +57,14 @@ export class ServeUpdates extends Context.Service<
 const invalid = (detail: string) => new DeliveryError({ reason: "invalid", detail });
 const refused = (detail: string) => new DeliveryError({ reason: "refused", detail });
 const decodeVersions = Schema.decodeUnknownOption(DeliveryEngineVersions);
-const ENGINE_MODES: ReadonlyArray<DeliveryBoardExecutionMode> = ["engine", "t3"];
+const ENGINE_MODES: ReadonlyArray<DeliveryBoardExecutionMode> = ["engine", "t3", "lead"];
+/** How long a lead request waits for the engine's health; no answer reads as unsupported. */
+const LEAD_READ_WAIT = Duration.seconds(5);
+const LEAD_UNSUPPORTED =
+  "This engine does not advertise lead execution, so the board's mode was not changed. Choose engine or t3.";
+const LEAD_UNREAD =
+  "The engine's capabilities could not be read, so lead execution is treated as unsupported and the board's mode was not changed.";
+const MODE_PLACE = { engine: "the engine", t3: "T3 threads", lead: "a lead" } as const;
 
 /** How long a preview waits for the checkout supervisor to finish the check it asked for. */
 const CHECK_WAIT = Duration.seconds(20);
@@ -263,6 +271,18 @@ const make = Effect.gen(function* () {
     return read;
   });
 
+  // A lead request is refused unless this engine answers, in time, that it runs lead mode.
+  const requireLead = Effect.fn("ServeUpdates.requireLead")(function* () {
+    const read = yield* delivery.read({ path: "/api/health" }).pipe(
+      Effect.map((response) => Option.some(deliveryLeadExecutionSupported(response.body))),
+      Effect.timeoutOption(LEAD_READ_WAIT),
+      Effect.map(Option.flatten),
+      Effect.orElseSucceed(() => Option.none<boolean>()),
+    );
+    if (Option.isNone(read)) return yield* refused(LEAD_UNREAD);
+    if (!read.value) return yield* refused(LEAD_UNSUPPORTED);
+  });
+
   const execution = Effect.fn("ServeUpdates.execution")(function* (
     binding: string,
     input: ServeInput,
@@ -271,7 +291,7 @@ const make = Effect.gen(function* () {
     const board = input.board;
     if (board === undefined) return yield* invalid("Name the board.");
     if (input.mode !== undefined && !ENGINE_MODES.includes(input.mode))
-      return yield* invalid("The execution mode is engine or t3.");
+      return yield* invalid("The execution mode is engine, t3 or lead.");
     const current = yield* readMode(board);
     const unreported = current === null ? " This engine does not report the current mode." : "";
     if (input.mode === undefined)
@@ -282,10 +302,11 @@ const make = Effect.gen(function* () {
         note:
           current === null
             ? "This engine does not report a board's execution mode. Runs default to engine."
-            : `Model steps on this board run in ${current === "t3" ? "T3 threads" : "the engine"}.`,
+            : `Model steps on this board run in ${MODE_PLACE[current]}.${current === "lead" ? " A run the engine cannot take in lead mode records the mode it fell back to." : ""}`,
       });
     if (input.confirm !== true) {
       yield* requireKey;
+      if (input.mode === "lead") yield* requireLead();
       if (current === input.mode)
         return result(action, { board, mode: current, state: "current", note: "Already set." });
       return result(action, {
@@ -303,6 +324,8 @@ const make = Effect.gen(function* () {
     const key = yield* delivery.boardApprovalKey;
     if (!key) return yield* refused(Delivery.NO_BOARD_APPROVAL_KEY);
     if (by.includes(key)) return yield* invalid("Supply the approving person's name in by.");
+    // Support can be withdrawn between the preview and its confirm.
+    if (input.mode === "lead") yield* requireLead();
     const saved = yield* delivery.setBoardExecution(board, { mode: input.mode, by, key });
     return result(action, {
       board,

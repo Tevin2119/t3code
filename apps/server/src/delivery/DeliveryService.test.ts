@@ -4497,6 +4497,53 @@ describe("DeliveryService", () => {
       }).pipe(Effect.provide(layer(fake, { prefix: "board-delivery-relay-" })));
     },
   );
+  it.effect(
+    "reads bounded worker evidence only for the owner and rechecks the receipt every time",
+    () => {
+      const fake = engine();
+      const path = "/api/worker-evidence/" + "ab".repeat(32);
+      fake.captures = [
+        {
+          path,
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+          bytes: new Uint8Array([0, 255]),
+          remaining: 1,
+        },
+        { path, status: 404, headers: {}, bytes: new Uint8Array(), remaining: 1 },
+        {
+          path,
+          status: 200,
+          headers: { "content-length": "33554433" },
+          bytes: new Uint8Array([1]),
+          remaining: 1,
+        },
+      ];
+      return Effect.gen(function* () {
+        const delivery = yield* DeliveryService.DeliveryService;
+        const peer = yield* delivery
+          .pollRead({ path })
+          .pipe(
+            Effect.provideService(
+              McpInvocationContext.McpInvocationContext,
+              linkedScope("full-access"),
+            ),
+            Effect.flip,
+          );
+        expect(peer.status).toBe(403);
+        for (const malformed of [path + "?from=0", path + "/more", path.slice(0, -1)]) {
+          expect((yield* delivery.pollRead({ path: malformed }).pipe(Effect.flip)).status).toBe(
+            403,
+          );
+        }
+        expect(fake.requests).toEqual([]);
+        expect((yield* delivery.pollRead({ path })).body).toEqual({ data: "AP8=" });
+        expect((yield* delivery.pollRead({ path }).pipe(Effect.flip)).status).toBe(404);
+        expect((yield* delivery.pollRead({ path }).pipe(Effect.flip)).status).toBe(413);
+        expect(fake.requests).toHaveLength(3);
+      }).pipe(Effect.provide(layer(fake, { prefix: "delivery-worker-evidence-" })));
+    },
+  );
   it.effect("polls a board read again only once the store generation moved or T3 wrote", () => {
     const fake = engine();
     const lanes = "/api/lanes?view=development&set=all";

@@ -7,6 +7,7 @@ import {
   deliveryRequestBody,
   environmentForBranch,
   readsRefreshedBy,
+  parseRunExecution,
   parseRepositories,
   parseSeatLive,
   waitingWords,
@@ -480,6 +481,43 @@ describe("parseBoard", () => {
   });
 });
 
+describe("a run's recorded execution", () => {
+  const runWith = (execution: unknown) =>
+    parseCards([{ ...card(), run: { ...card().run, execution } }])[0]!.run!.execution;
+
+  it("reads the mode the engine recorded and its fallback reason, never a guess", () => {
+    expect(runWith({ mode: "lead", fallback: null })).toEqual({
+      mode: "lead",
+      fallbackReason: null,
+    });
+    expect(
+      runWith({ mode: "engine", fallback: { from: "lead", reason: "Lead is unavailable." } }),
+    ).toEqual({ mode: "engine", fallbackReason: "Lead is unavailable." });
+    // An unknown recorded mode is shown as recorded.
+    expect(runWith({ mode: "t3", fallback: { from: "lead", reason: "Odd." } })).toEqual({
+      mode: "t3",
+      fallbackReason: "Odd.",
+    });
+  });
+
+  it("reports the engine fallback for a lead request on an unsubmitted task", () => {
+    const reason = "An unsubmitted task cannot hold a lead lease.";
+    const execution = { mode: "engine", fallback: { from: "lead", reason } };
+    expect(parseRunExecution(execution)).toEqual({ mode: "engine", fallbackReason: reason });
+    expect(runWith(execution)).toEqual({ mode: "engine", fallbackReason: reason });
+  });
+
+  it("reads nothing from legacy or damaged records", () => {
+    expect(parseCards([card()])[0]!.run!.execution).toBeNull();
+    for (const damaged of [null, "lead", { mode: 1 }, { mode: " " }, { fallback: null }])
+      expect(runWith(damaged)).toBeNull();
+    expect(runWith({ mode: "engine", fallback: { reason: 3 } })).toEqual({
+      mode: "engine",
+      fallbackReason: null,
+    });
+  });
+});
+
 describe("parseCards", () => {
   it("reads what a search answers with", () => {
     expect(parseCards([card(), { title: "no id" }, null]).map((item) => item.number)).toEqual([
@@ -693,6 +731,37 @@ describe("parseTask", () => {
       ["screenshot.png", 2048, 4],
     ]);
     expect(task?.timeline[4]?.change).toBe("Also add a test.");
+  });
+
+  it("keeps private seat entries out of public task history on older engines", () => {
+    const event = { source: "event", kind: "run.paused", text: "seat words" };
+    const task = parseTask({
+      id: "t1",
+      card: { id: "t1" },
+      timeline: [
+        { ...event, id: "a", private: true },
+        { ...event, id: "b", visibility: "seat" },
+        { ...event, id: "c", visibility: "public", text: "Paused" },
+        { ...event, id: "d", text: "Resumed" },
+      ],
+    });
+    expect(task?.timeline.map((entry) => entry.id)).toEqual(["c", "d"]);
+  });
+
+  it("tells a missing timeline from an empty one, and keeps the timeline an array for both", () => {
+    const base = { id: "t1", card: { id: "t1" } };
+    const read = (extra: Record<string, unknown>) => parseTask({ ...base, ...extra });
+    expect(task?.timelineServed).toBe(true);
+    expect([read({})?.timelineServed, read({})?.timeline]).toEqual([false, []]);
+    expect([read({ timeline: null })?.timelineServed, read({ timeline: null })?.timeline]).toEqual([
+      false,
+      [],
+    ]);
+    expect(read({ timeline: "e4" })?.timelineServed).toBe(false);
+    expect([read({ timeline: [] })?.timelineServed, read({ timeline: [] })?.timeline]).toEqual([
+      true,
+      [],
+    ]);
   });
 
   it("reads what waits for a person", () => {

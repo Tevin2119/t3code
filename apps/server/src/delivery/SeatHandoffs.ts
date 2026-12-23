@@ -1,5 +1,10 @@
+import { makeBoardQa, makeQaRefusals, publishBoardQa } from "./boardQa.ts";
+import { PeerForwarding } from "../peer/PeerForwarding.ts";
 import {
   DELIVERY_HARNESS_BY_DRIVER,
+  canonicalJsonDigest,
+  type OrchestrationV2RemoteTaskChild,
+  deliveryLeadExecutionSupported,
   type DeliveryError,
   DeliveryQaReceiptInput,
   DeliveryQaReceiptResult,
@@ -8,7 +13,7 @@ import {
   DeliverySeatHandoff,
   DeliverySeatHandoffInput,
   DeliverySeatHandoffResult,
-  type EnvironmentId,
+  EnvironmentId,
   OrchestratorMcpFailure,
   ThreadId,
 } from "@t3tools/contracts";
@@ -17,9 +22,11 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { makeBoardPreferences } from "../peer/boardPlacement.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   type McpInvocationScope,
@@ -28,13 +35,27 @@ import {
 } from "../mcp/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { BoardRunFields } from "./boardTaskAttempts.ts";
+import { BoardTaskThreads } from "./BoardTaskThreads.ts";
 import { boardTaskOfMarker } from "./boardThreadMarker.ts";
 import * as DeliveryService from "./DeliveryService.ts";
 import { resolveSeatProvider } from "./seatProvider.ts";
 
 const SeatThread = Schema.Struct({ environmentId: Schema.String, threadId: Schema.String });
 const optionalString = Schema.optional(Schema.NullOr(Schema.String));
+type LeadAuthority = {
+  readonly holder: Redacted.Redacted<string>;
+  readonly candidate: string | null;
+};
+const authorityBody = (authority?: LeadAuthority) =>
+  authority
+    ? {
+        holder: Redacted.value(authority.holder),
+        candidate: authority.candidate,
+      }
+    : {};
 const TaskDetail = Schema.Struct({
+  ...BoardRunFields,
   title: optionalString,
   body: optionalString,
   boardThread: Schema.optional(Schema.NullOr(SeatThread)),
@@ -165,6 +186,8 @@ const checklistChanged = (items: ReadonlyArray<string>) =>
 export const attestSeatWith = Effect.fn("SeatHandoffs.attestSeatAs")(function* (
   delivery: DeliveryService.DeliveryService["Service"],
   input: {
+    readonly authority?: LeadAuthority;
+    readonly setBy?: EnvironmentId;
     readonly environmentId: EnvironmentId;
     readonly run: string;
     readonly seat: string;
@@ -180,7 +203,16 @@ export const attestSeatWith = Effect.fn("SeatHandoffs.attestSeatAs")(function* (
     .boardThreadAct({
       method: "POST",
       path: `/api/runs/${run}/seat-attestations`,
-      body: { seat, environmentId, threadId, model, harness, setBy: environmentId, key },
+      body: {
+        seat,
+        environmentId,
+        threadId,
+        model,
+        harness,
+        setBy: input.setBy ?? environmentId,
+        key,
+        ...authorityBody(input.authority),
+      },
     })
     .pipe(Effect.mapError((error) => engineFailure(error, "attest the seat")));
   const { attestation } = yield* decodeAttestation(response.body).pipe(
@@ -215,10 +247,53 @@ export class SeatHandoffs extends Context.Service<
 >()("t3/delivery/SeatHandoffs") {}
 
 const make = Effect.gen(function* () {
+  const inspect = yield* makeBoardQa;
+  const refusalRecord = yield* makeQaRefusals;
+  const forwarding = Option.getOrUndefined(yield* Effect.serviceOption(PeerForwarding));
+  const preferencesOf = yield* makeBoardPreferences;
   const delivery = yield* DeliveryService.DeliveryService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
   const handoffLock = yield* Semaphore.make(1);
+  const boardThreads = Option.getOrUndefined(yield* Effect.serviceOption(BoardTaskThreads));
+  const authorityFor = Effect.fn("SeatHandoffs.authorityFor")(function* (
+    taskId: string,
+    detail: TaskDetail,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  ) {
+    const run = detail.card?.run ?? detail.run;
+    const refused = invalidRequest("The board lead needs the current lease and candidate.");
+    if (run && !run.execution) {
+      const health = yield* delivery
+        .read({ path: "/api/health" })
+        .pipe(Effect.mapError(() => refused));
+      if (deliveryLeadExecutionSupported(health.body)) return yield* refused;
+    }
+    if (run?.execution?.mode !== "lead") return undefined;
+    if (
+      !boardThreads ||
+      detail.held !== false ||
+      detail.boardThread?.environmentId !== environmentId ||
+      detail.boardThread.threadId !== threadId ||
+      run.id !== detail.council?.run ||
+      !run.candidate ||
+      !/^[a-f0-9]{40}$/.test(run.candidate) ||
+      run.candidate !== detail.council.candidate
+    )
+      return yield* refused;
+    const health = yield* delivery
+      .read({ path: "/api/health" })
+      .pipe(Effect.mapError(() => refused));
+    if (
+      !deliveryLeadExecutionSupported(health.body) ||
+      !(yield* boardThreads.holdTask(taskId, threadId))
+    )
+      return yield* refused;
+    const holder = boardThreads.leaseHolder(taskId, threadId);
+    if (!holder) return yield* refused;
+    return { holder, candidate: run.candidate };
+  });
 
   const readTask = Effect.fn("SeatHandoffs.readTask")(function* (path: string) {
     const response = yield* delivery
@@ -236,8 +311,12 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     model: string,
     harness?: string,
+    authority?: LeadAuthority,
+    setBy?: EnvironmentId,
   ) =>
     attestSeatWith(delivery, {
+      ...(authority ? { authority } : {}),
+      ...(setBy ? { setBy } : {}),
       environmentId,
       run,
       seat,
@@ -277,10 +356,124 @@ const make = Effect.gen(function* () {
     );
     const capabilities = yield* orchestrator.capabilities(caller);
     const providers = capabilities.providers.filter((provider) => provider.canRunChildTask);
-    const nativeScope = {
-      ...caller,
-      requestNamespace: `delivery-handoff:${council.run}:qa:${filing}`,
-    };
+    const lead = (detail.card?.run ?? detail.run)?.execution?.mode === "lead";
+    const requestNamespace = `delivery-handoff:${council.run}:qa:${filing}`;
+    // The task and its filing are recorded together before attestation or handoff can fail.
+    const key = canonicalJsonDigest([
+      caller.environmentId,
+      caller.thread.threadId,
+      requestNamespace,
+      council.candidate,
+    ]);
+    const previous = lead
+      ? yield* threads.getThreadRecords(caller.thread.threadId, ["subagents"]).pipe(
+          Effect.map(({ subagents }) => subagents.filter((row) => row.qaFiling?.key === key)),
+          Effect.mapError(() => invalidRequest("Cannot verify the original QA filing.")),
+        )
+      : [];
+    const rejected = new Set<string>();
+    const active = [];
+    for (const row of previous) {
+      const seat = row.qaFiling!.seat;
+      const remote = row.remoteChild;
+      const machine = remote?.environmentId ?? caller.environmentId;
+      const threadId = remote?.threadId ?? row.childThreadId;
+      if (!threadId) return yield* invalidRequest("Cannot verify the previous QA child.");
+      if (!(yield* refusalRecord({ key, seat, taskId: row.id, machine, threadId }))) {
+        active.push(row);
+        continue;
+      }
+      const pending = invalidRequest("Cannot verify that the refused QA seat has stopped.");
+      if (
+        row.threadId !== caller.thread.threadId ||
+        row.origin !== "app_owned" ||
+        row.createdBy !== "agent"
+      )
+        return yield* pending;
+      const status = yield* orchestrator.taskStatus(caller, row.id);
+      const terminal = status.latestTerminalStatus;
+      const finished = terminal === "completed" || terminal === "failed";
+      if (
+        status.taskId !== row.id ||
+        status.workState !== "result_available" ||
+        status.hasPendingChildRuns ||
+        (!finished && terminal !== "cancelled" && terminal !== "interrupted") ||
+        (finished && (row.status !== terminal || row.result === null || !row.completedAt))
+      )
+        return yield* pending;
+      if (remote) {
+        if (
+          !forwarding ||
+          caller.linkedEnvironments === false ||
+          !remote.runId ||
+          !remote.stoppedThere ||
+          status.remoteChild?.threadId !== threadId ||
+          status.remoteChild.environmentId !== machine ||
+          remote.boardCheck?.candidate !== council.candidate ||
+          remote.boardCheck.role !== "test"
+        )
+          return yield* pending;
+        const read = yield* forwarding.readThread(caller, machine, {
+          threadId,
+          limit: 1,
+          runLimit: 1,
+        });
+        const origin = read.thread.delegatedFrom;
+        const last = read.recentRuns[0];
+        if (
+          read.thread.threadId !== threadId ||
+          origin?.threadId !== caller.thread.threadId ||
+          origin.environmentId !== caller.environmentId ||
+          origin.boardCheck?.assignment !== remote.boardCheck.assignment ||
+          origin.boardCheck.candidate !== council.candidate ||
+          origin.boardCheck.role !== "test" ||
+          last?.runId !== remote.runId ||
+          // A disconnected cancellation stays recorded here even if the peer finished before the stop arrived.
+          (last.status !== "completed" &&
+            last.status !== "failed" &&
+            last.status !== "cancelled" &&
+            last.status !== "interrupted")
+        )
+          return yield* pending;
+      } else {
+        const child = yield* findThread(threadId);
+        if (finished) {
+          const { runs } = yield* threads
+            .getThreadRecords(threadId, ["runs"])
+            .pipe(Effect.mapError(() => pending));
+          const run = runs[0];
+          if (
+            runs.length !== 1 ||
+            !run ||
+            run.id !== status.childRunId ||
+            run.id !== status.latestTerminalRunId ||
+            run.status !== terminal ||
+            !run.completedAt ||
+            (run.delegatedTaskId !== undefined && run.delegatedTaskId !== row.id)
+          )
+            return yield* pending;
+        }
+        if (
+          status.childThreadId !== threadId ||
+          child?.lineage.parentThreadId !== caller.thread.threadId ||
+          child.forkedFrom?.type !== "node" ||
+          child.forkedFrom.nodeId !== row.id
+        )
+          return yield* pending;
+      }
+      rejected.add(seat);
+    }
+    const saved = active[0];
+    if (rejected.size && !saved && (!namedSeat || rejected.has(namedSeat)))
+      return yield* invalidRequest("Name a different QA gate seat after the independence refusal.");
+    if (
+      active.length > 1 ||
+      (saved && namedSeat !== undefined && saved.qaFiling?.seat !== namedSeat)
+    )
+      return yield* invalidRequest("The recorded QA filing does not match the requested seat.");
+    const linked = saved
+      ? !!saved.remoteChild
+      : lead && (yield* preferencesOf)?.loadBalancingEnabled === true;
     const prompt = [
       `Task: ${detail.title}`,
       detail.body ?? "",
@@ -301,12 +494,34 @@ const make = Effect.gen(function* () {
       return typeof provider === "string" ? [] : [{ seat, model, provider }];
     });
     for (const { seat, model, provider } of launchable) {
-      if (namedSeat !== undefined && seat.seat !== namedSeat) continue;
+      if (
+        (namedSeat !== undefined && seat.seat !== namedSeat) ||
+        (saved && saved.qaFiling?.seat !== seat.seat)
+      )
+        continue;
+      const nativeScope = {
+        ...caller,
+        requestNamespace: rejected.size
+          ? requestNamespace + ":replacement:" + encodeURIComponent(seat.seat)
+          : requestNamespace,
+        ...(lead
+          ? {
+              boardHandoff: {
+                run: council.run,
+                candidate: council.candidate,
+                checklist: canonicalJsonDigest(detail.acceptance ?? []),
+                filing: { key, seat: seat.seat },
+                ...(saved ? { expectedTaskId: saved.id } : {}),
+              },
+            }
+          : {}),
+      };
 
       const delegated = yield* orchestrator
         .delegateTask(nativeScope, {
           task: prompt,
-          clientRequestId: seat.seat,
+          ...(lead ? { role: "test" as const } : {}),
+          ...(linked ? { boardCandidate: council.candidate } : { clientRequestId: seat.seat }),
           isolation: "worktree",
           mode: "async",
           target: { providerInstanceId: provider.providerInstanceId, model, options: [] },
@@ -322,18 +537,31 @@ const make = Effect.gen(function* () {
         return yield* delegated.failure;
       }
       const child = delegated.success;
+      if (
+        saved &&
+        (child.taskId !== saved.id ||
+          (linked
+            ? child.remoteChild?.threadId !== saved.remoteChild?.threadId ||
+              child.remoteChild?.environmentId !== saved.remoteChild?.environmentId
+            : child.childThreadId !== saved.childThreadId))
+      )
+        return yield* invalidRequest("The original QA assignment has changed.");
       const launchedProvider = capabilities.providers.find(
         (entry) => entry.providerInstanceId === child.providerInstanceId,
       );
       const launchedHarness =
         launchedProvider && DELIVERY_HARNESS_BY_DRIVER[launchedProvider.driverKind];
-      if (!child.childThreadId || !child.model || !launchedHarness)
+      const childId = linked ? child.remoteChild?.threadId : child.childThreadId;
+      const machine = linked ? child.remoteChild?.environmentId : caller.environmentId;
+      if (!childId || !machine || !child.model || !launchedHarness)
         return yield* invalidRequest(
           "T3 did not return the launched QA thread, model and harness. Retry to recover the delegation.",
         );
       return {
+        key,
         name: seat.seat,
-        threadId: child.childThreadId,
+        threadId: childId,
+        machine,
         model: child.model,
         harness: launchedHarness,
         taskId: child.taskId,
@@ -386,12 +614,13 @@ const make = Effect.gen(function* () {
         const council = detail.council;
         if (!council?.run) return yield* invalidRequest("The board task has no current run.");
         const { run } = council;
+        const authority = yield* authorityFor(task.id, detail, environmentId, threadId);
         const endpoint = `/api/runs/${encodeURIComponent(run)}/handoffs`;
         const post = (action: string, body: Record<string, string | number>) =>
           delivery.boardThreadAct({
             method: "POST",
             path: endpoint + action,
-            body: { ...body, setBy: environmentId, key },
+            body: { ...body, setBy: environmentId, key, ...authorityBody(authority) },
           });
         let current = currentQaHandoff(detail, run);
         // A settled hand-off is returned as it stands, so a retry after a lost settle answer
@@ -409,12 +638,14 @@ const make = Effect.gen(function* () {
           const filing = current?.id == null ? 0 : current.id + 1;
           const seat = yield* launchQaSeat(detail, council, caller, filing, input.seat);
           yield* attestSeatAs(
-            environmentId,
+            seat.machine,
             run,
             seat.name,
             seat.threadId,
             seat.model,
             seat.harness,
+            authority,
+            environmentId,
           );
           const handed = yield* post("", { stage: "qa", seat: seat.name }).pipe(Effect.result);
           if (handed._tag === "Success") {
@@ -422,7 +653,7 @@ const make = Effect.gen(function* () {
             if (
               handoff.state !== "handed" ||
               handoff.seat !== seat.name ||
-              handoff.seatThread?.environmentId !== environmentId ||
+              handoff.seatThread?.environmentId !== seat.machine ||
               handoff.seatThread.threadId !== seat.threadId
             )
               return yield* invalidRequest("The engine did not hand QA to the launched seat.");
@@ -436,7 +667,11 @@ const make = Effect.gen(function* () {
             const recovered = Option.isSome(latest)
               ? currentQaHandoff(latest.value, run)
               : undefined;
-            if (recovered?.state === "handed" && recovered.seatThread?.threadId === seat.threadId)
+            if (
+              recovered?.state === "handed" &&
+              recovered.seatThread?.environmentId === seat.machine &&
+              recovered.seatThread.threadId === seat.threadId
+            )
               return working(recovered);
             return yield* new OrchestratorMcpFailure({
               code: "orchestration_error",
@@ -447,16 +682,39 @@ const make = Effect.gen(function* () {
             handed.failure.status === 409 && refusal.code === "conflict"
               ? yield* readHandoff({ handoff: refusal.current }, run)
               : undefined;
+          const independentRefusal =
+            handed.failure.status === 409 && refusal.code === "independence";
+          if (authority && independentRefusal)
+            yield* refusalRecord(
+              {
+                key: seat.key,
+                seat: seat.name,
+                taskId: seat.taskId,
+                machine: seat.machine,
+                threadId: seat.threadId,
+              },
+              true,
+            );
           // A seat the engine refused must not go on to file receipts.
-          if (held?.seatThread?.threadId !== seat.threadId)
-            yield* orchestrator
+          if (
+            held?.seatThread?.environmentId !== seat.machine ||
+            held.seatThread.threadId !== seat.threadId
+          ) {
+            const cancelled = yield* orchestrator
               .cancelTask(seat.scope, {
                 taskId: seat.taskId,
                 clientRequestId: "handoff-refused",
                 reason: "The delivery engine refused this QA hand-off.",
               })
-              .pipe(Effect.ignore);
-          if (handed.failure.status === 409 && refusal?.code === "independence")
+              .pipe(Effect.option);
+            if (
+              authority &&
+              independentRefusal &&
+              (Option.isNone(cancelled) || cancelled.value.taskId !== seat.taskId)
+            )
+              return yield* invalidRequest("Could not verify cancellation of the refused QA seat.");
+          }
+          if (independentRefusal)
             return yield* invalidRequest(
               seat.otherSeats.length > 0
                 ? `That QA seat shares the builder's model family; pick another seat (seat: ${seat.otherSeats.join(", ")})`
@@ -468,17 +726,45 @@ const make = Effect.gen(function* () {
             return { state: current.state, handoff: current };
         }
 
-        if (current.seatThread?.environmentId !== environmentId || !current.seatThread.threadId)
-          return yield* invalidRequest("This run's QA hand-off belongs to another environment.");
+        if (!current.seatThread?.threadId || !current.seatThread.environmentId)
+          return yield* invalidRequest("Missing QA seat identity.");
         const childId = ThreadId.make(current.seatThread.threadId);
-        const child = yield* findThread(childId);
-        // T3 links the delegated child to the lead's task node when it creates the thread.
-        if (child?.lineage.parentThreadId !== threadId || child.forkedFrom?.type !== "node")
-          return yield* invalidRequest(
-            "This run's QA hand-off has no delegated child of this lead.",
+        const machine = EnvironmentId.make(current.seatThread.environmentId);
+        const local = machine === environmentId;
+        let taskId;
+        let remote: OrchestrationV2RemoteTaskChild | undefined;
+        if (local) {
+          const child = yield* findThread(childId);
+          if (child?.lineage.parentThreadId !== threadId || child.forkedFrom?.type !== "node")
+            return yield* invalidRequest(
+              "This run's QA hand-off has no delegated child of this lead.",
+            );
+          taskId = child.forkedFrom.nodeId;
+        } else {
+          if (!authority || caller.linkedEnvironments === false)
+            return yield* invalidRequest("This run's QA hand-off belongs to another environment.");
+          const { subagents } = yield* threads
+            .getThreadRecords(threadId, ["subagents"])
+            .pipe(Effect.mapError(() => invalidRequest("Cannot verify the linked QA task.")));
+          const matches = subagents.filter(
+            ({ remoteChild: peer }) =>
+              peer?.environmentId === machine &&
+              peer.threadId === childId &&
+              peer.boardCheck?.role === "test" &&
+              peer.boardCheck.candidate === authority.candidate,
           );
-        const status = yield* orchestrator.taskStatus(caller, child.forkedFrom.nodeId);
-        if (status.childThreadId !== childId)
+          if (matches.length !== 1)
+            return yield* invalidRequest("Cannot verify the linked QA task.");
+          taskId = matches[0]!.id;
+          remote = matches[0]!.remoteChild;
+        }
+        const status = yield* orchestrator.taskStatus(caller, taskId);
+        if (
+          local
+            ? status.childThreadId !== childId
+            : status.remoteChild?.environmentId !== machine ||
+              status.remoteChild.threadId !== childId
+        )
           return yield* invalidRequest("The delegated task does not match the handed QA thread.");
         if (
           status.workState !== "result_available" ||
@@ -492,9 +778,13 @@ const make = Effect.gen(function* () {
         const handoff = currentQaHandoff(latest, run);
         if (
           latest.council?.run !== run ||
+          (authority &&
+            (latest.held !== false ||
+              latest.council.candidate !== authority.candidate ||
+              (latest.card?.run ?? latest.run)?.execution?.mode !== "lead")) ||
           !handoff ||
           handoff.seatThread?.threadId !== childId ||
-          handoff.seatThread.environmentId !== environmentId
+          handoff.seatThread.environmentId !== machine
         )
           return yield* invalidRequest(
             "The run or its QA hand-off changed. Read the current board task.",
@@ -509,6 +799,76 @@ const make = Effect.gen(function* () {
             ?.filter((receipt) => receipt.run === run && receipt.seat === handoff.seat)
             .map((receipt) => receipt.acceptance?.index),
         );
+        if (authority && authority.candidate && status.latestTerminalStatus === "completed") {
+          const candidate = authority.candidate;
+          const acceptance = latest.acceptance ?? [];
+          const checklist = canonicalJsonDigest(acceptance);
+          let proof;
+          if (remote) {
+            if (
+              !forwarding ||
+              !remote.runId ||
+              !remote.boardCheck ||
+              remote.boardCheck.checklist !== checklist
+            )
+              return yield* invalidRequest("The linked QA assignment has changed.");
+            const read = yield* forwarding.readThread(caller, machine, {
+              threadId: childId,
+              limit: 1,
+              runLimit: 1,
+            });
+            const origin = read.thread.delegatedFrom;
+            proof = read.boardQa;
+            if (
+              read.thread.threadId !== childId ||
+              origin?.environmentId !== environmentId ||
+              origin.threadId !== threadId ||
+              origin.boardCheck?.assignment !== remote.boardCheck.assignment ||
+              origin.boardCheck.role !== "test" ||
+              origin.boardCheck.candidate !== candidate ||
+              !proof ||
+              proof.runId !== remote.runId ||
+              proof.assignment !== remote.boardCheck.assignment
+            )
+              return yield* invalidRequest("The peer has not verified this QA checkout.");
+          } else {
+            proof = yield* inspect(childId, {
+              candidate,
+              assignment: run,
+              checklist,
+              acceptanceCount: acceptance.length,
+            });
+          }
+          const fresh = yield* readTask(path);
+          const active = yield* authorityFor(task.id, fresh, environmentId, threadId);
+          const still = currentQaHandoff(fresh, run);
+          if (
+            !active ||
+            active.candidate !== candidate ||
+            canonicalJsonDigest(fresh.acceptance ?? []) !== checklist ||
+            still?.state !== "handed" ||
+            still.id !== current.id ||
+            still.seat !== handoff.seat ||
+            still.seatThread?.threadId !== childId ||
+            still.seatThread.environmentId !== machine ||
+            !handoff.seat
+          )
+            return yield* invalidRequest("The QA hand-off changed before filing.");
+          received.clear();
+          for (const index of yield* publishBoardQa(delivery, {
+            task: task.id,
+            run,
+            seat: handoff.seat,
+            environmentId: machine,
+            threadId: childId,
+            coordinator: environmentId,
+            holder: active.holder,
+            candidate,
+            acceptance,
+            proof,
+          }))
+            received.add(index);
+        }
         const reason =
           status.latestTerminalStatus !== "completed"
             ? "seat-failed"
@@ -552,7 +912,7 @@ const make = Effect.gen(function* () {
         }
         const recorded = yield* readHandoff(body, run);
         if (
-          recorded.seatThread?.environmentId !== environmentId ||
+          recorded.seatThread?.environmentId !== machine ||
           recorded.seatThread.threadId !== childId ||
           (recorded.state !== "delivered" && recorded.state !== "fallen-back")
         )
@@ -566,10 +926,50 @@ const make = Effect.gen(function* () {
     fileQaReceipt: Effect.fn("SeatHandoffs.fileQaReceipt")(function* (scope, input) {
       const caller = yield* requireThreadScope(scope, "Filing a QA receipt");
       const environmentId = caller.environmentId;
+      const thread = yield* findThread(caller.thread.threadId);
+      const stage = Effect.fn("SeatHandoffs.stage")(function* (
+        candidate: string,
+        assignment: string,
+        checklist: string,
+        acceptanceCount: number,
+      ) {
+        yield* inspect(
+          caller.thread.threadId,
+          { candidate, assignment, checklist, acceptanceCount },
+          { provider: caller.thread.providerInstanceId, input },
+        );
+        return {
+          staged: true as const,
+          qaReceipt: {
+            seatThread: { environmentId, threadId: caller.thread.threadId },
+            acceptance: { index: input.acceptanceIndex },
+            verdict: input.verdict,
+            evidence: input.evidence,
+          },
+        };
+      });
+      if (thread?.delegatedFrom || thread?.linkOrigin) {
+        const check = thread.delegatedFrom?.boardCheck;
+        if (
+          !check?.checklist ||
+          check.acceptanceCount === undefined ||
+          check.role !== "test" ||
+          thread.linkOrigin?.access !== "full-access" ||
+          thread.linkOrigin.sessionId !== caller.thread.linkOrigin?.sessionId ||
+          caller.client ||
+          caller.delivery === false ||
+          caller.linkedEnvironments === false
+        )
+          return yield* notQaSeat();
+        return yield* stage(
+          check.candidate,
+          check.assignment,
+          check.checklist,
+          check.acceptanceCount,
+        );
+      }
       const key = yield* delivery.boardApprovalKey;
       if (!key) return yield* missingKey();
-
-      const thread = yield* findThread(caller.thread.threadId);
       const parentId = thread?.lineage.parentThreadId;
       if (!parentId) return yield* notQaSeat();
       const parent = yield* findThread(parentId);
@@ -611,6 +1011,14 @@ const make = Effect.gen(function* () {
       const items = detail.acceptance ?? [];
       const item = items[input.acceptanceIndex];
       if (item === undefined) return yield* checklistChanged(items);
+      const authority = yield* authorityFor(task.id, detail, environmentId, parentId);
+      if (authority?.candidate)
+        return yield* stage(
+          authority.candidate,
+          council.run,
+          canonicalJsonDigest(items),
+          items.length,
+        );
       const digest = yield* Effect.tryPromise({
         try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(item)),
         catch: () =>
@@ -625,6 +1033,7 @@ const make = Effect.gen(function* () {
           method: "POST",
           path: `${path}/qa-receipts`,
           body: {
+            ...authorityBody(authority),
             run: council.run,
             seat: seat.seat,
             seatThread,

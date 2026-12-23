@@ -779,7 +779,11 @@ function EnvironmentBoardSidebar({
         </SidebarGroup>
         <SidebarGroup>
           <div className="px-1">
-            <BoardExecutionControls environmentId={environmentId} board={settingsBoard.id} />
+            <BoardExecutionControls
+              key={`${environmentId}:${settingsBoard.id}`}
+              environmentId={environmentId}
+              board={settingsBoard.id}
+            />
           </div>
         </SidebarGroup>
         <SidebarGroup>

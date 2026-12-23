@@ -167,7 +167,7 @@ export function RunPanel(props: {
 }
 
 /** A document a run wrote (PLAN.md, REVIEW.md, PACK.md), read in a dialog. */
-function RunDocument(props: {
+export function RunDocument(props: {
   readonly environmentId: EnvironmentId | null;
   readonly run: string;
   readonly name: string;

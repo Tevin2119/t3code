@@ -1,3 +1,7 @@
+import { derive } from "@t3tools/provider-core/server/IdAllocator";
+import { makeBoardQa } from "../delivery/boardQa.ts";
+import { makeLeadGuard, ownsAssignment } from "../delivery/boardLead.ts";
+import { leadAttemptOf } from "../delivery/boardTaskAttempts.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import {
   assertPeerScheduledTask,
@@ -10,6 +14,7 @@ import {
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  canonicalJsonDigest,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -1620,6 +1625,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
+  const inspectQa = yield* makeBoardQa;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
 
@@ -1722,7 +1728,9 @@ const make = Effect.gen(function* () {
   ) {
     yield* requireCapability(scope);
     const threadScope = yield* requireThreadScope(scope, operation);
-    const parent = yield* loadCallerRecords(threadScope.thread.threadId, ["runs"]);
+    const parent = yield* threadScope.boardHandoff
+      ? loadThreadRecords(threadScope.thread.threadId, ["runs"])
+      : loadCallerRecords(threadScope.thread.threadId, ["runs"]);
     return { scope: threadScope, parent } as const;
   });
 
@@ -1847,6 +1855,7 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const guardLead = yield* makeLeadGuard;
   const delivery = Option.getOrUndefined(
     yield* Effect.serviceOption(DeliveryService.DeliveryService),
   );
@@ -3440,14 +3449,72 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
+      const lead =
+        !scope.boardHandoff && leadAttemptOf(parentRun.userMessageId) === null
+          ? null
+          : yield* guardLead(
+              parent.thread.lineage.engineIntake,
+              parentRun,
+              scope,
+              (yield* requireProject(parent.thread.projectId)).workspaceRoot,
+              input.role,
+              parent.runs,
+            );
+      const checking =
+        input.role === "review" ||
+        input.role === "test" ||
+        scope.requestNamespace.startsWith("delivery-handoff:");
+      if (
+        lead &&
+        (input.isolation === "shared" || (checking && !/^[0-9a-f]{40}$/.test(lead.candidate ?? "")))
+      )
+        return yield* failure(
+          "invalid_request",
+          "A lead assignment needs an isolated checkout and checks need a recorded commit.",
+        );
+      const isolated = lead !== null || input.isolation === "worktree";
       const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);
-      const commandId = stableCommandId({
-        scope,
-        requestKey: key,
-        operation: "delegate-task",
-      });
+      const commandId = lead
+        ? CommandId.make(
+            "command:board-lead:" +
+              canonicalJsonDigest([
+                parent.thread.id,
+                lead.run,
+                lead.attempt,
+                input.role,
+                checking ? lead.candidate : (input.clientRequestId ?? input.task),
+                ...(scope.requestNamespace.startsWith("delivery-handoff:")
+                  ? [scope.requestNamespace, input.clientRequestId]
+                  : []),
+              ]),
+          )
+        : stableCommandId({
+            scope,
+            requestKey: key,
+            operation: "delegate-task",
+          });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      if (
+        scope.boardHandoff &&
+        (isRetryOfAcceptedDelegation || scope.boardHandoff.expectedTaskId)
+      ) {
+        const taskId = derive.delegatedTaskNode({ commandId });
+        const [existing] = yield* loadTasks(scope.thread.threadId, [taskId]);
+        if (
+          !isRetryOfAcceptedDelegation ||
+          !existing ||
+          !ownsAssignment(scope, commandId, existing, parent.runs) ||
+          existing.prompt !== taskPrompt(input) ||
+          existing.childThreadId !== derive.delegatedTaskThread({ commandId }) ||
+          existing.remoteChild
+        )
+          return yield* failure(
+            "invalid_request",
+            "Cannot verify the original local QA assignment.",
+          );
+        return yield* readTask(scope, taskId);
+      }
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
@@ -3488,10 +3555,11 @@ const make = Effect.gen(function* () {
           : { repositories };
       });
       if (
-        input.isolation === "worktree" &&
+        isolated &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
+        if (lead) return yield* failure("invalid_request", "The board repository is unavailable.");
         const repositories = yield* childRepositories();
         // A plain project folder has no commit of its own: each repository starts from the
         // parent's branch where it has it, and `HEAD` leaves it on its default branch.
@@ -3500,18 +3568,20 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (isolated && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
             cwd: parent.thread.worktreePath ?? project.workspaceRoot,
-            revision: "HEAD",
+            revision: lead && checking ? lead.candidate! : "HEAD",
           })
           .pipe(
             Effect.mapError(() =>
               failure("invalid_request", "Unable to resolve the parent checkout commit."),
             ),
           );
+        if (lead && checking && base.commitSha !== lead.candidate)
+          return yield* failure("invalid_request", "The candidate is unavailable.");
         // Launch preparation creates the worktree from the project root, so a
         // parent checkout in another repository (such as a Git folder inside
         // Scratch) would hand it a commit it cannot find.
@@ -3540,7 +3610,7 @@ const make = Effect.gen(function* () {
             ));
         workspaceStrategy = {
           type: "worktree",
-          baseRef: branchAtBase ? branch : base.commitSha,
+          baseRef: !lead && branchAtBase ? branch : base.commitSha,
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.
@@ -3555,9 +3625,25 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
+          if (scope.boardHandoff) {
+            const current = yield* guardLead(
+              parent.thread.lineage.engineIntake,
+              parentRun,
+              scope,
+              (yield* requireProject(parent.thread.projectId)).workspaceRoot,
+              input.role,
+              parent.runs,
+            );
+            if (!lead || current?.attempt !== lead.attempt || current.candidate !== lead.candidate)
+              return yield* failure(
+                "invalid_request",
+                "The QA assignment changed before dispatch.",
+              );
+          }
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
+              ...(scope.boardHandoff?.filing ? { qaFiling: scope.boardHandoff.filing } : {}),
               createdBy: "agent",
               creationSource: "mcp",
               commandId,
@@ -4363,7 +4449,25 @@ const make = Effect.gen(function* () {
       const earlierPosition =
         timeline.hasEarlier || start > 0 ? (items[0]?.position ?? null) : null;
       if (!readPastEnd) observe?.(view === "messages" ? "agentMessages" : "agentActivity", page);
+      const check = target.thread.delegatedFrom?.boardCheck;
+      const boardQa =
+        check?.role === "test" &&
+        check.checklist &&
+        scope.client?.linked &&
+        scope.client.access === "full-access" &&
+        target.thread.linkOrigin?.access === "full-access" &&
+        scope.client.senderThread?.environmentId === target.thread.delegatedFrom?.environmentId &&
+        scope.client.senderThread?.threadId === target.thread.delegatedFrom?.threadId &&
+        target.thread.linkOrigin.sessionId === scope.client.sessionId &&
+        scope.delivery !== false &&
+        scope.linkedEnvironments !== false &&
+        target.runs[0]?.status === "completed"
+          ? yield* inspectQa(target.thread.id, { ...check, checklist: check.checklist }).pipe(
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
       return {
+        ...(boardQa ? { boardQa } : {}),
         thread,
         recentRuns,
         items,

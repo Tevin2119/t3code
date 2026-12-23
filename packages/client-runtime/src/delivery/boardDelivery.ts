@@ -21,7 +21,7 @@ export function parseBoardExecutionMode(value: unknown): DeliveryBoardExecutionM
     typeof value === "object" && value !== null ? (value as { entry?: unknown }).entry : null;
   const mode =
     typeof entry === "object" && entry !== null ? (entry as { mode?: unknown }).mode : null;
-  return mode === "engine" || mode === "t3" ? mode : null;
+  return mode === "engine" || mode === "t3" || mode === "lead" ? mode : null;
 }
 export const parseMergePermission = (value: unknown) => Option.getOrNull(permission(value));
 export const parseTaskDeployment = (value: unknown) => Option.getOrNull(deployment(value));

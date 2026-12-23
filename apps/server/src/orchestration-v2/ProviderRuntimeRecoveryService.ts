@@ -733,7 +733,25 @@ export const make = Effect.gen(function* () {
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+          payload: {
+            ...run,
+            status: "cancelled",
+            queuePosition: null,
+            completedAt: now,
+            // Rewinding a speculative start does not prove that the provider never ran.
+            ...(run.status === "preparing" &&
+            run.workspacePreparation &&
+            run.startedAt === null &&
+            stored.runs.some(
+              (original) =>
+                original.id === run.id &&
+                original.activeAttemptId === run.activeAttemptId &&
+                original.status === "preparing" &&
+                original.startedAt === null,
+            )
+              ? { preparationCancelledBy: commandId }
+              : {}),
+          },
         });
         for (const attempt of projection.attempts.filter(
           (candidate) =>

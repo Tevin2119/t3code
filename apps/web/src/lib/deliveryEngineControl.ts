@@ -4,6 +4,7 @@ import {
   DeliveryEngineLifecycleReceipt,
   DeliveryEngineUpdateReceipt,
   DeliveryEngineVersions,
+  deliveryLeadExecutionSupported,
 } from "@t3tools/contracts";
 import { minutesLeft, parseApprovalWindow } from "@t3tools/client-runtime/delivery/task-actions";
 import * as Option from "effect/Option";
@@ -36,6 +37,7 @@ export function parseDeliveryEngineHealth(body: unknown, person?: string) {
     launcherOwned:
       Option.getOrNull(decodeCapabilities(field("capabilities")))?.launcherLifecycle === true,
     canCheckMain: Option.getOrNull(decodeCapabilities(field("capabilities")))?.mainCheck === true,
+    leadExecution: deliveryLeadExecutionSupported(record),
     stopping: field("stopping") === true,
     profile: typeof profile === "string" ? profile : null,
     pid: typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null,

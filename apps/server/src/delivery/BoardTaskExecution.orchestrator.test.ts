@@ -10,7 +10,8 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  type RunId,
+  RunId,
+  NodeId,
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -46,7 +47,13 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { briefMessageId, stageMessageId } from "./boardTaskAttempts.ts";
+import {
+  briefMessageId,
+  leadMessageId,
+  seatCommandId,
+  turnCommandId,
+  stageMessageId,
+} from "./boardTaskAttempts.ts";
 import * as BoardTaskExecution from "./BoardTaskExecution.ts";
 import * as BoardTaskThreads from "./BoardTaskThreads.ts";
 import * as BoardThreadRows from "./boardThreadRows.ts";
@@ -498,10 +505,14 @@ it.effect("stops a running seat the engine cancels, as a delegated task is cance
         assert.lengthOf(seatTurns(), 1, "the seat runs");
         engine.cancelAttempt("att-build");
         yield* service.reconcile();
+        const childId = seatTurns()[0]!.threadId;
+        const turns = () => orchestrator.getThreadRecords(childId, ["providerTurns"]);
+        assert.isUndefined((yield* turns()).providerTurns[0]?.providerConfirmedEnd);
         // A stop waits a grace period for the provider to confirm, which the clock passes.
         yield* settle;
         const [task] = (yield* orchestrator.getThreadProjection(THREAD)).subagents;
         assert.include(["cancelled", "interrupted"], task?.status);
+        assert.isTrue((yield* turns()).providerTurns[0]?.providerConfirmedEnd);
         yield* service.reconcile();
         // The child ended interrupted, but the engine asked: it is told its own cancel.
         assert.equal(engine.attempts.get("att-build")!.state, "cancelled");
@@ -688,6 +699,298 @@ it.effect(
           assert.equal(engine.attempts.get("att-qa")!.state, "cancelled");
         }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-real-restart-2-")));
         yield* afterRestart.pipe(Effect.provide(layer));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a rejected board dispatch cannot start after the engine accepts non-start", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const engine = scratchEngine({ leadExecution: true });
+      engine.addTask({ id: TASK.id, held: true });
+      const { layer, turnsOf } = yield* harness("board-rejected-lead", engine);
+      const id = "att-lost";
+      const commandId = turnCommandId(briefMessageId(id));
+      const attempt = engine.queueAttempt({
+        id,
+        task: TASK.id,
+        stage: "plan",
+        kind: "plan",
+        seat: "lead",
+        lead: true,
+        leadCandidate: null,
+        state: "claimed",
+        owner: "t3-board:" + ENVIRONMENT,
+        cancelRequested: true,
+        leadBinding: {
+          environmentId: ENVIRONMENT,
+          threadId: THREAD,
+          commandId,
+          childThreadId: null,
+        },
+      });
+      const body = Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* createThread;
+        yield* (yield* execution()).reconcile();
+        assert.equal(attempt.state, "cancelled");
+        const receipt = yield* (yield* CommandReceiptStore.CommandReceiptStoreV2).getByCommandId(
+          commandId,
+        );
+        assert.equal(Option.getOrUndefined(receipt)?.status, "rejected");
+        const delayed = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId,
+            threadId: THREAD,
+            messageId: leadMessageId(id),
+            text: "Late plan",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "system",
+            creationSource: "server",
+          })
+          .pipe(Effect.result);
+        assert.equal(delayed._tag, "Failure");
+        if (delayed._tag === "Failure")
+          assert.equal(delayed.failure._tag, "OrchestratorCommandPreviouslyRejectedError");
+        assert.isEmpty((yield* orchestrator.getThreadProjection(THREAD)).runs);
+        assert.isEmpty(turnsOf(THREAD));
+      }).pipe(Effect.provide(deliveryLayer(engine, "board-rejected-lead-")));
+      yield* body.pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+it.effect("fences a reserved child across restart before it can start from a delayed stage", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const engine = scratchEngine({ leadExecution: true });
+      engine.addTask({ id: TASK.id, held: true });
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "board-reserved-",
+      });
+      const databaseLayer = SqlitePersistence.layerFromPath(
+        (yield* Path.Path).join(directory, "state.sqlite"),
+      ).pipe(Layer.provide(NodeServices.layer), Layer.orDie);
+      let restarted = false;
+      const { layer, seatTurns } = yield* harness("board-reserved-child", engine, {
+        databaseLayer,
+        restarted: () => restarted,
+      });
+      const id = "att-reserved";
+      const commandId = seatCommandId(THREAD, id);
+      const childThreadId = IdAllocator.derive.delegatedTaskThread({ commandId });
+      const attempt = engine.queueAttempt({
+        id,
+        task: TASK.id,
+        stage: "build",
+        kind: "build",
+        seat: "builder",
+        leadCandidate: null,
+        state: "claimed",
+        owner: "t3-board:" + ENVIRONMENT,
+        cancelRequested: true,
+        leadBinding: { environmentId: ENVIRONMENT, threadId: THREAD, commandId, childThreadId },
+        native: { environmentId: ENVIRONMENT, childThreadId },
+      });
+      engine.answerNext(/att-reserved\/complete$/, 503, { error: "disconnected" });
+      const before = Effect.gen(function* () {
+        yield* createThread;
+        yield* (yield* execution()).reconcile();
+        assert.equal(attempt.state, "claimed");
+      }).pipe(Effect.provide(deliveryLayer(engine, "board-reserved-before-")));
+      yield* before.pipe(Effect.provide(layer));
+      restarted = true;
+      const after = Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const receipt = Option.getOrThrow(
+          yield* (yield* CommandReceiptStore.CommandReceiptStoreV2).getByCommandId(commandId),
+        );
+        assert.equal(receipt.status, "rejected");
+        assert.equal(receipt.commandType, "delegated_task.request");
+        yield* (yield* execution()).reconcile();
+        assert.equal(attempt.state, "cancelled");
+        const proofs = engine.requests.filter((request) =>
+          request.path.endsWith("/att-reserved/complete"),
+        );
+        assert.lengthOf(proofs, 2);
+        assert.deepEqual(proofs[0]!.body, proofs[1]!.body);
+        assert.deepEqual(proofs[1]!.body, {
+          key: "scratch approval passphrase",
+          owner: "t3-board:" + ENVIRONMENT,
+          environmentId: ENVIRONMENT,
+          childThreadId,
+          state: "cancelled",
+          text: "",
+          reconciliation: {
+            commandId,
+            outcome: "not-started",
+            dispatchFenced: true,
+            rejection: {
+              threadId: THREAD,
+              commandId,
+              commandType: "delegated_task.request",
+              status: "rejected",
+            },
+          },
+        });
+        const delayed = yield* orchestrator
+          .dispatch({
+            type: "delegated_task.request",
+            commandId,
+            parentThreadId: THREAD,
+            parentRunId: RunId.make("stage"),
+            parentNodeId: NodeId.make("root"),
+            task: "late worker",
+            modelSelection: runSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "system",
+            creationSource: "server",
+            completionWake: "settled_only",
+          })
+          .pipe(Effect.result);
+        assert.equal(delayed._tag, "Failure");
+        if (delayed._tag === "Failure")
+          assert.equal(delayed.failure._tag, "OrchestratorCommandPreviouslyRejectedError");
+        assert.isEmpty((yield* orchestrator.getThreadProjection(THREAD)).subagents);
+        assert.isEmpty(seatTurns());
+      }).pipe(Effect.provide(deliveryLayer(engine, "board-reserved-after-")));
+      yield* after.pipe(Effect.provide(layer));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["failure", "restart", "released", "stop", "released-stop"] as const)(
+  "reconciles preparation only with durable proof of non-start (%s)",
+  (reason) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const engine = scratchEngine({ leadExecution: true });
+        engine.addTask({ id: TASK.id, held: true });
+        const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "t3-preparation-",
+        });
+        const databaseLayer = SqlitePersistence.layerFromPath(directory + "/state.sqlite").pipe(
+          Layer.provide(NodeServices.layer),
+          Layer.orDie,
+        );
+        let restarted = false;
+        const { layer, cwd, seatTurns } = yield* harness("board-failed-preparation", engine, {
+          databaseLayer,
+          restarted: () => restarted,
+        });
+        const id = "att-failed-preparation";
+        const commandId = seatCommandId(THREAD, id);
+        const childThreadId = IdAllocator.derive.delegatedTaskThread({ commandId });
+        const record = engine.queueAttempt({
+          id,
+          task: TASK.id,
+          stage: "build",
+          kind: "build",
+          seat: "developer",
+          leadCandidate: null,
+          state: "claimed",
+          owner: "t3-board:" + ENVIRONMENT,
+          cancelRequested: true,
+          leadBinding: { environmentId: ENVIRONMENT, threadId: THREAD, commandId, childThreadId },
+          native: { environmentId: ENVIRONMENT, childThreadId },
+        });
+        const body = Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          yield* createThread;
+          const messageId = stageMessageId(id);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            threadId: THREAD,
+            messageId,
+            commandId: turnCommandId(messageId),
+            text: "Stage",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const parent = (yield* orchestrator.getThreadProjection(THREAD)).runs[0]!;
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId,
+            parentThreadId: THREAD,
+            parentRunId: parent.id,
+            parentNodeId: parent.rootNodeId!,
+            teamChat: { stage: "engine", sourceRunId: parent.id, seat: "developer" },
+            task: "Build",
+            modelSelection: runSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "system",
+            creationSource: "server",
+            workspaceStrategy: { type: "existing_worktree", worktreePath: cwd },
+            completionWake: "settled_only",
+          });
+          const runId = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!.id;
+          if (reason === "failure")
+            yield* orchestrator.dispatch({
+              type: "prepared-run.fail",
+              threadId: childThreadId,
+              runId,
+              commandId: CommandId.make(commandId + ":fail"),
+              failure: {
+                class: "validation_error",
+                message: "Setup failed",
+                code: null,
+                retryable: false,
+              },
+            });
+          if (reason === "released" || reason === "released-stop")
+            yield* orchestrator.dispatch({
+              type: "prepared-run.release",
+              threadId: childThreadId,
+              runId,
+              commandId: CommandId.make(commandId + ":release"),
+            });
+          if (reason === "stop" || reason === "released-stop") {
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("command:stop-child"),
+              threadId: childThreadId,
+              stopDelegatedTasks: false,
+            });
+            const interrupted = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+            assert.equal(interrupted.status, "interrupted");
+            assert.equal(
+              interrupted.preparationCancelledBy,
+              reason === "stop" ? "command:stop-child" : undefined,
+            );
+          }
+          return runId;
+        });
+        const runId = yield* body.pipe(Effect.provide(layer));
+        restarted = true;
+        const reconcile = Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          yield* settle;
+          yield* orchestrator.recoverDelegatedTasks;
+          yield* (yield* execution()).reconcile();
+          if (reason === "released" || reason === "released-stop") {
+            assert.equal(record.state, "claimed");
+            assert.isEmpty(seatTurns());
+            return;
+          }
+          assert.equal(record.state, "cancelled");
+          const late = yield* orchestrator
+            .dispatch({
+              type: "prepared-run.release",
+              threadId: childThreadId,
+              runId,
+              commandId: CommandId.make(commandId + ":release"),
+            })
+            .pipe(Effect.flip);
+          assert.equal(late._tag, "OrchestratorCommandPreviouslyRejectedError");
+          assert.isEmpty(seatTurns());
+        }).pipe(Effect.provide(deliveryLayer(engine, "board-failed-preparation-")));
+        yield* reconcile.pipe(Effect.provide(layer));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );

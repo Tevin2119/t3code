@@ -1,8 +1,17 @@
+import { cleanCandidate } from "../delivery/boardQa.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import {
+  seatCommandId,
+  stageMessageId,
+  engineStageNotice,
+  turnCommandId,
+} from "../delivery/boardTaskAttempts.ts";
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CommandId,
   DeliveryError,
+  EnvironmentId,
   IssueTrackerKind,
   MessageId,
   ProjectId,
@@ -229,7 +238,7 @@ function launchInput(options: {
   };
 }
 
-const preparationSettled = (threadId: ThreadId) =>
+const preparationSettled = (threadId: ThreadId, afterSequence = 0) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     const initial = yield* threads.getThreadProjection(threadId);
@@ -241,7 +250,7 @@ const preparationSettled = (threadId: ThreadId) =>
     ) {
       return initial;
     }
-    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+    yield* threads.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
       Stream.filter((stored) => {
         if (stored.event.type !== "run.updated") return false;
         const status = stored.event.payload.status;
@@ -1170,6 +1179,270 @@ it.live(
             assert.lengthOf(createdFolder?.repositories ?? [], count - 1);
           }).pipe(Effect.provide(fixture.layer));
         }).pipe(Effect.provide(layerTaskFolders));
+      }),
+    ),
+);
+
+it.live("checks a board child again after setup and refuses release if authority expired", () =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const fixture = makeLaunchFixture({
+      workspaceRoot: process.cwd(),
+      runSetup: () =>
+        Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(finish)),
+          Effect.as({ status: "no-script" as const }),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const commandId = seatCommandId(ThreadId.make("board-task:work:task-7"), "att-delayed");
+      const threadId = IdAllocator.derive.delegatedTaskThread({ commandId });
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:delayed"),
+        threadId,
+        projectId,
+        title: "Delayed worker",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "system",
+        creationSource: "server",
+      });
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        threadId,
+        commandId,
+        messageId: IdAllocator.derive.delegatedTaskMessage({ commandId }),
+        text: "Delayed",
+        attachments: [],
+        dispatchMode: {
+          type: "defer_start",
+          workspaceStrategy: { type: "existing_worktree", worktreePath: process.cwd() },
+        },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const runId = (yield* threads.getThreadProjection(threadId)).runs[0]!.id;
+      let active = true;
+      let checks = 0;
+      yield* (yield* ThreadLaunch.ThreadLaunchService).prepareRun({
+        commandId,
+        threadId,
+        runId,
+        authorizeRelease: Effect.sync(() => {
+          checks++;
+          return active;
+        }),
+      });
+      yield* Deferred.await(entered);
+      assert.equal(checks, 0);
+      active = false;
+      yield* Deferred.succeed(finish, undefined);
+      const settled = yield* preparationSettled(threadId);
+      assert.equal(checks, 1);
+      assert.equal(settled.runs[0]?.status, "failed");
+      assert.isFalse(yield* threads.hasReceipt(CommandId.make(commandId + ":release")));
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.live(
+  "retries ordinary native v2 with a fresh command but never releases a lead seat without authority",
+  () =>
+    Effect.gen(function* () {
+      const fixture = makeLaunchFixture({ workspaceRoot: process.cwd() });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launch = yield* ThreadLaunch.ThreadLaunchService;
+        for (const lead of [false, true]) {
+          const attemptId = lead ? "att-lead" : "att-v2";
+          const parentThreadId = ThreadId.make("board-task:work:" + attemptId);
+          const commandId = seatCommandId(parentThreadId, attemptId);
+          const threadId = IdAllocator.derive.delegatedTaskThread({ commandId });
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create:" + attemptId),
+            threadId: parentThreadId,
+            projectId,
+            title: "Parent",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "system",
+            creationSource: "server",
+          });
+          const messageId = stageMessageId(attemptId);
+          const notification = engineStageNotice("build", [
+            {
+              attemptId,
+              seat: "builder",
+              childThreadId: threadId,
+              modelSelection,
+              access: "full",
+              worktreePath: process.cwd(),
+              ...(lead ? { leadRun: { id: "lead-run" } } : {}),
+            },
+          ]);
+          yield* threads.dispatch({
+            type: "message.dispatch",
+            commandId: turnCommandId(messageId),
+            threadId: parentThreadId,
+            messageId,
+            text: notification.summary,
+            notification,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "server",
+          });
+          const parent = (yield* threads.getThreadProjection(parentThreadId)).runs[0]!;
+          yield* threads.dispatch({
+            type: "delegated_task.request",
+            commandId,
+            parentThreadId,
+            parentRunId: parent.id,
+            parentNodeId: parent.rootNodeId!,
+            teamChat: { stage: "engine", sourceRunId: parent.id, seat: "builder" },
+            task: "Build",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "system",
+            creationSource: "server",
+            workspaceStrategy: { type: "existing_worktree", worktreePath: process.cwd() },
+            completionWake: "settled_only",
+          });
+          const runId = (yield* threads.getThreadProjection(threadId)).runs[0]!.id;
+          yield* launch.prepareRun({
+            threadId,
+            runId,
+            commandId,
+            authorizeRelease: Effect.succeed(false),
+          });
+          assert.equal((yield* preparationSettled(threadId)).runs[0]?.status, "failed");
+          const retry = CommandId.make("retry:" + attemptId);
+          const afterSequence = yield* threads.getThreadEventSequence(threadId);
+          yield* launch.retryPreparation({ threadId, runId, commandId: retry });
+          const settled = yield* preparationSettled(threadId, afterSequence);
+          assert.equal(settled.runs[0]?.status, lead ? "failed" : "starting");
+          assert.equal(yield* threads.hasReceipt(CommandId.make(retry + ":release")), !lead);
+        }
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+);
+
+it.live("never substitutes another revision for a missing or moved candidate", () =>
+  withGitRepo("launch-pinned-", ({ repo, git }) =>
+    Effect.gen(function* () {
+      const { commitSha } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        runSetup: ({ worktreePath }) =>
+          git
+            .execute({
+              operation: "launch-test",
+              cwd: worktreePath!,
+              args: ["commit", "--allow-empty", "-m", "fixture setup moved HEAD"],
+            })
+            .pipe(Effect.orDie, Effect.as({ status: "no-script" as const })),
+      });
+      yield* Effect.gen(function* () {
+        const launch = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        for (const [name, baseRef] of [
+          ["missing", "b".repeat(40)],
+          ["moved", commitSha],
+        ] as const) {
+          const input = launchInput({
+            command: "command:pinned:" + name,
+            thread: "thread:pinned:" + name,
+            message: "Check",
+            workspace: { type: "worktree", baseRef, startFromOrigin: false },
+          });
+          const result = yield* launch.launch(input).pipe(Effect.result);
+          if (result._tag === "Failure") {
+            assert.equal(name, "missing");
+            assert.equal(result.failure._tag, "ThreadLaunchBaseRefError");
+            continue;
+          }
+          const settled = yield* preparationSettled(result.success.threadId);
+          assert.equal(settled.runs[0]?.status, "failed");
+          assert.isFalse(yield* threads.hasReceipt(CommandId.make(input.commandId + ":release")));
+        }
+        assert.lengthOf(fixture.setupCalls, 1);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
+it.live(
+  "checks the delegated QA worktree after execution against its prepared path and commit",
+  () =>
+    withGitRepo("launch-qa-", ({ repo, git }) =>
+      Effect.gen(function* () {
+        const { commitSha } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+        const fixture = makeLaunchFixture({ workspaceRoot: repo });
+        yield* Effect.gen(function* () {
+          const launch = yield* ThreadLaunch.ThreadLaunchService;
+          const delegatedFrom = {
+            environmentId: EnvironmentId.make("coordinator"),
+            threadId: ThreadId.make("lead"),
+            title: "Lead",
+            boardCheck: {
+              candidate: commitSha,
+              assignment: "assignment",
+              role: "test" as const,
+              checklist: "checklist",
+            },
+          };
+          const launched = yield* launch.launch({
+            ...launchInput({
+              command: "command:qa",
+              thread: "thread:qa",
+              message: "Check",
+              workspace: { type: "worktree", baseRef: commitSha, startFromOrigin: false },
+            }),
+            createdBy: "agent",
+            creationSource: "mcp",
+            linkOrigin: {
+              sessionId: "mcp-session:linked",
+              label: "Coordinator",
+              access: "full-access",
+            },
+            delegatedFrom,
+          });
+          const settled = yield* preparationSettled(launched.threadId);
+          assert.deepEqual(settled.thread.delegatedFrom, delegatedFrom);
+          const cwd = settled.thread.worktreePath!;
+          const run = settled.runs[0]!;
+          assert.isTrue(yield* cleanCandidate(git, cwd, run, commitSha));
+          assert.isFalse(yield* cleanCandidate(git, repo, run, commitSha));
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(cwd + "/.qa");
+          yield* fs.writeFileString(cwd + "/.qa/result.txt", "ok");
+          assert.isTrue(yield* cleanCandidate(git, cwd, run, commitSha));
+          yield* git.execute({
+            operation: "launch-test",
+            cwd,
+            args: ["add", "-f", ".qa/result.txt"],
+          });
+          assert.isFalse(yield* cleanCandidate(git, cwd, run, commitSha));
+          yield* git.execute({
+            operation: "launch-test",
+            cwd,
+            args: ["reset", "--", ".qa/result.txt"],
+          });
+          assert.isTrue(yield* cleanCandidate(git, cwd, run, commitSha));
+          yield* fs.writeFileString(cwd + "/mutation", "changed");
+          assert.isFalse(yield* cleanCandidate(git, cwd, run, commitSha));
+        }).pipe(Effect.provide(fixture.layer));
       }),
     ),
 );

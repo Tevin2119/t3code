@@ -142,6 +142,19 @@ export type DeliveryActResult =
       readonly problems: ReadonlyArray<string>;
     };
 
+export function deliveryStatus(failure: unknown): number | null {
+  if (typeof failure !== "object" || failure === null) return null;
+  if ("status" in failure && typeof failure.status === "number") return failure.status;
+  if (
+    "_tag" in failure &&
+    (failure._tag === "EnvironmentScopeRequiredError" ||
+      failure._tag === "EnvironmentOperationForbiddenError" ||
+      failure._tag === "EnvironmentAuthInvalidError")
+  )
+    return 403;
+  return null;
+}
+
 /** Asks the engine to do something, and answers with what it said or why it refused. */
 export function useDeliveryAct(environmentId: EnvironmentId | null, label: string) {
   const act = useAtomCommand(deliveryEnvironment.act, { label, reportFailure: false });
@@ -157,13 +170,7 @@ export function useDeliveryAct(environmentId: EnvironmentId | null, label: strin
       const failure = squashAtomCommandFailure(result);
       return {
         ok: false,
-        status:
-          typeof failure === "object" &&
-          failure !== null &&
-          "status" in failure &&
-          typeof failure.status === "number"
-            ? failure.status
-            : null,
+        status: deliveryStatus(failure),
         why: deliveryFailureText(failure),
         problems: deliveryFailureProblems(failure),
       };
@@ -293,10 +300,11 @@ export function useDeliveryFetch(environmentId: EnvironmentId | null) {
     }
     const result = await read({ environmentId, input: { path: path as never } });
     if (result._tag === "Failure") {
+      const failure = squashAtomCommandFailure(result);
       return {
         ok: false,
-        status: null,
-        why: deliveryFailureText(squashAtomCommandFailure(result)),
+        status: deliveryStatus(failure),
+        why: deliveryFailureText(failure),
         problems: [],
       };
     }

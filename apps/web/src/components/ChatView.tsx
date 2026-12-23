@@ -1,9 +1,11 @@
 import { useThreadInspection } from "./chat/ThreadInspectionContext";
 import { useThreadPanelHost } from "./chat/ThreadPanelHostContext";
 import { useThreadPanelFallback } from "./delivery/BoardTaskContext";
-import { useBoardTask } from "./delivery/BoardTaskContext";
+import { boardTaskOfThread, useBoardTask } from "./delivery/BoardTaskContext";
 import { StepsCutByT3 } from "./delivery/StepsCutByT3";
 import { TaskTeamHeader } from "./delivery/TaskTeamHeader";
+import { holdsEngineBrief } from "./delivery/TaskConversation.logic";
+import { TaskThreadSeed } from "./delivery/TaskThreadSeed";
 import { getAppModelOptionsForInstance } from "../modelSelection";
 import {
   deriveEngineStageLabel,
@@ -2230,6 +2232,12 @@ export default function ChatView(props: ChatViewProps) {
   const timelineMessages = timelineEntries.flatMap((entry) =>
     entry.kind === "message" ? [entry.message] : [],
   );
+  // A board task's own thread shows the task's brief and engine history beside its messages.
+  const boardThreadTask = boardTaskOfThread(
+    boardTask,
+    activeThread ? { environmentId: activeThread.environmentId, threadId: activeThread.id } : null,
+  );
+  const boardThreadHoldsBrief = boardThreadTask !== null && holdsEngineBrief(timelineMessages);
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
   const {
@@ -4076,6 +4084,7 @@ export default function ChatView(props: ChatViewProps) {
     setThreadError,
   });
   const { onSend, captureDetachedSend } = useComposerSend({
+    boardLead: boardThreadTask !== null,
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -4872,7 +4881,27 @@ export default function ChatView(props: ChatViewProps) {
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                  {...(taskTeamHeader ? { emptyState: taskTeamHeader } : {})}
+                  {...(boardThreadTask
+                    ? {
+                        emptyState: (
+                          <TaskThreadSeed
+                            board={boardThreadTask}
+                            placement="empty"
+                            nativeBrief={false}
+                            header={taskTeamHeader}
+                          />
+                        ),
+                        listLeadingRows: (
+                          <TaskThreadSeed
+                            board={boardThreadTask}
+                            placement="list"
+                            nativeBrief={boardThreadHoldsBrief}
+                          />
+                        ),
+                      }
+                    : taskTeamHeader
+                      ? { emptyState: taskTeamHeader }
+                      : {})}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined

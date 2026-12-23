@@ -3965,6 +3965,8 @@
   "59c34cdab4f5caec": "En discuter dans un fil",
   "200832540cbf78cf": "Critères d’acceptation",
   "d0db4188279b7f0e": "Journal du moteur",
+  "3aea645444f83b88": "Exécuté en",
+  "43d8f6c7b524ded2": "Repli",
   "462615ad702c433a": [
     "Résultats QA : ",
     ["pass"],
@@ -3993,6 +3995,16 @@
   "db9839e56320efa9": "Indépendance non vérifiée",
   "b02ef5131344edd3": "Déposé pour une version antérieure du critère",
   "28c1a87b0aa235ff": "Aucun résultat",
+  "23b5f4edc5d06e7a": "Exigences",
+  "07406f76b1e1f43c": [
+    "La propre tentative du moteur a remplacé ",
+    ["seat"],
+    " à l'étape ",
+    ["stage"],
+    "."
+  ],
+  "5507548d77535e96": "Historique indisponible.",
+  "9f0d1d59d2f7a538": "Le moteur n'a pas fourni l'historique de cette tâche. La description et les commentaires restent.",
   "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
   "1a574617bc31ba56": "La tâche n’a pas accepté votre message",
   "5b30491d8a233d99": [
@@ -24301,8 +24313,11 @@
   ],
   "11260c59a769dd03": "Workers du moteur",
   "0943e0792a053b57": "Fils T3",
+  "838b3ac42a9c81ae": "Lead",
+  "dd06a2f9955c9716": "Ce moteur ne propose pas le mode lead. Les nouvelles exécutions en mode lead enregistrent le mode de repli utilisé. Choisissez les workers du moteur ou les threads T3.",
   "004f607e78de6918": "Exécution du tableau",
   "0a949be539221033": "Qui exécute les étapes de modèle de ce tableau",
+  "6b45f38694a7b1e7": "Les nouvelles exécutions de ce tableau sont coordonnées par un lead. Une exécution que le moteur ne peut pas mener en mode lead enregistre le mode de repli utilisé.",
   "e72a479849edd29c": "Les nouvelles exécutions de ce tableau font leurs étapes de modèle dans des fils T3.",
   "594d9888fc1eeb58": "Les nouvelles exécutions de ce tableau font leurs étapes de modèle dans les workers du moteur.",
   "15fbf832826c8bb5": ["Passer à ", ["mode"]],

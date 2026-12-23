@@ -4940,7 +4940,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Only stamped work names a remote parent, so a client cannot claim one.
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
         ? {}
-        : { delegatedFrom: command.delegatedFrom }),
+        : {
+            delegatedFrom:
+              command.delegatedFrom.boardCheck &&
+              (command.linkOrigin.access !== "full-access" || command.creationSource !== "mcp")
+                ? {
+                    threadId: command.delegatedFrom.threadId,
+                    environmentId: command.delegatedFrom.environmentId,
+                    title: command.delegatedFrom.title,
+                  }
+                : command.delegatedFrom,
+          }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
         parentThreadId: null,
@@ -11780,6 +11790,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
       };
       const task: OrchestrationV2Subagent = {
+        ...(command.qaFiling ? { qaFiling: command.qaFiling } : {}),
         id: taskNodeId,
         threadId: command.parentThreadId,
         runId: parentRun.id,
@@ -12472,6 +12483,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId: null,
         remoteChild: command.remoteChild,
+        ...(command.qaFiling ? { qaFiling: command.qaFiling } : {}),
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
@@ -15204,7 +15216,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...state.run, status: "starting" },
+        payload: {
+          ...state.run,
+          status: "starting",
+          ...(state.run.workspacePreparation?.type === "worktree" &&
+          /^[a-f0-9]{40}$/.test(state.run.workspacePreparation.baseRef ?? "") &&
+          projection.thread.worktreePath
+            ? { preparedWorktreePath: projection.thread.worktreePath }
+            : {}),
+        },
       });
       yield* Ref.update(effects, (existing) => [
         ...existing,
@@ -16765,7 +16785,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: rootNode.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, status: "interrupted", completedAt: now },
+        payload: {
+          ...run,
+          status: "interrupted",
+          completedAt: now,
+          ...(run.status === "preparing" &&
+          run.startedAt === null &&
+          run.workspacePreparation &&
+          preparationItem
+            ? { preparationCancelledBy: command.commandId }
+            : {}),
+        },
       });
       // Stop cancels a pending restart, so it must end the turn that restart could not stop.
       const supersededTurn = providerTurns.findLast(

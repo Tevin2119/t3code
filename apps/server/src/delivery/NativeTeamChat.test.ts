@@ -1,4 +1,7 @@
+import * as Redacted from "effect/Redacted";
+import { BoardLeases } from "./boardLease.ts";
 import * as Layer from "effect/Layer";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
@@ -31,6 +34,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { engineNotice } from "./BoardConversation.ts";
 import {
   briefMessageId,
+  leadMessageId,
   engineStageNotice,
   seatCommandId,
   stageMessageId,
@@ -169,7 +173,26 @@ function setup({
   const refreshed: string[] = [];
   /** The engine's native attempts, by id, as `GET /api/native-builds/:att` serves them. */
   const attempts = new Map<string, unknown>();
+  const leases: BoardLeases["Service"] = new Map();
   const delivery = {
+    nativeBuildAct: ({ path, body }: { path: string; body: Record<string, unknown> }) => {
+      const attempt = attempts.get(path.split("/").at(-2)!) as Record<string, unknown>;
+      if (body.holder !== "active")
+        return Effect.fail(
+          new DeliveryError({ reason: "refused", status: 409, detail: "Stale lease" }),
+        );
+      return Effect.succeed({
+        body: {
+          ...attempt,
+          native: {
+            environmentId: body.environmentId,
+            childThreadId: body.childThreadId,
+            threadId: body.threadId,
+            runId: body.runId,
+          },
+        },
+      });
+    },
     read: ({ path }: { readonly path: string }) =>
       Effect.succeed({ readAt: "", body: attempts.get(path.split("/").at(-1)!) }),
     refreshThread: (_id: ThreadId, configuration: string) =>
@@ -202,26 +225,43 @@ function setup({
       });
     },
   } as unknown as DeliveryService.DeliveryService["Service"];
+  const completedChecks = new Map<ThreadId, string>();
   const projections = {
-    getThreadRecords: () =>
-      Effect.succeed({
-        thread: {
-          worktreePath: null,
-          projectId: ProjectId.make("project"),
-          runtimeMode: threadAccess,
-          modelSelection: createModelSelection(ProviderInstanceId.make("lead-work"), "lead-model"),
-          lineage:
-            engineIntake !== undefined
-              ? { engineIntake }
-              : boardOwned
-                ? { engineIntake: "task-1" }
-                : {},
-        },
-        runs: missingRun ? [] : [run],
-        messages: [message],
-        subagents: tasks,
-        turnItems: notices,
-      }),
+    getThreadRecords: (id: ThreadId) =>
+      Effect.succeed(
+        completedChecks.has(id)
+          ? {
+              thread: { worktreePath: "/work/check" },
+              runs: [
+                {
+                  status: "completed",
+                  preparedWorktreePath: "/work/check",
+                  workspacePreparation: { type: "worktree", baseRef: completedChecks.get(id) },
+                },
+              ],
+            }
+          : {
+              thread: {
+                worktreePath: null,
+                projectId: ProjectId.make("project"),
+                runtimeMode: threadAccess,
+                modelSelection: createModelSelection(
+                  ProviderInstanceId.make("lead-work"),
+                  "lead-model",
+                ),
+                lineage:
+                  engineIntake !== undefined
+                    ? { engineIntake }
+                    : boardOwned
+                      ? { engineIntake: "task-1" }
+                      : {},
+              },
+              runs: missingRun ? [] : [run],
+              messages: [message],
+              subagents: tasks,
+              turnItems: notices,
+            },
+      ),
     getMessagesById: (_threadId: ThreadId, ids: ReadonlyArray<MessageId>) =>
       Effect.succeed(new Map(ids.includes(message.id) ? [[message.id, message]] : [])),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
@@ -273,9 +313,11 @@ function setup({
       }),
   } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"];
   return {
+    completedChecks,
     run,
     message,
     attempts,
+    leases,
     tasks,
     admissions,
     notices,
@@ -287,6 +329,7 @@ function setup({
     participants,
     lineup,
     service: NativeTeamChat.make.pipe(
+      Effect.provideService(BoardLeases, leases),
       Effect.provideService(ServerConfig, {
         attachmentsDir: "C:/state/attachments",
       } as unknown as ServerConfig["Service"]),
@@ -1189,6 +1232,201 @@ it.effect("runs the team round for the engine's brief in a board task's conversa
   }),
 );
 
+it.effect("pins separate lead review and QA children and rejects a changed candidate", () =>
+  Effect.gen(function* () {
+    const task = boardTaskOf("work", "task-7")!;
+    const board = boardTaskThreadId(task);
+    const fixture = setup({ engineIntake: boardTaskThreadMarker(task), plain: true });
+    const candidate = "a".repeat(40);
+    const run = { id: "run-1", execution: { mode: "lead" }, candidate };
+    fixture.attempts.set("health", { capabilities: { leadExecution: true } });
+    fixture.attempts.set(task.id, {
+      id: task.id,
+      state: "doing",
+      held: false,
+      run,
+      council: {
+        run: run.id,
+        candidate,
+        findings: [
+          {
+            id: "f-1",
+            seat: "review",
+            title: "Handle empty input",
+            blocking: true,
+            status: "open",
+          },
+          { id: "f-2", seat: "review", title: "Old finding", blocking: true, status: "closed" },
+        ],
+      },
+      boardThread: { environmentId: "here", threadId: board },
+    });
+    let dirty = false;
+    const service = yield* fixture.service.pipe(
+      Effect.provideService(GitVcsDriver.GitVcsDriver, {
+        execute: () => Effect.succeed({ exitCode: 0, stdout: dirty ? " M candidate.ts" : "" }),
+        resolveCommit: () => Effect.succeed({ commitSha: candidate }),
+      } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
+    );
+    for (const kind of ["review", "qa", "specialist", "build"] as const) {
+      const attemptId = "att-" + kind;
+      const seat = {
+        attemptId,
+        seat: kind,
+        childThreadId: IdAllocator.derive.delegatedTaskThread({
+          commandId: seatCommandId(board, attemptId),
+        }),
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex-work"), "codex-model"),
+        access: "read-only" as const,
+        worktreePath: "/work/worker",
+        leadRun: { id: run.id, ...(kind === "review" || kind === "qa" ? { candidate } : {}) },
+      };
+      Object.assign(fixture.message, {
+        id: stageMessageId(attemptId),
+        notification: engineStageNotice(kind, [seat]),
+      });
+      fixture.run.userMessageId = fixture.message.id;
+      fixture.attempts.set(attemptId, {
+        version: 2,
+        id: attemptId,
+        run: run.id,
+        task: task.id,
+        stage: kind,
+        kind,
+        seat: kind,
+        lead: false,
+        access: seat.access,
+        worktree: seat.worktreePath,
+        harness: "codex",
+        model: "codex-model",
+        prompt: "Check the candidate.",
+        state: "claimed",
+        owner: "t3-board:here",
+        leadCandidate: candidate,
+        leadBinding: {
+          environmentId: "here",
+          threadId: board,
+          commandId: seatCommandId(board, attemptId),
+          childThreadId: seat.childThreadId,
+        },
+        native: null,
+        cancelRequested: false,
+      });
+      fixture.leases.delete(task.id);
+      const prepare = () => service.prepareTurn({ threadId: board, runId });
+      expect((yield* Effect.result(prepare()))._tag).toBe("Failure");
+      fixture.leases.set(task.id, {
+        threadId: board,
+        holder: Redacted.make("expired"),
+        verified: true,
+      });
+      expect((yield* Effect.result(prepare()))._tag).toBe("Failure");
+      expect(fixture.admissions.has(seatCommandId(board, attemptId))).toBe(false);
+      fixture.leases.set(task.id, {
+        threadId: board,
+        holder: Redacted.make("active"),
+        verified: true,
+      });
+      if (kind !== "build") {
+        run.candidate = "b".repeat(40);
+        expect((yield* Effect.result(service.prepareTurn({ threadId: board, runId })))._tag).toBe(
+          "Failure",
+        );
+        run.candidate = candidate;
+      }
+      yield* service.prepareTurn({ threadId: board, runId });
+      Object.assign(fixture.tasks.at(-1)!, {
+        status: "completed",
+        childThreadId: seat.childThreadId,
+      });
+      if (kind === "review" || kind === "qa") {
+        fixture.completedChecks.set(seat.childThreadId, candidate);
+        dirty = true;
+        expect((yield* Effect.result(prepare()))._tag).toBe("Failure");
+        dirty = false;
+        expect((yield* prepare()).ready).toBe(true);
+      }
+    }
+    expect(fixture.admissions.size).toBe(4);
+    const worker = fixture.admissions.get(seatCommandId(board, "att-build"));
+    expect(worker?.task).toContain("Handle empty input");
+    expect(worker?.task).not.toContain("Old finding");
+    expect(worker?.workspaceStrategy).toEqual({
+      type: "existing_worktree",
+      worktreePath: "/work/worker",
+    });
+    for (const command of [...fixture.admissions.values()].slice(0, 3))
+      expect(command.workspaceStrategy).toEqual({
+        type: "worktree",
+        baseRef: candidate,
+        startFromOrigin: false,
+      });
+  }),
+);
+
+it.effect(
+  "isolates a read-only specialist at the assigned checkout HEAD before a candidate exists",
+  () =>
+    Effect.gen(function* () {
+      const task = boardTaskOf("work", "task-7")!;
+      const board = boardTaskThreadId(task);
+      const fixture = setup({ engineIntake: boardTaskThreadMarker(task), plain: true });
+      const attemptId = "att-specialist";
+      const commandId = seatCommandId(board, attemptId);
+      const seat = {
+        attemptId,
+        seat: "researcher",
+        childThreadId: IdAllocator.derive.delegatedTaskThread({ commandId }),
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex-work"), "codex-model"),
+        access: "read-only" as const,
+        worktreePath: "/work/candidate",
+      };
+      Object.assign(fixture.message, {
+        id: stageMessageId(attemptId),
+        notification: engineStageNotice("research", [seat]),
+      });
+      fixture.run.userMessageId = fixture.message.id;
+      fixture.attempts.set(attemptId, {
+        version: 2,
+        id: attemptId,
+        run: "run-1",
+        task: task.id,
+        stage: "research",
+        kind: "specialist",
+        seat: seat.seat,
+        lead: false,
+        access: seat.access,
+        worktree: seat.worktreePath,
+        harness: "codex",
+        model: "codex-model",
+        prompt: "Read the code.",
+        state: "claimed",
+        owner: "t3-board:here",
+        native: null,
+        cancelRequested: false,
+      });
+      const missing = yield* fixture.service;
+      expect((yield* Effect.result(missing.prepareTurn({ threadId: board, runId })))._tag).toBe(
+        "Failure",
+      );
+      expect(fixture.admissions.size).toBe(0);
+      const service = yield* fixture.service.pipe(
+        Effect.provideService(GitVcsDriver.GitVcsDriver, {
+          resolveCommit: (input: GitVcsDriver.GitResolveCommitInput) => {
+            expect(input).toEqual({ cwd: seat.worktreePath, revision: "HEAD" });
+            return Effect.succeed({ commitSha: "c".repeat(40) });
+          },
+        } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
+      );
+      yield* service.prepareTurn({ threadId: board, runId });
+      expect(fixture.admissions.get(commandId)?.workspaceStrategy).toEqual({
+        type: "worktree",
+        baseRef: "c".repeat(40),
+        startFromOrigin: false,
+      });
+    }),
+);
+
 it.effect("starts an engine stage's seats as children of its turn, with or without a team", () =>
   Effect.gen(function* () {
     // A task whose team has no seat but its lead's here has no lineup: its seats start all the same.
@@ -1267,5 +1505,66 @@ it.effect("starts an engine stage's seats as children of its turn, with or witho
     expect(done.context).toContain("qa (codex-work/codex-model, completed");
     expect(done.context).toContain("All items pass.");
     expect(fixture.admissions.size).toBe(1);
+  }),
+);
+
+it.effect("checks the lead lease at queued turn admission, including after a local release", () =>
+  Effect.gen(function* () {
+    const task = boardTaskOf("work", "task-7")!;
+    const board = boardTaskThreadId(task);
+    const fixture = setup({ engineIntake: boardTaskThreadMarker(task), plain: true });
+    const id = "att-turn";
+    fixture.run.userMessageId = leadMessageId(id);
+    fixture.attempts.set("health", { capabilities: { leadExecution: true } });
+    fixture.attempts.set(task.id, {
+      id: task.id,
+      held: false,
+      state: "doing",
+      boardThread: { threadId: board, environmentId: "here" },
+      card: { run: { id: "run-1", candidate: null, execution: { mode: "lead" } } },
+    });
+    fixture.attempts.set(id, {
+      version: 2,
+      id,
+      run: "run-1",
+      task: task.id,
+      stage: "plan",
+      kind: "plan",
+      seat: "lead",
+      lead: true,
+      access: "full",
+      worktree: "/work/repo",
+      harness: "codex",
+      model: null,
+      prompt: "Plan",
+      state: "claimed",
+      owner: "t3-board:here",
+      native: null,
+      cancelRequested: false,
+      leadCandidate: null,
+      leadBinding: {
+        environmentId: "here",
+        threadId: board,
+        commandId: "message:board-brief:" + id + ":dispatch",
+        childThreadId: null,
+      },
+    });
+    const service = yield* fixture.service;
+    const prepare = () => service.prepareTurn({ threadId: board, runId });
+    fixture.leases.set(task.id, {
+      verified: true,
+      holder: Redacted.make("expired"),
+      threadId: board,
+    });
+    expect((yield* Effect.result(prepare()))._tag).toBe("Failure");
+    fixture.leases.set(task.id, {
+      verified: true,
+      holder: Redacted.make("active"),
+      threadId: board,
+    });
+    expect((yield* prepare()).ready).toBe(true);
+    fixture.leases.delete(task.id);
+    expect((yield* Effect.result(prepare()))._tag).toBe("Failure");
+    expect(fixture.admissions.size).toBe(0);
   }),
 );

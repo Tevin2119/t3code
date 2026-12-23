@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 
 import type { TaskView } from "@t3tools/client-runtime/delivery/delivery";
 import { ageLabel } from "@t3tools/client-runtime/delivery/delivery-board";
@@ -22,6 +23,13 @@ export function Info(props: {
   const { card } = task;
   const now = useMinuteClock();
   const decided = (card.qa && card.qa.votes.length > 0) || card.findings.all > 0;
+  const gt = useGT();
+  const execution = card.run?.execution ?? null;
+  const modeLabels: Record<string, string> = {
+    engine: gt`Engine workers`,
+    t3: gt`T3 threads`,
+    lead: gt({ context: "board execution mode: one lead coordinates the run" })`Lead`,
+  };
 
   return (
     <aside className="flex min-w-0 flex-col gap-4 p-4" data-task-info aria-label="About this task">
@@ -126,6 +134,20 @@ export function Info(props: {
             <Row label="Setup">
               <span className="font-mono text-3xs">{card.run.configuration}</span>
             </Row>
+            {execution ? (
+              <Row label={gt`Ran in`}>
+                <span data-task-run-mode={execution.mode}>
+                  {modeLabels[execution.mode] ?? execution.mode}
+                </span>
+              </Row>
+            ) : null}
+            {execution?.fallbackReason ? (
+              <Row label={gt({ context: "why a run did not run in its requested mode" })`Fallback`}>
+                <span className="break-words" data-task-run-fallback>
+                  {execution.fallbackReason}
+                </span>
+              </Row>
+            ) : null}
             {task.council?.evidence ? (
               <Row label="Evidence">
                 <span className="font-mono text-3xs break-all">{task.council.evidence}</span>

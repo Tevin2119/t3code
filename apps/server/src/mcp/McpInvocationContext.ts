@@ -2,6 +2,8 @@ import {
   type AgentFeedbackMode,
   type AuthMcpClientAccess,
   type OrchestrationV2LinkOrigin,
+  type OrchestrationV2Subagent,
+  type NodeId,
   type EnvironmentId,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
@@ -166,6 +168,14 @@ export interface McpInvocationScope {
   readonly capabilities: ReadonlySet<McpCapability>;
   readonly issuedAt: number;
   readonly requestNamespace: string;
+  /** Only SeatHandoffs sets this after verifying the task conversation and current lease. */
+  readonly boardHandoff?: {
+    readonly run: string;
+    readonly candidate: string;
+    readonly checklist: string;
+    readonly filing?: NonNullable<OrchestrationV2Subagent["qaFiling"]>;
+    readonly expectedTaskId?: NodeId;
+  };
   readonly thread: McpThreadCaller | undefined;
   readonly client: McpClientCaller | undefined;
   /** False while a managed policy turns links off here. */

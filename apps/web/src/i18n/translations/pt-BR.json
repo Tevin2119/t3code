@@ -3933,6 +3933,8 @@
   "59c34cdab4f5caec": "Discutir em uma conversa",
   "200832540cbf78cf": "Critérios de aceitação",
   "d0db4188279b7f0e": "Registro do motor",
+  "3aea645444f83b88": "Executado em",
+  "43d8f6c7b524ded2": "Alternativa",
   "462615ad702c433a": [
     "Registros de QA: ",
     ["pass"],
@@ -3961,6 +3963,16 @@
   "db9839e56320efa9": "Independência não verificada",
   "b02ef5131344edd3": "Registrado para uma versão anterior do critério",
   "28c1a87b0aa235ff": "Sem registro",
+  "23b5f4edc5d06e7a": "Requisitos",
+  "07406f76b1e1f43c": [
+    "A própria tentativa do motor substituiu ",
+    ["seat"],
+    " em ",
+    ["stage"],
+    "."
+  ],
+  "5507548d77535e96": "Histórico indisponível.",
+  "9f0d1d59d2f7a538": "O motor não forneceu o histórico desta tarefa. A descrição e os comentários permanecem.",
   "374be89a384f2516": [["stage"], " cut short by a T3 restart, needs you"],
   "1a574617bc31ba56": "A tarefa não aceitou sua mensagem",
   "5b30491d8a233d99": [
@@ -24186,8 +24198,11 @@
   ],
   "11260c59a769dd03": "Workers do motor",
   "0943e0792a053b57": "Threads do T3",
+  "838b3ac42a9c81ae": "Líder",
+  "dd06a2f9955c9716": "Este motor não oferece o modo líder. Novas execuções no modo líder registram o modo para o qual recorreram. Escolha os workers do motor ou as threads do T3.",
   "004f607e78de6918": "Execução do quadro",
   "0a949be539221033": "Quem executa as etapas de modelo deste quadro",
+  "6b45f38694a7b1e7": "Novas execuções neste quadro são coordenadas por um líder. Uma execução que o motor não consegue fazer no modo líder registra o modo para o qual recorreu.",
   "e72a479849edd29c": "Novas execuções neste quadro fazem as etapas de modelo em threads do T3.",
   "594d9888fc1eeb58": "Novas execuções neste quadro fazem as etapas de modelo nos workers do motor.",
   "15fbf832826c8bb5": ["Mudar para ", ["mode"]],

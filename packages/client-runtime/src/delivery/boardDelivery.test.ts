@@ -73,6 +73,9 @@ describe("board delivery contract", () => {
   it("reads a board's execution mode only from a saved entry, never guessing engine", () => {
     expect(parseBoardExecutionMode({ board: "work", entry: { mode: "t3", by: "Sam" } })).toBe("t3");
     expect(parseBoardExecutionMode({ board: "work", entry: { mode: "engine" } })).toBe("engine");
+    expect(parseBoardExecutionMode({ board: "work", entry: { mode: "lead", by: "Sam" } })).toBe(
+      "lead",
+    );
     expect(parseBoardExecutionMode({ board: "work", entry: null })).toBeNull();
     expect(parseBoardExecutionMode({ board: "work", entry: { mode: "auto" } })).toBeNull();
     expect(parseBoardExecutionMode(null)).toBeNull();

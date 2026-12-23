@@ -1,8 +1,11 @@
+import { ChildProcessSpawner } from "effect/process";
+
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  canonicalJsonDigest,
   type AuthMcpClientAccess,
   CommandId,
   EventId,
@@ -14,6 +17,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   type OrchestratorMcpThreadReadInput,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -50,6 +54,10 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as Redacted from "effect/Redacted";
+import { BoardTaskThreads } from "../delivery/BoardTaskThreads.ts";
+import { leadMessageId, briefMessageId, turnCommandId } from "../delivery/boardTaskAttempts.ts";
+import * as Git from "../vcs/GitVcsDriver.ts";
 import * as BoardAgentTools from "../delivery/BoardAgentTools.ts";
 import * as BoardThreadTasks from "../delivery/BoardThreadTasks.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
@@ -121,6 +129,7 @@ interface TimelineEntry {
 }
 
 interface BoxThread {
+  readonly server: Ref.Ref<McpServer.McpServer["Service"] | null>;
   readonly timeline: Ref.Ref<ReadonlyArray<TimelineEntry> | null>;
   readonly pageSize: Ref.Ref<number>;
   readonly holdRefill: Ref.Ref<boolean>;
@@ -179,6 +188,7 @@ interface BoxThread {
 
 const makeBoxThread = Effect.gen(function* () {
   return {
+    server: yield* Ref.make<McpServer.McpServer["Service"] | null>(null),
     timeline: yield* Ref.make<ReadonlyArray<TimelineEntry> | null>(null),
     pageSize: yield* Ref.make(1),
     holdRefill: yield* Ref.make(false),
@@ -267,9 +277,11 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Effect.gen(function* () {
       if ((yield* Ref.get(thread.launched)) !== threadId) return null;
       const linkOrigin = yield* Ref.get(thread.linkOrigin);
+      const origin = yield* Ref.get(thread.delegatedFrom);
       return {
         ...liveThreadShell(threadId, { runtimeMode: "full-access" }),
         projectId: boxProject,
+        ...(origin?.boardCheck ? { delegatedFrom: origin, worktreePath: "/fixture/qa" } : {}),
         ...(linkOrigin === null ? {} : { linkOrigin }),
       };
     });
@@ -321,7 +333,18 @@ const boxToolkitLayer = (thread: BoxThread) => {
         runs: runless
           ? []
           : [
-              runOf(status),
+              {
+                ...runOf(status),
+                ...(shell.delegatedFrom?.boardCheck
+                  ? {
+                      preparedWorktreePath: "/fixture/qa",
+                      workspacePreparation: {
+                        type: "worktree" as const,
+                        baseRef: shell.delegatedFrom.boardCheck.candidate,
+                      },
+                    }
+                  : {}),
+              },
               ...(sent.length === 0
                 ? []
                 : [runOf(laterEnded ? "completed" : "running", boxLaterRunId, 2)]),
@@ -768,11 +791,36 @@ const boxToolkitLayer = (thread: BoxThread) => {
   );
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
+    Layer.effectDiscard(
+      McpServer.McpServer.pipe(Effect.flatMap((server) => Ref.set(thread.server, server))),
+    ),
     McpHttpServer.layerThreadToolkit,
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(layerDeliveryUnused),
     Layer.provide(DocumentText.layer),
+    Layer.provide(
+      Layer.effect(
+        Git.GitVcsDriver,
+        Effect.map(Git.GitVcsDriver, (real) => ({
+          ...real,
+          execute: (input) =>
+            input.cwd === "/fixture/qa"
+              ? Effect.succeed({
+                  exitCode: ChildProcessSpawner.ExitCode(0),
+                  stdout: "?? .qa/result.txt\0",
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                  stderr: "",
+                })
+              : real.execute(input),
+          resolveCommit: (input) =>
+            input.cwd === "/fixture/qa"
+              ? Effect.succeed({ commitSha: "c".repeat(40) })
+              : real.resolveCommit(input),
+        })),
+      ),
+    ),
     Layer.provide(layerBoxThreads),
     Layer.provide(layerBoxLaunches),
     Layer.provide(
@@ -864,6 +912,13 @@ const makeLaptop = (
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
+  board?: Layer.Layer<
+    | BoardTaskThreads
+    | DeliveryService.DeliveryService
+    | ServerConfig.ServerConfig
+    | PeerForwarding.PeerForwarding
+    | Git.GitVcsDriver
+  >,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -912,10 +967,36 @@ const makeLaptop = (
       },
     };
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
+      Layer.provide(
+        board
+          ? Layer.mergeAll(
+              board,
+              ProviderAdapterRegistry.layerFromAdapters([adapter]),
+              Layer.mock(ProjectService.ProjectService)({
+                workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
+                getById: () => Effect.succeedSome(laptopProject),
+              }),
+              Layer.mock(ThreadLaunch.ThreadLaunchService)({
+                isNonGitProject: () => Effect.succeed(false),
+                childWorktreeRepositories: () => Effect.undefined,
+                prepareRun: () => Effect.void,
+              }),
+              ProviderRegistryMock.layer([
+                {
+                  ...boxClaude,
+                  instanceId,
+                  driver,
+                  models: [{ ...boxClaude.models[0]!, slug: modelSelection.model }],
+                },
+              ]),
+            )
+          : Layer.empty,
+      ),
       Layer.provide(layerDeliveryUnused),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
+          Layer.provide(board ?? Layer.empty),
           Layer.provide(
             Layer.effect(
               ThreadManagement.ThreadManagementService,
@@ -973,6 +1054,7 @@ const makeLaptop = (
     return {
       links: Context.get(linking, PeerLinks.PeerLinks),
       orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
+      forwarding: Context.get(here, PeerForwarding.PeerForwarding),
       remote: Context.get(here, RemoteDelegation.RemoteDelegation),
       threads: Context.get(here, ThreadManagement.ThreadManagementService),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
@@ -1007,14 +1089,20 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
+  lead = false,
 ) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const providerThreadId = ProviderThreadId.make("provider-thread:laptop-parent");
     yield* laptopEnv.orchestrator.dispatch({
       type: "thread.create",
-      createdBy: "user",
-      creationSource: "web",
+      ...(lead
+        ? {
+            createdBy: "system" as const,
+            creationSource: "server" as const,
+            engineIntake: "board-task:work:task-1",
+          }
+        : { createdBy: "user" as const, creationSource: "web" as const }),
       commandId: CommandId.make("command:create:laptop-parent"),
       threadId: parentThreadId,
       projectId: ProjectId.make("project:laptop"),
@@ -1095,7 +1183,9 @@ const seedParent = (
             providerInstanceId: instanceId,
             modelSelection: parentModelSelection,
             providerThreadId,
-            userMessageId: MessageId.make("message:seed-user:laptop-parent"),
+            userMessageId: lead
+              ? leadMessageId("att-lead")
+              : MessageId.make("message:seed-user:laptop-parent"),
             rootNodeId: parentRootNode,
             activeAttemptId: null,
             status: "running",
@@ -1204,6 +1294,72 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect("returns staged peer QA over the authenticated link after the run ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a, b } = yield* setupDelegation();
+      yield* b.settings.updateSettings({ delivery: { enabled: true } });
+      const delegated = yield* delegateToBox(a);
+      const child = delegated.remoteChild.threadId;
+      const check = {
+        assignment: "assignment",
+        candidate: "c".repeat(40),
+        role: "test" as const,
+        checklist: canonicalJsonDigest(["works"]),
+        acceptanceCount: 1,
+      };
+      const origin = (yield* Ref.get(thread.delegatedFrom))!;
+      yield* Ref.set(thread.delegatedFrom, { ...origin, boardCheck: check });
+      const server = (yield* Ref.get(thread.server))!;
+      const input = { acceptanceIndex: 0, verdict: "pass" as const, evidence: [".qa/result.txt"] };
+      const linkOrigin = (yield* Ref.get(thread.linkOrigin))!;
+      const file = (acceptanceIndex: number) =>
+        server
+          .callTool({ name: "delivery_qa_receipt", arguments: { ...input, acceptanceIndex } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, {
+              ...parentScope,
+              delivery: true,
+              environmentId: box.environmentId,
+              thread: {
+                ...parentScope.thread!,
+                threadId: child,
+                linkOrigin: { ...linkOrigin, access: "full-access" },
+              },
+            }),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
+      expect((yield* file(1)).isError).toBe(true);
+      const staged = yield* file(0);
+      expect(staged.structuredContent, JSON.stringify(staged.content)).toMatchObject({
+        staged: true,
+      });
+      const read = () =>
+        a.forwarding.readThread(parentScope, box.environmentId, {
+          threadId: child,
+          limit: 1,
+          runLimit: 1,
+        });
+      expect((yield* read()).boardQa).toBeUndefined();
+      yield* Ref.set(thread.status, "completed");
+      const result = yield* read();
+      expect(result.thread.delegatedFrom).toMatchObject({ boardCheck: check });
+      expect(result.boardQa).toMatchObject({
+        runId: boxRunId,
+        assignment: check.assignment,
+        candidate: check.candidate,
+        receipts: [input],
+      });
+      yield* Ref.set(thread.delegatedFrom, {
+        ...origin,
+        threadId: ThreadId.make("wrong"),
+        boardCheck: check,
+      });
+      expect((yield* read()).boardQa).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(
@@ -2672,11 +2828,11 @@ it.effect(
         linkedHidden: false,
         target: { ok: true, path: "/repository", base: "main" },
         boardThread: { environmentId: laptop.environmentId, threadId: parentThreadId },
-        card: { set: "work", run: { id: "run-1", candidate } },
+        card: { set: "work", run: { id: "run-1", candidate, execution: { mode: "t3" } } },
       };
       const delivery = yield* DeliveryService.DeliveryService;
       let visibility = "shared";
-      const place = yield* makeBoardPlacement.pipe(
+      const placement = makeBoardPlacement.pipe(
         Effect.provideService(ServerConfig.ServerConfig, { ...settings, mode: "desktop" }),
         Effect.provideService(DeliveryService.DeliveryService, {
           ...delivery,
@@ -2696,6 +2852,9 @@ it.effect(
             ),
         }),
       );
+      const place = yield* placement;
+      let preferredOffline = false;
+      let preferredCpu = 20;
       let preferredAlwaysOn = true;
       const checked: string[] = [];
       const forwarding = {
@@ -2706,7 +2865,10 @@ it.effect(
               (id) => ({
                 environmentId: EnvironmentId.make(id),
                 label: id,
-                status: id === "offline" ? "unreachable" : "reachable",
+                status:
+                  id === "offline" || (id === "preferred" && preferredOffline)
+                    ? "unreachable"
+                    : "reachable",
                 access: id === "readonly" ? "read-only" : "full-access",
                 lastError: null,
                 expiresAt: "2099-01-01T00:00:00.000Z",
@@ -2723,7 +2885,7 @@ it.effect(
             return Effect.succeed({
               id: boxProject,
               boardReady: id !== "unready",
-              boardTransfer: id === "preferred",
+              boardTransfer: id === "preferred" || id === "normal",
             });
           }
           return Effect.succeed({
@@ -2731,7 +2893,7 @@ it.effect(
             alwaysOn: id !== "preferred" || preferredAlwaysOn,
             machine: {
               cpuCount: id === "busy" ? 64 : 8,
-              cpuUsedPercent: 20,
+              cpuUsedPercent: id === "preferred" ? preferredCpu : 20,
               memoryAvailableGb: 12,
               memoryTotalGb: 16,
               pressure: {
@@ -2744,10 +2906,15 @@ it.effect(
           });
         },
       } as unknown as PeerForwarding.PeerForwarding["Service"];
-      const pick = (stale = false) =>
-        place(
+      const pick = (
+        stale = false,
+        lead = false,
+        select = place,
+        role: "test" | "review" = "test",
+      ) =>
+        select(
           { ...parentScope, thread: parentScope.thread! },
-          { role: "test", boardCandidate: candidate, task: "Run tests." },
+          { role, boardCandidate: candidate, task: "Run tests." },
           "board-task:work:task-1",
           "/repository",
           forwarding,
@@ -2756,6 +2923,7 @@ it.effect(
             if (stale) task.card.run.candidate = "b".repeat(40);
             return Effect.succeed(boxProject);
           },
+          lead ? { attempt: "att-lead", run: "run-1", base: "main" } : null,
         );
       expect(yield* pick()).toMatchObject({
         environmentId: "preferred",
@@ -2769,7 +2937,27 @@ it.effect(
       expect((yield* Effect.result(pick()))._tag).toBe("Failure");
       expect(checked).toHaveLength(4);
       task.linkedHidden = false;
+      task.card.run.execution.mode = "lead";
+      expect((yield* Effect.result(pick()))._tag).toBe("Failure");
+      const qa = yield* pick(false, true);
+      expect(qa.environmentId).toBe("preferred");
+      expect(qa.boardKey).toBeTruthy();
+      preferredOffline = true;
+      const restarted = yield* placement;
+      expect((yield* Effect.result(pick(false, true, restarted)))._tag).toBe("Failure");
+      const review = yield* pick(false, true, restarted, "review");
+      expect(review.environmentId).toBe("normal");
+      expect(review.boardKey).not.toEqual(qa.boardKey);
+      preferredOffline = false;
+      preferredCpu = 99;
+      expect((yield* Effect.result(pick(false, true, restarted)))._tag).toBe("Failure");
+      preferredCpu = 20;
       preferredAlwaysOn = false;
+      expect(yield* pick(false, true, restarted)).toEqual(qa);
+      task.held = true;
+      expect((yield* Effect.result(pick(false, true, restarted)))._tag).toBe("Failure");
+      task.held = false;
+      task.card.run.execution.mode = "t3";
       expect((yield* pick()).environmentId).toBe("normal");
       expect((yield* Effect.result(pick(true)))._tag).toBe("Failure");
       task.card.run.candidate = candidate;
@@ -2785,6 +2973,428 @@ it.effect(
         Layer.merge(
           DeliveryService.layerTest,
           ServerConfig.layerTest(process.cwd(), { prefix: "board-placement-" }),
+        ).pipe(Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer))),
+      ),
+    ),
+);
+
+it.effect(
+  "admits only the authorized lead handoff and forwards the pinned candidate to one eligible peer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const settings = yield* ServerConfig.ServerConfig;
+        yield* fs.writeFileString(
+          settings.stateDir + "/" + CLIENT_SETTINGS_FILE_NAME,
+          JSON.stringify({ settings: { loadBalancingEnabled: true } }),
+        );
+        const candidate = "c".repeat(40);
+        const parent = "b".repeat(40);
+        const environmentId = laptop.environmentId;
+        const task = {
+          id: "task-1",
+          team: "development",
+          state: "doing",
+          held: false,
+          linkedHidden: false,
+          target: { ok: true, path: "/home/me/app", base: "main" },
+          boardThread: { environmentId, threadId: parentThreadId },
+          card: { set: "work", run: { id: "run-1", candidate, execution: { mode: "lead" } } },
+        };
+        const attempt = {
+          version: 2,
+          id: "att-lead",
+          task: task.id,
+          run: "run-1",
+          kind: "plan",
+          stage: "plan",
+          seat: "lead",
+          lead: true,
+          state: "claimed",
+          owner: "t3-board:" + environmentId,
+          access: "full",
+          worktree: task.target.path,
+          harness: "codex",
+          model: modelSelection.model,
+          cancelRequested: false,
+          leadCandidate: candidate,
+          leadBinding: {
+            ...task.boardThread,
+            commandId: turnCommandId(briefMessageId("att-lead")),
+            childThreadId: null,
+          },
+          native: { ...task.boardThread, runId: parentRunId },
+        };
+        const delivery = yield* DeliveryService.DeliveryService;
+        const forwarded: unknown[] = [];
+        let cpu = 20;
+        let authorized = true;
+        const board = Layer.mergeAll(
+          Layer.succeed(ServerConfig.ServerConfig, { ...settings, mode: "desktop" }),
+          Layer.succeed(BoardTaskThreads, {
+            holdTask: () => Effect.succeed(authorized),
+            leaseHolder: () => Redacted.make("private-holder"),
+          } as unknown as BoardTaskThreads["Service"]),
+          Layer.succeed(DeliveryService.DeliveryService, {
+            ...delivery,
+            read: ({ path }) =>
+              Effect.succeed({
+                readAt: "now",
+                body:
+                  path === "/api/health"
+                    ? { capabilities: { leadExecution: true } }
+                    : path === "/api/boards"
+                      ? [{ id: "work", linkedVisibility: "shared" }]
+                      : path.includes("native-builds")
+                        ? attempt
+                        : task,
+              }),
+            nativeBuildAct: ({ body }) => {
+              expect(body).toMatchObject({ holder: "private-holder", runId: parentRunId });
+              return Effect.succeed({ readAt: "now", body: attempt });
+            },
+            discover: (input, caller) =>
+              delivery.discover(input, caller).pipe(
+                Effect.map((result) => ({
+                  ...result,
+                  preflight: "ready" as const,
+                  boards: [{ id: "work", branch: "main" }],
+                })),
+              ),
+          }),
+          Layer.succeed(Git.GitVcsDriver, {
+            resolveCommit: ({ revision }: Git.GitResolveCommitInput) =>
+              Effect.succeed({ commitSha: revision === candidate ? candidate : parent }),
+            execute: ({ args }: { args: string[] }) =>
+              Effect.gen(function* () {
+                if (args[1] === "pack-objects") {
+                  const hash = "d".repeat(40);
+                  yield* fs.writeFileString(args.at(-1) + "-" + hash + ".pack", "fixture-pack");
+                  return { stdout: hash };
+                }
+                return { stdout: parent };
+              }),
+          } as unknown as Git.GitVcsDriver["Service"]),
+          Layer.succeed(PeerForwarding.PeerForwarding, {
+            links: () =>
+              Effect.succeed({
+                environmentId,
+                links: [box.environmentId, "busy"].map((id) => ({
+                  environmentId: id,
+                  status: "reachable",
+                  access: "full-access",
+                })),
+              }),
+            waitForThread: () => Effect.never,
+            readThread: () =>
+              Effect.succeed({ recentRuns: [{ runId: boxRunId, status: "running" }] }),
+            call: (
+              scope: McpInvocationContext.McpInvocationScope,
+              tool: { name: string },
+              id: string,
+              params: unknown,
+            ) => {
+              switch (tool.name) {
+                case "orchestrator_capabilities":
+                  return Effect.succeed({
+                    providers: [
+                      { providerInstanceId: instanceId, driverKind: driver, canRunChildTask: true },
+                    ],
+                  });
+                case "t3_project_list":
+                  return Effect.succeed({ projects: boxProjects, nextCursor: null });
+                case "t3_project_read":
+                  return Effect.succeed({ id: boxProject, boardReady: false, boardTransfer: true });
+                case "t3_environment_read":
+                  return Effect.succeed({
+                    environmentId: id,
+                    alwaysOn: true,
+                    machine: {
+                      cpuCount: 8,
+                      cpuUsedPercent: cpu,
+                      memoryAvailableGb: 12,
+                      memoryTotalGb: 16,
+                      pressure: { cpu: id === "busy" ? "severe" : "none" },
+                    },
+                  });
+                case "t3_thread_launch":
+                  forwarded.push({ namespace: scope.requestNamespace, id, params });
+                  if (forwarded.length === 1)
+                    return Effect.fail(
+                      new OrchestratorMcpFailure({
+                        code: "orchestration_error",
+                        message: "Lost launch response.",
+                      }),
+                    );
+                  return Effect.succeed({
+                    threadId: ThreadId.make(forwarded.length === 3 ? "peer-review" : "peer-check"),
+                    runId: boxRunId,
+                    modelSelection,
+                  });
+                default:
+                  return Effect.die(new Error(tool.name));
+              }
+            },
+          } as unknown as PeerForwarding.PeerForwarding["Service"]),
+        );
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const a = yield* makeLaptop(
+          yield* SqlitePersistence.layerMemory.pipe(Layer.build),
+          offers,
+          undefined,
+          Effect.void,
+          board,
+        );
+        yield* seedParent(a, modelSelection, true);
+        const scope = {
+          ...parentScope,
+          thread: parentScope.thread!,
+          requestNamespace: "delivery-handoff:run-1:qa:0",
+          boardHandoff: {
+            run: "run-1",
+            candidate,
+            checklist: canonicalJsonDigest([]),
+            filing: { key: "filing-0", seat: "qa" },
+          },
+        };
+        const request = {
+          task: "Check the candidate",
+          boardCandidate: candidate,
+          role: "test" as const,
+          isolation: "worktree" as const,
+          mode: "async" as const,
+          target: { providerInstanceId: instanceId, model: modelSelection.model, options: [] },
+        };
+        expect(
+          (yield* Effect.result(
+            a.remote.delegate({ ...scope, requestNamespace: "provider-session" }, request),
+          ))._tag,
+        ).toBe("Failure");
+        authorized = false;
+        expect((yield* Effect.result(a.remote.delegate(scope, request)))._tag).toBe("Failure");
+        authorized = true;
+        expect(forwarded).toHaveLength(0);
+        expect((yield* Effect.result(a.remote.delegate(scope, request)))._tag).toBe("Failure");
+        cpu = 99;
+        expect((yield* Effect.result(a.remote.delegate(scope, request)))._tag).toBe("Failure");
+        expect(forwarded).toHaveLength(1);
+        cpu = 20;
+        const accepted = yield* a.remote.delegate(scope, request);
+        expect(yield* a.remote.delegate(scope, request)).toEqual(accepted);
+        expect(forwarded).toHaveLength(2);
+        expect(forwarded[1]).toEqual(forwarded[0]);
+        expect(forwarded[0]).toMatchObject({
+          id: box.environmentId,
+          params: {
+            boardPreparation: {
+              candidate,
+              base: "main",
+              transfer: { parent, pack: Buffer.from("fixture-pack").toString("base64") },
+            },
+            workspaceStrategy: { type: "worktree", baseRef: candidate, startFromOrigin: false },
+          },
+        });
+        expect(JSON.stringify(forwarded)).not.toContain("private-holder");
+        const rows = (yield* a.threads.getThreadRecords(parentThreadId, ["subagents"])).subagents;
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.remoteChild?.boardCheck).toMatchObject({
+          candidate,
+          role: "test",
+          acceptanceCount: 0,
+        });
+        expect(rows[0]?.qaFiling).toEqual(scope.boardHandoff.filing);
+        const review = yield* a.remote.delegate(
+          { ...parentScope, thread: parentScope.thread!, requestNamespace: "provider-session" },
+          { ...request, role: "review", task: "Review the candidate." },
+        );
+        expect(review.taskId).not.toBe(accepted.taskId);
+        expect(forwarded.at(-1)).toMatchObject({
+          params: {
+            delegatedFrom: {
+              environmentId: laptop.environmentId,
+              threadId: parentThreadId,
+              boardCheck: { candidate, role: "review" },
+            },
+          },
+        });
+
+        const snapshot = yield* a.threads.getThreadRecords(parentThreadId, ["runs", "nodes"]);
+        const original = snapshot.runs[0]!;
+        const root = snapshot.nodes.find((row) => row.id === parentRootNode)!;
+        const now = yield* DateTime.now;
+        const later = {
+          ...original,
+          id: RunId.make("run:later"),
+          rootNodeId: NodeId.make("node:later"),
+          ordinal: 2,
+          userMessageId: MessageId.make("message:later"),
+        };
+        yield* a.sink.write({
+          commandId: CommandId.make("command:later"),
+          events: [
+            ...[{ ...original, status: "completed" as const, completedAt: now }, later].map(
+              (row) => ({
+                type: "run.updated" as const,
+                id: EventId.make("event:" + row.id),
+                threadId: parentThreadId,
+                runId: row.id,
+                providerInstanceId: instanceId,
+                occurredAt: now,
+                payload: row,
+              }),
+            ),
+            {
+              type: "node.updated",
+              id: EventId.make("event:later-root"),
+              threadId: parentThreadId,
+              runId: later.id,
+              nodeId: later.rootNodeId,
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              payload: {
+                ...root,
+                id: later.rootNodeId,
+                runId: later.id,
+                rootNodeId: later.rootNodeId,
+              },
+            },
+          ],
+        });
+        attempt.state = "completed";
+        const replay = {
+          ...scope,
+          boardHandoff: { ...scope.boardHandoff, expectedTaskId: accepted.taskId },
+        };
+        expect(yield* a.remote.delegate(replay, request)).toEqual(accepted);
+        expect(forwarded).toHaveLength(3);
+        expect(
+          (yield* Effect.result(
+            a.remote.delegate(
+              {
+                ...replay,
+                boardHandoff: { ...replay.boardHandoff, expectedTaskId: review.taskId },
+              },
+              request,
+            ),
+          ))._tag,
+        ).toBe("Failure");
+        authorized = false;
+        expect((yield* Effect.result(a.remote.delegate(replay, request)))._tag).toBe("Failure");
+        authorized = true;
+        Object.assign(attempt, { leadCandidate: null });
+        const handoff = {
+          ...scope,
+          requestNamespace: "delivery-handoff:run-1:qa:1",
+          boardHandoff: { run: "run-1", candidate, checklist: canonicalJsonDigest([]) },
+        };
+        expect(
+          (yield* Effect.result(
+            a.remote.delegate(
+              { ...handoff, boardHandoff: { ...handoff.boardHandoff, candidate: parent } },
+              request,
+            ),
+          ))._tag,
+        ).toBe("Failure");
+        expect(forwarded).toHaveLength(3);
+        yield* a.remote.delegate(handoff, request);
+        expect(forwarded).toHaveLength(4);
+        expect(forwarded.at(-1)).toMatchObject({
+          params: { workspaceStrategy: { baseRef: candidate } },
+        });
+        const localScope = {
+          ...handoff,
+          requestNamespace: "delivery-handoff:run-1:qa:2",
+          boardHandoff: { ...handoff.boardHandoff, filing: { key: "filing-2", seat: "qa" } },
+        };
+        const localRequest = {
+          role: "test",
+          task: "Verify candidate",
+          isolation: "worktree",
+          mode: "async",
+          clientRequestId: "qa",
+        };
+        const local = yield* a.call("delegate_task", localRequest, localScope);
+        expect(local.isError, JSON.stringify(local.content)).toBe(false);
+        const child = (local.structuredContent as { childThreadId: ThreadId }).childThreadId;
+        expect(
+          (yield* a.threads.getThreadRecords(child, ["runs"])).runs[0]?.workspacePreparation,
+        ).toMatchObject({ type: "worktree", baseRef: candidate, startFromOrigin: false });
+        const localTask = (local.structuredContent as { taskId: NodeId }).taskId;
+        const retry = yield* a.call("delegate_task", localRequest, {
+          ...localScope,
+          boardHandoff: { ...localScope.boardHandoff, expectedTaskId: localTask },
+        });
+        expect(retry.structuredContent).toMatchObject({ childThreadId: child, taskId: localTask });
+        attempt.leadCandidate = candidate;
+        task.card.run.candidate = parent;
+        expect((yield* Effect.result(a.remote.delegate(handoff, request)))._tag).toBe("Failure");
+        const repaired = {
+          ...handoff,
+          boardHandoff: { ...handoff.boardHandoff, candidate: parent },
+        };
+        yield* a.remote.delegate(repaired, { ...request, boardCandidate: parent });
+        expect(forwarded).toHaveLength(5);
+        expect(forwarded.at(-1)).toMatchObject({
+          params: { workspaceStrategy: { baseRef: parent } },
+        });
+        const stale = yield* a.call(
+          "delegate_task",
+          {
+            role: "test",
+            task: "Verify candidate",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: "qa-2",
+          },
+          handoff,
+        );
+        expect(stale.isError).toBe(true);
+        const repairedLocal = yield* a.call("delegate_task", localRequest, {
+          ...localScope,
+          boardHandoff: {
+            ...localScope.boardHandoff,
+            candidate: parent,
+            filing: { key: "filing-repaired", seat: "qa" },
+          },
+        });
+        const repairedChild = (repairedLocal.structuredContent as { childThreadId: ThreadId })
+          .childThreadId;
+        expect(repairedChild).not.toBe(child);
+        expect(
+          (yield* a.threads.getThreadRecords(repairedChild, ["runs"])).runs[0]
+            ?.workspacePreparation,
+        ).toMatchObject({ baseRef: parent });
+        task.card.run.candidate = candidate;
+        yield* a.sink.write({
+          commandId: CommandId.make("command:wrong-owner"),
+          events: [
+            {
+              type: "run.updated",
+              id: EventId.make("event:wrong-owner"),
+              threadId: parentThreadId,
+              runId: original.id,
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              payload: {
+                ...original,
+                status: "completed",
+                completedAt: now,
+                rootNodeId: later.rootNodeId,
+              },
+            },
+          ],
+        });
+        expect((yield* Effect.result(a.remote.delegate(replay, request)))._tag).toBe("Failure");
+        expect(forwarded).toHaveLength(5);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          DeliveryService.layerTest,
+          ServerConfig.layerTest(process.cwd(), { prefix: "lead-peer-" }),
         ).pipe(Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer))),
       ),
     ),

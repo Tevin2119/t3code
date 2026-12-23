@@ -170,7 +170,7 @@ function engineControlSummary(
 export function savedMode(body: unknown): DeliveryBoardExecutionMode | null {
   const entry = field(body, "entry");
   const mode = field(entry ?? body, "mode");
-  return mode === "engine" || mode === "t3" ? mode : null;
+  return mode === "engine" || mode === "t3" || mode === "lead" ? mode : null;
 }
 
 /** The engine's own cap on one task search. It has no cursor. */

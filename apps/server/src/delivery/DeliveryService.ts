@@ -1,6 +1,7 @@
 // The engine owns delivery decisions; persist bindings so engine downtime does not erase them.
 // Refuse to start if a binding cannot be read, saved, set up, or matched to its session.
 import {
+  isWorkerEvidencePath,
   DELIVERY_HARNESS_BY_DRIVER,
   type DeliveryBoardApprovalKeyStatus,
   DeliveryError,
@@ -1028,6 +1029,12 @@ const make = Effect.fn("DeliveryService.make")(function* (
         | "owner-thread-index"
         | "owner-discovery",
     ) {
+      const evidence = method === "GET" && isWorkerEvidencePath(enginePath);
+      if (
+        enginePath.startsWith("/api/worker-evidence") &&
+        (!evidence || format !== undefined || bounded)
+      )
+        return yield* linkedRefusal(403);
       const ownerThreadIndex = format === "owner-thread-index";
       const ownerDiscovery = format === "owner-discovery";
       if (ownerDiscovery && !isOwnerDiscoveryRead(method, enginePath))
@@ -1253,6 +1260,29 @@ const make = Effect.fn("DeliveryService.make")(function* (
           detail: message || "The linked delivery operation was refused.",
           ...(message ? { linkedRefusalMessage: message } : {}),
         });
+      }
+      if (evidence) {
+        if (response.status !== 200)
+          return yield* new DeliveryError({
+            reason: "refused",
+            status: response.status,
+            detail: "Worker evidence unavailable.",
+          });
+        const bytes = yield* readBoundedBody(response, 32 * 1_048_576).pipe(
+          Effect.timeout("30 seconds"),
+          Effect.mapError(
+            (error) =>
+              new DeliveryError({
+                reason: error._tag === "TimeoutError" ? "unreachable" : "invalid",
+                ...(error._tag === "BodyTooLarge" ? { status: 413 } : {}),
+                detail: "Worker evidence could not be read.",
+              }),
+          ),
+        );
+        return {
+          readAt: DateTime.formatIso(yield* DateTime.now),
+          body: { data: bytes.toString("base64") },
+        };
       }
       if (format !== undefined) {
         const bytes = yield* readBoundedBody(response, format === "binary" ? 524_288 : limit).pipe(
@@ -2905,7 +2935,11 @@ const make = Effect.fn("DeliveryService.make")(function* (
   return DeliveryService.of({
     ...deploymentOperations,
     read: Effect.fn("DeliveryService.read")((input) => request("GET", input.path)),
-    pollRead: Effect.fn("DeliveryService.pollRead")((input) => polledReads.read(input.path)),
+    pollRead: Effect.fn("DeliveryService.pollRead")((input) =>
+      input.path.startsWith("/api/worker-evidence")
+        ? request("GET", input.path)
+        : polledReads.read(input.path),
+    ),
     discover,
     readLinked: readLinked as DeliveryService["Service"]["readLinked"],
     actLinked: actLinked as DeliveryService["Service"]["actLinked"],
@@ -3155,7 +3189,9 @@ const make = Effect.fn("DeliveryService.make")(function* (
     ),
     nativeBuildAct: Effect.fn("DeliveryService.nativeBuildAct")((input) =>
       /^\/api\/native-builds\/att-[A-Za-z0-9-]+\/(claim|attach|complete)$/.test(input.path)
-        ? request("POST", input.path, input.body)
+        ? keyChecked(input.body, request("POST", input.path, input.body)).pipe(
+            withoutEngineWords(input.body),
+          )
         : Effect.fail(
             new DeliveryError({
               reason: "invalid",

@@ -657,7 +657,11 @@ function EnvironmentBoardPage({ environmentId }: { readonly environmentId: Envir
                       stale={stale}
                       onDone={board.refresh}
                     />
-                    <BoardExecutionControls environmentId={environmentId} board={chosenBoard.id} />
+                    <BoardExecutionControls
+                      key={`${environmentId}:${chosenBoard.id}`}
+                      environmentId={environmentId}
+                      board={chosenBoard.id}
+                    />
                     <BoardLinkedVisibilityControls
                       environmentId={environmentId}
                       board={chosenBoard.id}

@@ -1,5 +1,12 @@
+import { makeBoardQa } from "./boardQa.ts";
+import { PeerForwarding } from "../peer/PeerForwarding.ts";
+import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
+import * as Redacted from "effect/Redacted";
+import { BoardTaskThreads } from "./BoardTaskThreads.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  canonicalJsonDigest,
+  RunId,
   type DeliveryQaReceipt,
   type DeliverySeatHandoff,
   EnvironmentId,
@@ -14,6 +21,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -56,12 +65,21 @@ const scopeFor = (threadId: ThreadId): McpInvocationScope => ({
 
 function harness(
   options: {
+    readonly lead?: boolean | "missing-mode";
     readonly key?: boolean;
     readonly checklist?: string[];
+    readonly linked?: boolean;
+    readonly legacyIndexes?: boolean;
     readonly seatThread?: { readonly environmentId: string; readonly threadId: string } | null;
     readonly boardThread?: { readonly environmentId: string; readonly threadId: string };
-    readonly handoffResponse?: "lost" | "committed-lost" | "conflict" | "independence";
+    readonly handoffResponse?:
+      | "attestation-lost"
+      | "lost"
+      | "committed-lost"
+      | "conflict"
+      | "independence";
     readonly settleResponse?: "committed-lost" | "no-receipt" | "stale-filing";
+    readonly failPublicationOnce?: boolean;
     readonly receiptRefusal?: {
       readonly status: number;
       readonly code: string;
@@ -69,20 +87,96 @@ function harness(
     };
   } = {},
 ) {
-  const engine = scratchEngine();
+  const engine = scratchEngine(options.lead ? { leadExecution: true } : {});
   const task = boardTaskOf("board", "task-17")!;
   let acceptance = options.checklist ?? [ACCEPTANCE];
   let handoff: typeof DeliverySeatHandoff.Type | undefined;
   let handoffResponse = options.handoffResponse;
   let attestedThread: string = QA;
+  const machine = options.linked ? EnvironmentId.make("peer-test") : ENVIRONMENT;
   let qaReceipts: ReadonlyArray<typeof DeliveryQaReceipt.Type> = [];
   let terminal: OrchestratorMcpTerminalDelegatedTaskStatus | null = null;
-  const admissions = new Map<string, { childThreadId: ThreadId; taskId: NodeId }>();
+  const admissions = new Map<
+    string,
+    { childThreadId: ThreadId; taskId: NodeId; qaFiling?: { key: string; seat: string } }
+  >();
   const launches: Array<{ namespace: string; input: OrchestratorMcpDelegateTaskInput }> = [];
   const cancels: Array<NodeId> = [];
   let settleLost = false;
   const statusReads: NodeId[] = [];
+  const candidate = "a".repeat(40);
+  const check = {
+    candidate,
+    role: "test" as const,
+    assignment: "assignment-1",
+    checklist: canonicalJsonDigest(acceptance),
+    acceptanceCount: acceptance.length,
+  };
+  const delegatedFrom = {
+    environmentId: ENVIRONMENT,
+    threadId: PARENT,
+    title: "Lead",
+    boardCheck: check,
+  };
+  const linkOrigin = {
+    sessionId: "session-1",
+    access: "full-access" as const,
+    label: "Coordinator",
+  };
+  const peerRun = RunId.make("peer-run");
+  let failPublication = options.failPublicationOnce;
+  let dirty = false;
+  let stale = false;
+  let durable = true;
+  let stopOwed = false;
+  let peerStatus: OrchestratorMcpTerminalDelegatedTaskStatus | "running" | undefined;
   const layer = SeatHandoffs.layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        PeerForwarding,
+        Effect.gen(function* () {
+          const inspect = yield* makeBoardQa;
+          return {
+            readThread: () =>
+              Effect.gen(function* () {
+                const child = ThreadId.make(attestedThread);
+                if (cancels.length && terminal)
+                  return {
+                    thread: { threadId: child, delegatedFrom },
+                    recentRuns: [
+                      { runId: stale ? "other" : peerRun, status: peerStatus ?? terminal },
+                    ],
+                  };
+                const boardQa = yield* inspect(child, check);
+                return {
+                  thread: { threadId: child, delegatedFrom },
+                  boardQa: stale
+                    ? { ...boardQa, runId: "other" }
+                    : options.legacyIndexes
+                      ? {
+                          ...boardQa,
+                          receipts: [...boardQa.receipts, { ...INPUT, acceptanceIndex: 99 }],
+                        }
+                      : boardQa,
+                };
+              }),
+          } as unknown as PeerForwarding["Service"];
+        }),
+      ),
+    ),
+    Layer.provide(
+      Layer.succeed(GitVcsDriver, {
+        execute: () => Effect.succeed({ exitCode: 0, stdout: dirty ? " M file.ts" : "" }),
+        resolveCommit: () => Effect.succeed({ commitSha: candidate }),
+      } as unknown as GitVcsDriver["Service"]),
+    ),
+    Layer.provide(
+      Layer.succeed(BoardTaskThreads, {
+        holdTask: () => Effect.succeed(true),
+        leaseHolder: (_task: string, thread: ThreadId) =>
+          thread === PARENT ? Redacted.make("holder-1") : undefined,
+      } as unknown as BoardTaskThreads["Service"]),
+    ),
     Layer.provideMerge(DeliveryService.layer(deriveProviderInstanceConfigMap)),
     Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
     Layer.provide(
@@ -94,6 +188,20 @@ function harness(
             return {
               status: 200,
               body: {
+                ...(options.lead
+                  ? {
+                      held: false,
+                      card: {
+                        run: {
+                          id: RUN,
+                          candidate: "a".repeat(40),
+                          ...(options.lead === "missing-mode"
+                            ? {}
+                            : { execution: { mode: "lead" } }),
+                        },
+                      },
+                    }
+                  : {}),
                 title: "Verify report preview",
                 body: "A report should appear in the preview pane.",
                 boardThread: options.boardThread ?? {
@@ -133,6 +241,10 @@ function harness(
           }
           if (method === "POST" && path === ATTESTATION_PATH) {
             engine.requests.push({ method, path, body });
+            if (handoffResponse === "attestation-lost") {
+              handoffResponse = undefined;
+              return { status: 503, body: { error: "Engine unavailable." } };
+            }
             const input = body as {
               seat: string;
               threadId: string;
@@ -147,7 +259,7 @@ function harness(
                   run: RUN,
                   seat: input.seat,
                   threadId: input.threadId,
-                  environmentId: ENVIRONMENT,
+                  environmentId: machine,
                   model: input.model,
                   harness: input.harness,
                 },
@@ -171,7 +283,7 @@ function harness(
               run: RUN,
               stage: "qa",
               seat: (body as { seat: string }).seat,
-              seatThread: { environmentId: ENVIRONMENT, threadId: attestedThread },
+              seatThread: { environmentId: machine, threadId: attestedThread },
               state: "handed",
             };
             if (handoffResponse === "committed-lost") {
@@ -214,6 +326,10 @@ function harness(
           }
           if (method === "POST" && path === RECEIPT_PATH) {
             engine.requests.push({ method, path, body });
+            if (failPublication) {
+              failPublication = false;
+              return { status: 503, body: { error: "Unavailable" } };
+            }
             if (options.receiptRefusal) {
               const { status, ...details } = options.receiptRefusal;
               acceptance = ["The preview works offline.", "The report can be exported."];
@@ -221,7 +337,14 @@ function harness(
             }
             return {
               status: 200,
-              body: { qaReceipt: { id: 21, modelSource: "attested", independenceChecked: true } },
+              body: {
+                qaReceipt: {
+                  ...(options.lead ? (body as object) : {}),
+                  id: 21,
+                  modelSource: "attested",
+                  independenceChecked: true,
+                },
+              },
             };
           }
           return engine.handle(method, path, body);
@@ -235,6 +358,40 @@ function harness(
     ),
     Layer.provide(
       Layer.succeed(ThreadManagementService.ThreadManagementService, {
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: { worktreePath: "/fixture/qa" },
+            runs: [
+              {
+                id: peerRun,
+                completedAt: terminal ? "now" : null,
+                status: terminal ?? "running",
+                providerInstanceId: "codex",
+                preparedWorktreePath: "/fixture/qa",
+                workspacePreparation: { type: "worktree", baseRef: candidate },
+              },
+            ],
+            subagents: [...admissions.values()].map(({ childThreadId, taskId, qaFiling }) => ({
+              id: taskId,
+              status: terminal ?? "running",
+              result: terminal ? "done" : null,
+              completedAt: terminal && durable ? "now" : null,
+              threadId: PARENT,
+              createdBy: "agent",
+              origin: "app_owned",
+              qaFiling,
+              childThreadId: options.linked ? null : childThreadId,
+              remoteChild: options.linked
+                ? {
+                    environmentId: machine,
+                    threadId: childThreadId,
+                    runId: peerRun,
+                    boardCheck: check,
+                    stoppedThere: terminal !== null && !stopOwed,
+                  }
+                : undefined,
+            })),
+          }),
         getThreadShell: (threadId: ThreadId) => {
           const child = [...admissions.values()].find(
             ({ childThreadId }) => childThreadId === threadId,
@@ -243,7 +400,8 @@ function harness(
             threadId === PARENT
               ? { lineage: { engineIntake: boardTaskThreadMarker(task) } }
               : {
-                  lineage: { parentThreadId: PARENT },
+                  ...(options.linked ? { delegatedFrom, linkOrigin } : {}),
+                  lineage: { parentThreadId: options.linked ? null : PARENT },
                   forkedFrom: child ? { type: "node", nodeId: child.taskId } : null,
                 },
           );
@@ -268,24 +426,44 @@ function harness(
             taskId: NodeId.make(`node:qa:${admissions.size}`),
             childThreadId: ThreadId.make(`thread:qa:${admissions.size}`),
           };
-          admissions.set(request, child);
+          if (scope.boardHandoff?.expectedTaskId)
+            assert.equal(existing?.taskId, scope.boardHandoff.expectedTaskId);
+          admissions.set(request, {
+            ...child,
+            ...(scope.boardHandoff?.filing ? { qaFiling: scope.boardHandoff.filing } : {}),
+          });
           return Effect.succeed({
             ...child,
+            ...(options.linked
+              ? {
+                  childThreadId: null,
+                  remoteChild: { environmentId: machine, threadId: child.childThreadId },
+                }
+              : {}),
             providerInstanceId: input.target?.providerInstanceId,
             model: "launched-model",
           });
         },
         cancelTask: (_scope: McpInvocationScope, input: { readonly taskId: NodeId }) => {
           cancels.push(input.taskId);
-          return Effect.succeed({});
+          return Effect.succeed({ taskId: input.taskId, status: "cancel_requested" });
         },
         taskStatus: (_scope: McpInvocationScope, taskId: NodeId) => {
           statusReads.push(taskId);
           return Effect.succeed({
+            taskId,
             childThreadId: [...admissions.values()].find((entry) => entry.taskId === taskId)
               ?.childThreadId,
+            ...(options.linked
+              ? {
+                  childThreadId: null,
+                  remoteChild: { environmentId: machine, threadId: attestedThread, runId: peerRun },
+                }
+              : {}),
             workState: terminal === null ? "working" : "result_available",
             hasPendingChildRuns: false,
+            childRunId: peerRun,
+            latestTerminalRunId: stale ? "other" : peerRun,
             latestTerminalStatus: terminal,
           });
         },
@@ -296,8 +474,21 @@ function harness(
         delivery: { enabled: true, engineUrl: "http://127.0.0.1:4320" },
       }),
     ),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "seat-handoffs-" })),
-    Layer.provide(NodeServices.layer),
+    Layer.provideMerge(
+      Layer.effect(
+        ServerConfig.ServerConfig,
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          if (!options.linked) return config;
+          yield* (yield* FileSystem.FileSystem).writeFileString(
+            config.stateDir + "/" + CLIENT_SETTINGS_FILE_NAME,
+            JSON.stringify({ settings: { loadBalancingEnabled: true } }),
+          );
+          return { ...config, mode: "desktop" as const };
+        }),
+      ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "seat-handoffs-" }))),
+    ),
+    Layer.provideMerge(NodeServices.layer),
     Layer.provideMerge(
       Layer.succeed(
         HostProcess.Environment,
@@ -315,8 +506,31 @@ function harness(
     admissions,
     launches,
     statusReads,
+    mutate: () => {
+      dirty = true;
+    },
+    setPeerStatus: (value: typeof peerStatus) => {
+      peerStatus = value;
+    },
+    setStopOwed: (value: boolean) => {
+      stopOwed = value;
+    },
+    setDurable: (value: boolean) => {
+      durable = value;
+    },
+    changeRun: (value: boolean) => {
+      stale = value;
+    },
+    peerScope: () => ({
+      ...scopeFor(ThreadId.make(attestedThread)),
+      environmentId: machine,
+      thread: { ...scopeFor(ThreadId.make(attestedThread)).thread!, linkOrigin },
+    }),
     cancels,
-    finish(status: OrchestratorMcpTerminalDelegatedTaskStatus, receipts: typeof qaReceipts = []) {
+    finish(
+      status: OrchestratorMcpTerminalDelegatedTaskStatus | null,
+      receipts: typeof qaReceipts = [],
+    ) {
       terminal = status;
       qaReceipts = receipts;
     },
@@ -703,3 +917,363 @@ it.effect("keeps seat attestations and receipts out of the generic delivery rela
     assert.isEmpty(requests);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "keeps the lead lease private across QA attestation, handoff, filing and settlement",
+  () => {
+    const { layer, requests, launches, finish } = harness({ lead: true });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const start = yield* service.handQa(scopeFor(PARENT), {});
+      const receipt = yield* service.fileQaReceipt(scopeFor(ThreadId.make("thread:qa:0")), INPUT);
+      finish("completed", [currentReceipt]);
+      const end = yield* service.handQa(scopeFor(PARENT), {});
+      const writes = requests.filter((r) => r.method === "POST");
+      assert.deepEqual(
+        writes.map((r) => r.path),
+        [ATTESTATION_PATH, HANDOFF_PATH, RECEIPT_PATH, HANDOFF_PATH + "/qa/delivered"],
+      );
+      for (const write of writes)
+        assert.include(write.body, { holder: "holder-1", candidate: "a".repeat(40) });
+      assert.notInclude(JSON.stringify([launches, start, receipt, end]), "holder-1");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("refuses QA dispatch and receipt filing if a capable engine omits the run mode", () => {
+  const { layer, requests, launches } = harness({ lead: "missing-mode" });
+  return Effect.gen(function* () {
+    const service = yield* SeatHandoffs.SeatHandoffs;
+    yield* Effect.flip(service.handQa(scopeFor(PARENT), {}));
+    yield* Effect.flip(service.fileQaReceipt(scopeFor(QA), INPUT));
+    assert.isEmpty(launches);
+    assert.isEmpty(requests.filter((request) => request.method === "POST"));
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "routes a lead QA handoff by candidate and matches the peer without trusting its report",
+  () => {
+    const { layer, launches, requests, finish } = harness({ lead: true, linked: true });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const start = yield* service.handQa(scopeFor(PARENT), {});
+      assert.equal(start.handoff.seatThread?.environmentId, "peer-test");
+      assert.equal(launches[0]?.namespace, "delivery-handoff:" + RUN + ":qa:0");
+      assert.include(launches[0]!.input, {
+        role: "test",
+        boardCandidate: "a".repeat(40),
+        isolation: "worktree",
+      });
+      assert.notProperty(launches[0]!.input, "clientRequestId");
+      assert.include(requests.find((r) => r.path === ATTESTATION_PATH)!.body, {
+        environmentId: "peer-test",
+        setBy: ENVIRONMENT,
+      });
+      finish("completed", []);
+      const result = yield* service.handQa(scopeFor(PARENT), {});
+      assert.equal(result.state, "fallen-back");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "files a delegated peer's staged evidence through its coordinator only for the original run",
+  () => {
+    const { layer, requests, finish, peerScope, changeRun } = harness({ lead: true, linked: true });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      yield* service.handQa(scopeFor(PARENT), {});
+      const caller = peerScope();
+      yield* Effect.flip(
+        service.fileQaReceipt(
+          {
+            ...caller,
+            thread: {
+              ...caller.thread,
+              linkOrigin: { ...caller.thread.linkOrigin, sessionId: "wrong" },
+            },
+          },
+          INPUT,
+        ),
+      );
+      const staged = yield* service.fileQaReceipt(caller, INPUT);
+      assert.isTrue(staged.staged);
+      assert.isEmpty(requests.filter((r) => r.path === RECEIPT_PATH));
+      finish("completed");
+      changeRun(true);
+      yield* Effect.flip(service.handQa(scopeFor(PARENT), {}));
+      assert.isEmpty(requests.filter((r) => r.path === RECEIPT_PATH));
+      changeRun(false);
+      const result = yield* service.handQa(scopeFor(PARENT), {});
+      assert.equal(result.state, "delivered");
+      const writes = requests.filter((r) => r.path === RECEIPT_PATH);
+      assert.lengthOf(writes, 1);
+      assert.include(writes[0]!.body, { filedBy: ENVIRONMENT, holder: "holder-1" });
+      assert.deepEqual((writes[0]!.body as { seatThread: unknown }).seatThread, {
+        environmentId: "peer-test",
+        threadId: "thread:qa:0",
+      });
+      assert.isFalse(requests.some((r) => r.path.endsWith("/fallback")));
+    }).pipe(Effect.provide(layer));
+  },
+);
+it.effect("rejects checkout changes between a QA filing and the end of the run", () => {
+  const { layer, requests, finish, mutate } = harness({ lead: true });
+  return Effect.gen(function* () {
+    const service = yield* SeatHandoffs.SeatHandoffs;
+    yield* service.handQa(scopeFor(PARENT), {});
+    yield* service.fileQaReceipt(scopeFor(ThreadId.make("thread:qa:0")), INPUT);
+    mutate();
+    finish("completed");
+    yield* Effect.flip(service.handQa(scopeFor(PARENT), {}));
+    assert.isEmpty(
+      requests.filter((r) => r.path === RECEIPT_PATH || r.path.endsWith("/delivered")),
+    );
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect.each(["attestation-lost", "lost"] as const)(
+  "recovers the original filing after %s without assigning a second QA seat",
+  (failure) => {
+    const { layer, admissions, requests } = harness({
+      lead: true,
+      linked: true,
+      handoffResponse: failure,
+    });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      yield* Effect.flip(service.handQa(scopeFor(PARENT), { seat: "backup" }));
+      const later = { ...scopeFor(PARENT), requestNamespace: "later-session" };
+      yield* Effect.flip(service.handQa(later, { seat: "validation" }));
+      const recovered = yield* service.handQa(later, {});
+      assert.equal(recovered.handoff.seat, "backup");
+      assert.equal(recovered.handoff.seatThread?.threadId, "thread:qa:0");
+      assert.equal(admissions.size, 1);
+      assert.lengthOf(
+        requests.filter((row) => row.path === ATTESTATION_PATH),
+        2,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([false, true])(
+  "replaces only a confirmed refused seat under the original filing (linked %s)",
+  (linked) => {
+    const { layer, admissions, cancels, finish, changeRun } = harness({
+      lead: true,
+      linked,
+      handoffResponse: "independence",
+    });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const hand = (seat: string) => service.handQa(scopeFor(PARENT), { seat });
+      yield* Effect.flip(hand("validation"));
+      assert.deepEqual(cancels, ["node:qa:0"]);
+      yield* Effect.flip(hand("backup"));
+      assert.equal(admissions.size, 1);
+      finish("cancelled");
+      if (linked) {
+        changeRun(true);
+        yield* Effect.flip(hand("backup"));
+        changeRun(false);
+      }
+      yield* Effect.flip(hand("validation"));
+      const result = yield* hand("backup");
+      assert.equal(result.handoff.seat, "backup");
+      assert.equal(result.handoff.seatThread?.threadId, "thread:qa:1");
+      const rows = [...admissions.values()];
+      assert.lengthOf(rows, 2);
+      assert.isDefined(rows[0]?.qaFiling?.key);
+      assert.equal(rows[0]?.qaFiling?.key, rows[1]?.qaFiling?.key);
+    }).pipe(Effect.provide(layer));
+  },
+);
+it.effect(
+  "rejects invalid evidence before staging and retries publication without changing a valid receipt",
+  () => {
+    const { layer, finish, requests } = harness({ lead: true, failPublicationOnce: true });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const hand = () => service.handQa(scopeFor(PARENT), {});
+      yield* hand();
+      const file = (ref: string) =>
+        service.fileQaReceipt(scopeFor(ThreadId.make("thread:qa:0")), {
+          ...INPUT,
+          evidence: [ref],
+        });
+      for (const ref of ["", "bad ref", "bad\nref", "bad\u200bref", "a".repeat(1025)])
+        yield* Effect.flip(file(ref));
+      const valid = "a".repeat(1024);
+      yield* file(valid);
+      yield* Effect.flip(file("changed"));
+      yield* file(valid);
+      finish("completed");
+      yield* Effect.flip(hand());
+      assert.equal((yield* hand()).state, "delivered");
+      const writes = requests.filter((row) => row.path === RECEIPT_PATH);
+      assert.lengthOf(writes, 2);
+      assert.deepEqual(writes[0]?.body, writes[1]?.body);
+    }).pipe(Effect.provide(layer));
+  },
+);
+it.effect.each([true, false])(
+  "preserves invalid legacy evidence and publishes only a valid correction (corrected %s)",
+  (corrected) => {
+    const { layer, finish, requests } = harness({ lead: true });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      yield* service.handQa(scopeFor(PARENT), {});
+      const child = ThreadId.make("thread:qa:0");
+      const fs = yield* FileSystem.FileSystem;
+      const folder =
+        (yield* ServerConfig.ServerConfig).stateDir +
+        "/board-qa/" +
+        canonicalJsonDigest([
+          child,
+          "peer-run",
+          RUN,
+          "a".repeat(40),
+          canonicalJsonDigest([ACCEPTANCE]),
+        ]);
+      yield* fs.makeDirectory(folder, { recursive: true });
+      const original = JSON.stringify({ ...INPUT, evidence: ["bad ref"] });
+      yield* fs.writeFileString(folder + "/0", original);
+      if (!corrected) {
+        finish("completed");
+        assert.equal((yield* service.handQa(scopeFor(PARENT), {})).handoff.reason, "no-receipts");
+        assert.isFalse(requests.some((row) => row.path === RECEIPT_PATH));
+        return;
+      }
+      yield* service.fileQaReceipt(scopeFor(child), INPUT);
+      yield* Effect.flip(
+        service.fileQaReceipt(scopeFor(child), { ...INPUT, evidence: ["different"] }),
+      );
+      assert.equal(yield* fs.readFileString(folder + "/0"), original);
+      finish("completed");
+      assert.equal((yield* service.handQa(scopeFor(PARENT), {})).state, "delivered");
+      assert.deepEqual(
+        (requests.find((row) => row.path === RECEIPT_PATH)!.body as { evidence: readonly string[] })
+          .evidence,
+        INPUT.evidence,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([
+  { linked: true, status: "completed" },
+  { linked: true, status: "failed" },
+  { linked: false, status: "completed" },
+  { linked: false, status: "failed" },
+] as const)(
+  "requires durable matching $status evidence when refusal races completion (linked $linked)",
+  ({ linked, status }) => {
+    const { layer, finish, admissions, setDurable, setStopOwed, changeRun } = harness({
+      lead: true,
+      linked,
+      handoffResponse: "independence",
+    });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const hand = (seat: string) => service.handQa(scopeFor(PARENT), { seat });
+      finish(status);
+      yield* Effect.flip(hand("validation"));
+      setDurable(false);
+      yield* Effect.flip(hand("backup"));
+      setDurable(true);
+      if (linked) {
+        setStopOwed(true);
+        yield* Effect.flip(hand("backup"));
+        setStopOwed(false);
+      }
+      changeRun(true);
+      yield* Effect.flip(hand("backup"));
+      assert.equal(admissions.size, 1);
+      changeRun(false);
+      assert.equal((yield* hand("backup")).handoff.seat, "backup");
+      assert.equal(admissions.size, 2);
+    }).pipe(Effect.provide(layer));
+  },
+);
+it.effect(
+  "rejects peer indexes before staging and settles valid evidence once despite old out-of-range files and replies",
+  () => {
+    const { layer, finish, requests, peerScope } = harness({
+      lead: true,
+      linked: true,
+      legacyIndexes: true,
+    });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const hand = () => service.handQa(scopeFor(PARENT), {});
+      yield* hand();
+      const caller = peerScope();
+      const fs = yield* FileSystem.FileSystem;
+      const folder =
+        (yield* ServerConfig.ServerConfig).stateDir +
+        "/board-qa/" +
+        canonicalJsonDigest([
+          caller.thread.threadId,
+          "peer-run",
+          "assignment-1",
+          "a".repeat(40),
+          canonicalJsonDigest([ACCEPTANCE]),
+        ]);
+      for (const acceptanceIndex of [1, 999])
+        yield* Effect.flip(service.fileQaReceipt(caller, { ...INPUT, acceptanceIndex }));
+      assert.isFalse(yield* fs.exists(folder + "/1"));
+      const old = JSON.stringify({ ...INPUT, acceptanceIndex: 1 });
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* fs.writeFileString(folder + "/1", old);
+      yield* service.fileQaReceipt(caller, INPUT);
+      yield* service.fileQaReceipt(caller, INPUT);
+      yield* Effect.flip(service.fileQaReceipt(caller, { ...INPUT, evidence: ["changed"] }));
+      finish("completed");
+      assert.equal((yield* hand()).state, "delivered");
+      yield* hand();
+      assert.equal(yield* fs.readFileString(folder + "/1"), old);
+      assert.lengthOf(
+        requests.filter((row) => row.path === RECEIPT_PATH),
+        1,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(["completed", "failed"] as const)(
+  "retries a disconnected cancellation once when the peer reports %s",
+  (outcome) => {
+    const { layer, finish, launches, cancels, changeRun, setPeerStatus, setStopOwed } = harness({
+      lead: true,
+      linked: true,
+      handoffResponse: "independence",
+    });
+    return Effect.gen(function* () {
+      const service = yield* SeatHandoffs.SeatHandoffs;
+      const hand = (seat: string) => service.handQa(scopeFor(PARENT), { seat });
+      yield* Effect.flip(hand("validation"));
+      finish("cancelled");
+      setPeerStatus(outcome);
+      setStopOwed(true);
+      yield* Effect.flip(hand("backup"));
+      setStopOwed(false);
+      setPeerStatus("running");
+      yield* Effect.flip(hand("backup"));
+      setPeerStatus(outcome);
+      changeRun(true);
+      yield* Effect.flip(hand("backup"));
+      assert.lengthOf(launches, 1);
+      changeRun(false);
+      const replacement = yield* hand("backup");
+      assert.equal(replacement.handoff.seatThread?.threadId, "thread:qa:1");
+      finish(null);
+      const retry = yield* hand("backup");
+      assert.equal(retry.state, "working");
+      assert.equal(retry.handoff.id, replacement.handoff.id);
+      assert.lengthOf(launches, 2);
+      assert.deepEqual(cancels, ["node:qa:0"]);
+    }).pipe(Effect.provide(layer));
+  },
+);

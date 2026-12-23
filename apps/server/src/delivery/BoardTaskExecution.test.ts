@@ -1,3 +1,6 @@
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Redacted from "effect/Redacted";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
@@ -29,7 +32,8 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { briefMessageId, seatCommandId } from "./boardTaskAttempts.ts";
+import { briefMessageId, leadMessageId, seatCommandId } from "./boardTaskAttempts.ts";
+import { makeLeadGuard } from "./boardLead.ts";
 import * as BoardTaskExecution from "./BoardTaskExecution.ts";
 import * as BoardTaskThreads from "./BoardTaskThreads.ts";
 import * as BoardThreadRows from "./boardThreadRows.ts";
@@ -65,7 +69,8 @@ const INSTANCES = [
   { instanceId: "codex", driverKind: "codex", enabled: true },
   { instanceId: "claudeAgent", driverKind: "claudeAgent", enabled: true },
 ];
-const childOf = (attemptId: string) => ThreadId.make(`child:${seatCommandId(THREAD, attemptId)}`);
+const childOf = (attemptId: string) =>
+  IdAllocator.derive.delegatedTaskThread({ commandId: seatCommandId(THREAD, attemptId) });
 
 interface StoredRun {
   readonly id: RunId;
@@ -123,6 +128,9 @@ function threadStore() {
   const subagents: Array<StoredSubagent> = [];
   /** What the provider reported each turn ran on: the only identity a step reports. */
   const providerTurns: Array<{
+    status?: string;
+    completedAt?: string;
+    providerConfirmedEnd?: boolean;
     readonly threadId: string;
     readonly runAttemptId: string;
     readonly ordinal: number;
@@ -366,6 +374,12 @@ function boardClaims(engine: ScratchEngine) {
     });
   return {
     calls,
+    leaseHolder: (taskId: string, threadId: ThreadId) => {
+      const value = holders.get(taskId);
+      return value && engine.leaseOf(taskId)?.origin === `thread:${ENVIRONMENT}/${threadId}`
+        ? Redacted.make(value)
+        : undefined;
+    },
     holdTask,
     beating,
     heartbeatLive,
@@ -375,10 +389,25 @@ function boardClaims(engine: ScratchEngine) {
 }
 
 /** One server process: a fresh service over the same store, engine and claims. */
-function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
+function service(
+  store: ThreadStore,
+  claims: ReturnType<typeof boardClaims>,
+  prepareRun: ThreadLaunchService.ThreadLaunchService["Service"]["prepareRun"] = () => Effect.void,
+) {
   return BoardTaskExecution.make.pipe(
+    Effect.provideService(EventSink.EventSinkV2, {
+      commitRejectedCommand: (
+        input: Parameters<EventSink.EventSinkV2["Service"]["commitRejectedCommand"]>[0],
+      ) =>
+        Effect.sync(() => {
+          const accepted = store.receipts.has(input.commandId);
+          store.receipts.add(input.commandId);
+          return { ...input, status: accepted ? "accepted" : "rejected" };
+        }),
+    } as unknown as EventSink.EventSinkV2["Service"]),
     Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
       holdTask: claims.holdTask,
+      leaseHolder: claims.leaseHolder,
       heartbeatLive: claims.heartbeatLive,
       yieldTasks: claims.yieldTasks,
     } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
@@ -404,7 +433,7 @@ function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
       hasReceipt: (commandId: string) => Effect.sync(() => store.receipts.has(commandId)),
     } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
     Effect.provideService(ThreadLaunchService.ThreadLaunchService, {
-      prepareRun: () => Effect.void,
+      prepareRun,
     } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]),
     Effect.provideService(BoardThreadRows.BoardThreadRows, {
       list: () => Effect.succeed([{ threadId: THREAD }]),
@@ -453,10 +482,7 @@ function service(store: ThreadStore, claims: ReturnType<typeof boardClaims>) {
       streamDomainEvents: Stream.empty,
     } as unknown as Orchestrator.OrchestratorV2["Service"]),
     Effect.provideService(IdAllocator.IdAllocatorV2, {
-      derive: {
-        delegatedTaskThread: ({ commandId }: { readonly commandId: string }) =>
-          ThreadId.make(`child:${commandId}`),
-      },
+      derive: IdAllocator.derive,
     } as unknown as IdAllocator.IdAllocatorV2["Service"]),
   );
 }
@@ -1022,6 +1048,218 @@ it.effect("advances no step without a live claim on its task, after a restart to
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-unheld-")));
 });
 
+it.effect("recovers a lead turn in its task conversation and rejects held or stale replies", () => {
+  const engine = scratchEngine({ leadExecution: true });
+  engine.setBoard("work", "/work/repo");
+  const run = { id: "run-1", execution: { mode: "lead" } };
+  const task = engine.addTask({ id: "task-7", run });
+  engine.writeLink(task.id, { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  const attempt = engine.queueAttempt({
+    id: "att-lead",
+    task: task.id,
+    kind: "plan",
+    stage: "plan",
+    lead: true,
+    leadCandidate: null,
+    seat: "developer",
+  });
+  const store = threadStore();
+  const claims = boardClaims(engine);
+  const pass = () =>
+    service(store, claims).pipe(Effect.flatMap((execution) => execution.reconcile()));
+  return Effect.gen(function* () {
+    claims.beating.add(task.id);
+    engine.handle("POST", "/api/orchestration/tasks/task-7/claim", { origin: "thread:other/y" });
+    yield* pass();
+    assert.lengthOf(store.sent(), 0);
+    engine.advance(200_000);
+    yield* claims.holdTask(task.id, THREAD);
+    task.served = { run: null, card: { run: { id: run.id, candidate: null } } };
+    yield* pass();
+    assert.equal(attempt.state, "queued");
+    task.served = { run: null, card: { run } };
+    engine.answerNext(/att-lead\/attach$/, 503, { error: "Offline" });
+    yield* pass();
+    assert.equal(attempt.native, null);
+    assert.lengthOf(store.sent(), 1);
+    yield* pass();
+    assert.lengthOf(store.sent(), 1);
+    const message = leadMessageId(attempt.id);
+    const turn = store.runOf(message);
+    assert.equal(attempt.native?.threadId, THREAD);
+    assert.equal(attempt.native?.runId, turn.id);
+    task.served = { target: { ok: true, base: "main", path: "/work/repo" } };
+    const delivery = yield* DeliveryService.DeliveryService;
+    let ready = true;
+    const guard = yield* makeLeadGuard.pipe(
+      Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
+        ...claims,
+        reconcile: () => Effect.void,
+        start: () => Effect.void,
+      } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
+      Effect.provideService(DeliveryService.DeliveryService, {
+        ...delivery,
+        discover: (input, caller) =>
+          delivery.discover(input, caller).pipe(
+            Effect.map((snapshot) => ({
+              ...snapshot,
+              preflight: ready ? ("ready" as const) : ("blocked" as const),
+              boards: [{ id: "work", branch: "main" }],
+            })),
+          ),
+      }),
+    );
+    const checkFor = (requestNamespace: string) =>
+      guard(
+        boardTaskThreadMarker(TASK),
+        turn,
+        {
+          environmentId: ENVIRONMENT,
+          thread: {
+            threadId: THREAD,
+            providerSessionId: "session",
+            providerInstanceId: LEAD.instanceId,
+          },
+          requestNamespace,
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 0,
+        },
+        "/work/repo",
+      );
+    assert.equal((yield* Effect.result(checkFor("session")))._tag, "Failure");
+    const check = checkFor("delivery-handoff:qa");
+    assert.equal((yield* check)?.attempt, attempt.id);
+    ready = false;
+    assert.isTrue((yield* Effect.result(check))._tag === "Failure");
+    ready = true;
+    store.reply(message, "Plan ready.");
+    task.held = true;
+    assert.equal((yield* Effect.result(check))._tag, "Failure");
+    yield* pass();
+    task.held = false;
+    task.run = { ...run, id: "other" };
+    yield* pass();
+    task.run = run;
+    attempt.native!.runId = "stale";
+    yield* pass();
+    assert.equal(attempt.state, "claimed");
+    attempt.native!.runId = turn.id;
+    yield* pass();
+    assert.deepEqual(order(engine, attempt.id), [
+      "native.claimed",
+      "native.attached",
+      "native.completed",
+    ]);
+    assert.equal(attempt.result?.text, "Plan ready.");
+    const writes = engine.requests.filter(
+      (r) => r.method === "POST" && r.path.includes("/native-builds/"),
+    );
+    assert.deepEqual(
+      writes.map((r) => r.path.split("/").at(-1)),
+      ["claim", "attach", "attach", "attach", "attach", "complete"],
+    );
+    assert.notProperty(writes.at(-1)!.body, "contributions");
+    for (const write of writes) assert.include(write.body, { holder: "holder-2" });
+    assert.deepEqual((writes[0]!.body as { expect: unknown }).expect, {
+      environmentId: ENVIRONMENT,
+      threadId: THREAD,
+    });
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-recover-lead-")));
+});
+
+it.effect("refuses an unadvertised lead and serializes writers on a lead checkout", () => {
+  const pass = (leadExecution: boolean) => {
+    const engine = scratchEngine({ leadExecution });
+    engine.setBoard("work", "/work/repo");
+    const run = { id: "run-1", execution: { mode: "lead" } };
+    engine.addTask({ id: "task-7", run });
+    engine.writeLink("task-7", {
+      environmentId: ENVIRONMENT,
+      threadId: THREAD,
+      setBy: ENVIRONMENT,
+    });
+    for (const seat of ["one", "two"])
+      engine.queueAttempt({
+        id: "att-" + seat,
+        leadCandidate: null,
+        task: "task-7",
+        stage: "build",
+        kind: "build",
+        seat,
+      });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      const execution = yield* service(store, boardClaims(engine));
+      yield* execution.reconcile();
+      yield* execution.reconcile();
+      assert.lengthOf(store.stages(), leadExecution ? 1 : 0);
+      assert.equal(engine.attempts.get("att-two")?.state, "queued");
+      if (!leadExecution) return;
+      store.startSeats(store.stages()[0]!);
+      store.finishSeat("att-one", "Built.");
+      yield* execution.reconcile();
+      yield* execution.reconcile();
+      const attempt = engine.attempts.get("att-one")!;
+      const writes = engine.requests.filter(
+        (r) => r.method === "POST" && r.path.includes("/native-builds/att-one/"),
+      );
+      assert.equal(attempt.native?.childThreadId, childOf("att-one"));
+      assert.equal(attempt.state, "completed");
+      for (const write of writes) assert.include(write.body, { holder: "holder-1" });
+      assert.equal(engine.attempts.get("att-two")?.state, "claimed");
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-lead-writers-")));
+  };
+  return Effect.all([pass(false), pass(true)]).pipe(Effect.asVoid);
+});
+
+it.effect("runs a task thread the same on an engine advertising lead, and sends no lead", () => {
+  const pass = (options: Parameters<typeof scratchEngine>[0]) => {
+    const engine = scratchEngine(options);
+    engine.setBoard("work", "/work/repo");
+    engine.addTask({ id: "task-7", title: "Ship the export" });
+    engine.writeLink("task-7", {
+      environmentId: ENVIRONMENT,
+      threadId: THREAD,
+      setBy: ENVIRONMENT,
+    });
+    engine.queueAttempt({
+      id: "att-build",
+      task: "task-7",
+      stage: "build",
+      kind: "build",
+      seat: "developer-2",
+    });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      const execution = yield* service(store, boardClaims(engine));
+      yield* execution.reconcile();
+      store.startSeats(store.stages()[0]!);
+      store.finishSeat("att-build", "Built.", "completed", "claude-fable-5-1");
+      yield* execution.reconcile();
+      assert.deepEqual(order(engine, "att-build"), [
+        "native.claimed",
+        "native.attached",
+        "native.completed",
+      ]);
+      return engine.requests;
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-lead-")));
+  };
+  return Effect.gen(function* () {
+    const legacy = yield* pass({});
+    const shape = (requests: typeof legacy) =>
+      requests.map(({ method, path }) => `${method} ${path}`);
+    for (const boardMode of ["engine", "t3", null] as const) {
+      const capable = yield* pass({ leadExecution: true, boardMode });
+      assert.deepEqual(shape(capable), shape(legacy));
+      assert.isFalse(
+        capable.some(({ path }) => path === "/api/health" || path.endsWith("/execution")),
+      );
+      assert.notInclude(JSON.stringify(capable.map(({ body }) => body)), '"mode":"lead"');
+    }
+  });
+});
+
 it.effect("takes no lease for a waiting task's read-only step, after a restart too", () => {
   // A board with a free slot: a claim would be granted, and must never be asked for.
   const engine = scratchEngine();
@@ -1360,4 +1598,249 @@ it.effect("leaves engine boards, foreign threads and unheld tasks to the engine"
     yield* (yield* service(store, boardClaims(engine))).reconcile();
     assert.lengthOf(native(engine), 0);
   }).pipe(Effect.provide(deliveryLayer(engine, "board-execution-untouched-")));
+});
+
+it.effect(
+  "reconciles lease loss before attachment on restart without answering or releasing a hold",
+  () => {
+    const engine = scratchEngine({ leadExecution: true });
+    engine.setBoard("work", "/work/repo");
+    const task = engine.addTask({ id: TASK.id, run: { id: "run-1", execution: { mode: "lead" } } });
+    engine.writeLink(task.id, { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+    const record = engine.queueAttempt({
+      id: "att-disconnect",
+      task: task.id,
+      stage: "plan",
+      kind: "plan",
+      lead: true,
+      leadCandidate: null,
+      seat: "lead",
+    });
+    const store = threadStore();
+    return Effect.gen(function* () {
+      engine.answerNext(/att-disconnect\/attach$/, 503, { error: "Offline" });
+      yield* (yield* service(store, boardClaims(engine))).reconcile();
+      const turn = store.runOf(leadMessageId(record.id));
+      assert.isNull(record.native);
+      assert.equal(record.state, "claimed");
+      engine.advance(200000);
+      record.cancelRequested = true;
+      task.held = true;
+      const fresh = boardClaims(engine);
+      const restarted = yield* service(store, fresh);
+      const original = record.leadBinding!;
+      record.leadBinding = { ...original, commandId: "stale" };
+      yield* restarted.reconcile();
+      assert.equal(turn.status, "running");
+      record.leadBinding = original;
+      yield* restarted.reconcile();
+      assert.equal(turn.status, "interrupted");
+      yield* restarted.reconcile();
+      assert.equal(record.state, "claimed");
+      store.ranOn(THREAD, turn);
+      Object.assign(store.providerTurns.at(-1)!, {
+        status: "interrupted",
+        completedAt: "now",
+        providerConfirmedEnd: true,
+      });
+      yield* restarted.reconcile();
+      assert.equal(record.state, "cancelled");
+      assert.isTrue(task.held);
+      assert.isEmpty(fresh.calls);
+      assert.lengthOf(store.sent(), 1);
+      const proof = engine.requests.find((request) =>
+        request.path.endsWith("/att-disconnect/complete"),
+      );
+      assert.deepEqual(proof?.body, {
+        owner: OWNER,
+        key: "scratch approval passphrase",
+        environmentId: ENVIRONMENT,
+        threadId: THREAD,
+        state: "cancelled",
+        text: "",
+        runId: turn.id,
+        reconciliation: {
+          commandId: original.commandId,
+          outcome: "terminated",
+          status: "interrupted",
+        },
+      });
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-lost-before-attach-")));
+  },
+);
+
+it.effect.each([true, false])(
+  "reports non-start only after a durable rejection (prior dispatch %s)",
+  (accepted) => {
+    const engine = scratchEngine({ leadExecution: true });
+    engine.setBoard("work", "/work/repo");
+    const task = engine.addTask({
+      id: TASK.id,
+      held: true,
+      run: { id: "run-1", execution: { mode: "lead" } },
+    });
+    engine.writeLink(task.id, { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+    const id = "att-writer";
+    const commandId = seatCommandId(THREAD, id);
+    const record = engine.queueAttempt({
+      id,
+      task: task.id,
+      stage: "build",
+      kind: "build",
+      leadCandidate: null,
+      seat: "developer",
+      state: "claimed",
+      owner: OWNER,
+      cancelRequested: true,
+      leadBinding: {
+        environmentId: ENVIRONMENT,
+        threadId: THREAD,
+        commandId,
+        childThreadId: childOf(id),
+      },
+    });
+    const store = threadStore();
+    if (accepted) store.receipts.add(commandId);
+    return Effect.gen(function* () {
+      yield* (yield* service(store, boardClaims(engine))).reconcile();
+      assert.isTrue(store.receipts.has(commandId));
+      assert.isTrue(task.held);
+      assert.isEmpty(store.commands);
+      const writes = engine.requests.filter((request) =>
+        request.path.endsWith("/att-writer/complete"),
+      );
+      if (accepted) {
+        assert.equal(record.state, "claimed");
+        assert.isEmpty(writes);
+        return;
+      }
+      assert.equal(record.state, "cancelled");
+      assert.deepEqual(writes[0]?.body, {
+        owner: OWNER,
+        key: "scratch approval passphrase",
+        environmentId: ENVIRONMENT,
+        childThreadId: childOf(id),
+        state: "cancelled",
+        text: "",
+        reconciliation: { commandId, outcome: "not-started", dispatchFenced: true },
+      });
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-prove-nonstart-")));
+  },
+);
+
+it.effect(
+  "requires terminal evidence from the originally dispatched writer after lease loss",
+  () => {
+    const engine = scratchEngine({ leadExecution: true });
+    engine.setBoard("work", "/work/repo");
+    const task = engine.addTask({
+      id: TASK.id,
+      held: true,
+      run: { id: "run-1", execution: { mode: "lead" } },
+    });
+    engine.writeLink(task.id, { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+    const id = "att-restart";
+    const commandId = seatCommandId(THREAD, id);
+    const childThreadId = childOf(id);
+    const record = engine.queueAttempt({
+      id,
+      task: task.id,
+      stage: "build",
+      kind: "build",
+      leadCandidate: null,
+      seat: "developer",
+      state: "claimed",
+      owner: OWNER,
+      cancelRequested: true,
+      leadBinding: { environmentId: ENVIRONMENT, threadId: THREAD, commandId, childThreadId },
+      native: { environmentId: ENVIRONMENT, childThreadId },
+    });
+    const store = threadStore();
+    store.receipts.add(commandId);
+    return Effect.gen(function* () {
+      const pass = () =>
+        service(store, boardClaims(engine)).pipe(
+          Effect.flatMap((execution) => execution.reconcile()),
+        );
+      yield* pass();
+      assert.equal(record.state, "claimed");
+      const run = store.child(
+        {
+          id: IdAllocator.derive.delegatedTaskNode({ commandId }),
+          threadId: THREAD,
+          runId: RunId.make("parent"),
+          childThreadId,
+          title: "build",
+          driver: "codex",
+          model: "test",
+        },
+        "completed",
+      );
+      run.status = "completed";
+      yield* pass();
+      assert.equal(record.state, "claimed");
+      Object.assign(run, { userMessageId: IdAllocator.derive.delegatedTaskMessage({ commandId }) });
+      run.status = "interrupted";
+      store.ranOn(childThreadId, run);
+      const provider = store.providerTurns.at(-1)!;
+      provider.status = "running";
+      yield* pass();
+      assert.equal(record.state, "claimed");
+      provider.status = "interrupted";
+      provider.completedAt = "now";
+      yield* pass();
+      assert.equal(record.state, "claimed");
+      provider.providerConfirmedEnd = true;
+      yield* pass();
+      assert.equal(record.state, "cancelled");
+      assert.equal(record.result?.text, "");
+      assert.isTrue(task.held);
+      assert.isEmpty(store.sent());
+    }).pipe(Effect.provide(deliveryLayer(engine, "board-terminal-writer-")));
+  },
+);
+
+it.effect("rechecks the binding, hold and lease when setup finishes", () => {
+  const engine = scratchEngine({ leadExecution: true });
+  engine.setBoard("work", "/work/repo");
+  const task = engine.addTask({ id: TASK.id, run: { id: "run-1", execution: { mode: "lead" } } });
+  engine.writeLink(task.id, { environmentId: ENVIRONMENT, threadId: THREAD, setBy: ENVIRONMENT });
+  const record = engine.queueAttempt({
+    id: "att-setup",
+    task: task.id,
+    stage: "build",
+    kind: "build",
+    seat: "developer",
+    leadCandidate: null,
+  });
+  const store = threadStore();
+  return Effect.gen(function* () {
+    let check: Effect.Effect<boolean> | undefined;
+    const execution = yield* service(store, boardClaims(engine), (input) =>
+      Effect.sync(() => {
+        check = input.authorizeRelease;
+      }),
+    );
+    yield* execution.reconcile();
+    store.startSeats(store.stages()[0]!);
+    const child = store.runs.find((run) => run.threadId === childOf(record.id))!;
+    Object.assign(child, {
+      status: "preparing",
+      workspacePreparation: { type: "existing_worktree", worktreePath: record.worktree },
+    });
+    yield* execution.reconcile();
+    assert.isDefined(check);
+    assert.isTrue(yield* check!);
+    task.held = true;
+    assert.isFalse(yield* check!);
+    task.held = false;
+    const binding = record.leadBinding!;
+    record.leadBinding = { ...binding, commandId: "other" };
+    assert.isFalse(yield* check!);
+    record.leadBinding = binding;
+    engine.answerNext(/att-setup\/attach$/, 503, { error: "offline" });
+    assert.isFalse(yield* check!);
+    engine.advance(200_000);
+    assert.isFalse(yield* check!);
+  }).pipe(Effect.provide(deliveryLayer(engine, "board-setup-")));
 });
