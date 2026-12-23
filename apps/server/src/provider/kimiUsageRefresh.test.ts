@@ -147,6 +147,26 @@ it.layer(NodeServices.layer)("Kimi usage refresh", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("asks for a sign-in when the CLI has signed out of the configured account", () =>
+    Effect.gen(function* () {
+      const { fs, filename, directory } = yield* setup();
+      yield* fs.writeFileString(
+        filename,
+        '{"access_token":"","refresh_token":"","expires_at":0,"scope":"kimi-code","token_type":"Bearer","expires_in":0}',
+      );
+      const limits = yield* readKimiUsageLimits({ KIMI_CODE_HOME: directory }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("must not call Kimi without a token")),
+        ),
+      );
+      expect(limits.unavailable).toEqual({
+        reason: "probeFailed",
+        message: "Kimi needs a fresh sign-in. Run kimi login.",
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("does not send refresh tokens to an unrecognized auth host", () =>
     Effect.gen(function* () {
       const { fs, directory, filename } = yield* setup();

@@ -30,6 +30,7 @@ const SESSION_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
 /** Leave room for the request itself before the token lapses. */
 const EXPIRY_MARGIN_SECONDS = 30;
+const SIGN_IN_MESSAGE = "Kimi needs a fresh sign-in. Run kimi login.";
 const refreshLock = Semaphore.makeUnsafe(1);
 const credentialRecord = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 const decodeRecord = Schema.decodeEffect(credentialRecord);
@@ -236,8 +237,8 @@ export const readKimiUsageLimits = Effect.fn("readKimiUsageLimits")(function* (
     if (!name) return unsupported;
     const filename = path.join(credentialsDir, name);
     const credential = yield* fs.readFileString(filename).pipe(Effect.flatMap(decodeCredential));
-    // An API-key setup has no plan windows to report.
-    if (!credential?.access_token) return unsupported;
+    // An empty token in the configured OAuth slot is a signed-out CLI; an API-key setup has no plan windows.
+    if (!credential?.access_token) return oauth.key ? failed(SIGN_IN_MESSAGE) : unsupported;
     const nowSeconds = DateTime.toEpochMillis(now) / 1000;
     const baseUrl = (
       environment.KIMI_CODE_BASE_URL?.trim() ||
@@ -255,7 +256,7 @@ export const readKimiUsageLimits = Effect.fn("readKimiUsageLimits")(function* (
             ).replace(/\/+$/, ""),
             nowSeconds,
           ).pipe(refreshLock.withPermits(1));
-    if (!accessToken) return failed("Kimi needs a fresh sign-in. Run kimi login.");
+    if (!accessToken) return failed(SIGN_IN_MESSAGE);
     const client = yield* HttpClient.HttpClient;
     const response = yield* client.execute(
       HttpClientRequest.get(`${baseUrl}/usages`).pipe(HttpClientRequest.bearerToken(accessToken)),
