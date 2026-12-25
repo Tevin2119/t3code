@@ -411,6 +411,56 @@ it.effect("a bulk move sends the lane each card was seen in", () => {
   );
 });
 
+it.effect("only owner approval consumes a linked stop, once and before expiry", () => {
+  const engine = agentEngine();
+  const client = { sessionId: "s", label: "Laptop", access: "full-access", linked: true } as const;
+  const peer = { ...scope, thread: undefined, client };
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const delivery = yield* DeliveryService.DeliveryService;
+      yield* delivery.setBoardApprovalKey(engine.key);
+      for (const denied of [
+        scope,
+        { ...scope, client },
+        { ...peer, client: { ...client, linked: false } },
+        { ...peer, client: { ...client, access: "auto" as const } },
+        {
+          ...peer,
+          client: {
+            ...client,
+            narrowedTo: { runtimeMode: "auto" as const, interactionMode: "default" as const },
+          },
+        },
+      ])
+        yield* Effect.flip(tools.requestStop(denied));
+      const request = yield* tools.requestStop(peer);
+      assert.deepEqual(yield* tools.requestStop(peer), request);
+      const listed = yield* tools.engineControl({ action: "list-stop-requests" });
+      assert.equal(listed.requests?.[0]?.id, request.id);
+      assert.notInclude(JSON.stringify(listed), engine.key);
+      const approve = (requestId: string) =>
+        tools.engineControl({ action: "approve-stop", requestId });
+      yield* Effect.flip(
+        approve(request.id).pipe(Effect.provideService(McpInvocationContext, peer)),
+      );
+      yield* tools.engineControl({ action: "dismiss-stop", requestId: request.id });
+      yield* Effect.flip(approve(request.id));
+      const expired = yield* tools.requestStop(peer);
+      yield* TestClock.adjust("15 minutes");
+      yield* Effect.flip(approve(expired.id));
+      assert.isEmpty(engine.writes);
+      const next = yield* tools.requestStop(peer);
+      const receipt = yield* approve(next.id);
+      assert.equal(receipt.action, "stop");
+      assert.equal(receipt.state, "accepted");
+      yield* Effect.flip(approve(next.id));
+      assert.lengthOf(engine.writes, 1);
+    }),
+  );
+});
+
 it.effect(
   "engine controls use the saved key, refuse without one, and repeat no engine words",
   () => {

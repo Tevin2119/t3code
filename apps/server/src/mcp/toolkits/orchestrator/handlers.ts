@@ -82,25 +82,28 @@ const UNMATCHED_WAIT_CODES = {
 } as const;
 
 const handlers = {
-  delivery_engine_lifecycle: boardWrite("maintain", (service, scope, input) =>
-    Effect.gen(function* () {
-      const { action } = input;
-      if (action === "stop" || action === "restart")
-        return yield* service.engineLifecycle({ action });
-      const serve = yield* ServeUpdates.ServeUpdates;
-      return yield* serve.serve(ServeUpdates.callerOf(scope), { ...input, action });
-    }).pipe(
-      Effect.mapError(
-        (error) =>
-          new OrchestratorMcpFailure({
-            code:
-              error.reason === "refused" || error.reason === "invalid"
-                ? "invalid_request"
-                : "orchestration_error",
-            message: error.detail,
-          }),
+  delivery_engine_lifecycle: boardWrite(
+    (input) => (input.action === "request-stop" ? "change" : "maintain"),
+    (service, scope, input) =>
+      Effect.gen(function* () {
+        const { action } = input;
+        if (action === "request-stop") return yield* service.requestStop(scope);
+        if (action === "stop" || action === "restart")
+          return yield* service.engineLifecycle({ action });
+        const serve = yield* ServeUpdates.ServeUpdates;
+        return yield* serve.serve(ServeUpdates.callerOf(scope), { ...input, action });
+      }).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code:
+                error.reason === "refused" || error.reason === "invalid"
+                  ? "invalid_request"
+                  : "orchestration_error",
+              message: error.detail,
+            }),
+        ),
       ),
-    ),
   ),
   delivery_deployments: McpToolAccess.either(
     (input) => input.action === "list" || input.action === "get",

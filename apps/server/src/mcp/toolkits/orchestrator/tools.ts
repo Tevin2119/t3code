@@ -568,9 +568,13 @@ const DeploymentsTool = Tool.make("delivery_deployments", {
 
 const EngineLifecycleTool = Tool.make("delivery_engine_lifecycle", {
   description:
-    "Owner only. stop/restart the engine. t3-update (this server restarts; running turns continue), engine-update, execution (board, mode engine|t3; no mode reads) preview; on explicit go resend with confirm: true, dryRunToken, by: approver's name. Acceptance, not completion.",
+    "Full-access links can request-stop for owner approval in the Engine panel. Pending means nothing stopped. Owner only: stop/restart the engine. t3-update (this server restarts; running turns continue), engine-update, execution (board, mode engine|t3; no mode reads) preview; on explicit go resend with confirm: true, dryRunToken, by: approver's name. Acceptance, not completion.",
   parameters: onBoard(DeliveryEngineLifecycleInput),
-  success: Schema.Union([DeliveryEngineLifecycleReceipt, DeliveryServeResult]),
+  success: Schema.Union([
+    DeliveryEngineLifecycleReceipt,
+    DeliveryServeResult,
+    Schema.Struct({ pending: Schema.Literal(true), id: Schema.String }),
+  ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: [...boardDependencies, ServeUpdates.ServeUpdates],
