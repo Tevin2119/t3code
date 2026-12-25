@@ -348,6 +348,9 @@ export class BoardAgentTools extends Context.Service<
      * A keyed engine control with the approval key saved on this server. The key goes only to
      * the engine; with none saved, nothing is sent. Refusals are fixed text.
      */
+    readonly requestStop: (
+      scope: McpInvocationScope,
+    ) => Effect.Effect<{ readonly pending: true; readonly id: string }, DeliveryError>;
     readonly engineControl: (
       input: DeliveryEngineControlInput,
     ) => Effect.Effect<DeliveryEngineControlResult, DeliveryError>;
@@ -953,7 +956,12 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const ENGINE_PATH: Record<DeliveryEngineControlInput["action"], string> = {
+  // A peer can ask. Only the owner's maintain-authorized WebSocket call can act.
+  const stops = yield* makeDeliveryPreviews<{ session: string; label: string }, DeliveryError>(
+    () =>
+      new DeliveryError({ reason: "invalid", detail: "Stop request expired or already handled." }),
+  );
+  const ENGINE_PATH = {
     stop: "/api/engine/lifecycle",
     restart: "/api/engine/lifecycle",
     update: "/api/engine/update",
@@ -962,7 +970,22 @@ const make = Effect.gen(function* () {
   };
   const engineControl: BoardAgentTools["Service"]["engineControl"] = Effect.fn(
     "BoardAgentTools.engineControl",
-  )(function* ({ action, commit, channel }) {
+  )(function* ({ action, commit, channel, requestId }) {
+    if (action === "list-stop-requests" || action === "approve-stop" || action === "dismiss-stop") {
+      yield* delivery.boardThreadConfiguration;
+      if (action === "list-stop-requests")
+        return {
+          ...engineControlSummary(action, {}),
+          requests: (yield* stops.pending).map(({ id, snapshot, expires }) => ({
+            id,
+            label: snapshot.label,
+            expires,
+          })),
+        };
+      yield* stops.confirmed(requestId, "stop");
+      if (action === "dismiss-stop") return engineControlSummary(action, {});
+      action = "stop";
+    }
     const key = yield* delivery.boardApprovalKey;
     if (!key)
       return yield* new DeliveryError({
@@ -997,6 +1020,31 @@ const make = Effect.gen(function* () {
         error._tag === "SchemaError" ? invalid("Invalid deployment args.") : engineFailure(error),
       ),
     ),
+    requestStop: Effect.fn("BoardAgentTools.requestStop")(function* (scope) {
+      const client = scope.client;
+      if (
+        !client?.linked ||
+        client.access !== "full-access" ||
+        scope.thread !== undefined ||
+        (client.narrowedTo &&
+          (client.narrowedTo.runtimeMode !== "full-access" ||
+            client.narrowedTo.interactionMode !== "default"))
+      )
+        return yield* new DeliveryError({
+          reason: "refused",
+          detail: "A direct full-access link is required.",
+        });
+      const existing = (yield* stops.pending).find(
+        ({ snapshot }) => snapshot.session === client.sessionId,
+      );
+      const id =
+        existing?.id ??
+        (yield* stops.preview("stop", {
+          session: client.sessionId,
+          label: client.label.slice(0, 80),
+        }));
+      return { pending: true as const, id };
+    }),
     engineControl,
     engineLifecycle: Effect.fn("BoardAgentTools.engineLifecycle")(function* ({ action }) {
       const summary = yield* engineControl({ action });
@@ -1027,6 +1075,7 @@ export const layerTest = Layer.succeed(
     task: turnedOff,
     tasks: turnedOff,
     deployments: turnedOff,
+    requestStop: engineOff,
     engineControl: engineOff,
     engineLifecycle: engineOff,
   }),

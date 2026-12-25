@@ -3618,6 +3618,29 @@
   "a5e63eba67bf8633": "The board's deployment link is missing or no longer valid.",
   "f12480632ac849db": "Repository not registered with the engine",
   "9ce5654933d57ae1": "Register the board's repository with the engine before linking a deployment.",
+  "421eef2caa4e229b": "Check linked stop requests",
+  "bbd2d4ea089c770e": "No pending stop requests.",
+  "10637eedd2c80233": [
+    "Linked client",
+    " ",
+    {
+      "t": "bdi",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "requests one stop of this engine. Running seats may pause. No ongoing access is granted. Expires at",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "957ee64b24b50cb7": "Approve and stop once",
   "dece89ed802bf2f8": "Previous board tasks",
   "e174a49e25e06641": "Board tasks",
   "8bd7c4a230951341": "Board",

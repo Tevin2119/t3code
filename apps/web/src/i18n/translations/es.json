@@ -3688,6 +3688,29 @@
   "a5e63eba67bf8633": "El vínculo de despliegue del tablero falta o ya no es válido.",
   "f12480632ac849db": "Repositorio no registrado en el motor",
   "9ce5654933d57ae1": "Registra el repositorio del tablero en el motor antes de vincular un despliegue.",
+  "421eef2caa4e229b": "Revisar solicitudes de parada de clientes vinculados",
+  "bbd2d4ea089c770e": "No hay solicitudes de parada pendientes.",
+  "10637eedd2c80233": [
+    "El cliente vinculado",
+    " ",
+    {
+      "t": "bdi",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "solicita detener este motor una vez. Las sesiones activas pueden pausarse. No se concede acceso permanente. Caduca a las",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "957ee64b24b50cb7": "Aprobar y detener una vez",
   "dece89ed802bf2f8": "Tareas anteriores del tablero",
   "e174a49e25e06641": "Tareas del tablero",
   "8bd7c4a230951341": "Tablero",

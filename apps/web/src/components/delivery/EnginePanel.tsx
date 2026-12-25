@@ -1,3 +1,4 @@
+import { T, Var } from "gt-react";
 import { ApprovalControls } from "./ApprovalControls";
 import { GlobalMergePermission } from "./MergePermissionControls";
 import { useAtomValue } from "@effect/atom-react";
@@ -6,6 +7,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   ThreadId,
   type DeliveryEngineControlInput,
+  type DeliveryEngineControlResult,
   type DeliveryReleaseChannel,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -296,7 +298,24 @@ function EngineControl(props: {
     inFlight.current = false;
   };
 
-  const control = async (action: "start" | "stop" | "restart") => {
+  const [requests, setRequests] = useState<DeliveryEngineControlResult["requests"]>();
+  const reviewStops = async (requestId?: string) => {
+    if (!savedKey.usable || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    const result = await savedKey.run(
+      requestId ? { action: "dismiss-stop", requestId } : { action: "list-stop-requests" },
+    );
+    if (!result.ok) setProblem(result.why);
+    else if (requestId) setRequests(requests?.filter((item) => item.id !== requestId));
+    else setRequests(result.requests);
+    setBusy(false);
+    inFlight.current = false;
+  };
+
+  const control = async (action: "start" | "stop" | "restart", requestId?: string) => {
     if (inFlight.current || awaitingUpdate) return;
     inFlight.current = true;
     setBusy(true);
@@ -305,7 +324,10 @@ function EngineControl(props: {
     const problem = await controlDeliveryEngine(action, {
       launcherOwned: summary.launcherOwned,
       lifecycle: async (action) => {
-        const result = await keyed({ action });
+        const result = requestId
+          ? await savedKey.run({ action: "approve-stop", requestId })
+          : await keyed({ action });
+        if (requestId) setRequests(undefined);
         if (!result.ok) throw new Error(result.why);
         return result.body;
       },
@@ -498,6 +520,53 @@ function EngineControl(props: {
                     ? " Engine controls use the approval key saved in Settings, so they need no passphrase here."
                     : null}
                 </p>
+                {savedKey.usable && summary.launcherOwned ? (
+                  <div className="space-y-2 text-xs">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void reviewStops()}
+                    >
+                      <T>Check linked stop requests</T>
+                    </Button>
+                    {requests?.length === 0 ? (
+                      <p>
+                        <T>No pending stop requests.</T>
+                      </p>
+                    ) : null}
+                    {requests?.map(({ id, label, expires }) => (
+                      <div key={id} className="space-y-1">
+                        <p>
+                          <T>
+                            Linked client{" "}
+                            <bdi>
+                              <Var>{label}</Var>
+                            </bdi>{" "}
+                            requests one stop of this engine. Running seats may pause. No ongoing
+                            access is granted. Expires at{" "}
+                            <Var>{new Date(expires).toLocaleTimeString()}</Var>.
+                          </T>
+                        </p>
+                        <Button
+                          size="sm"
+                          disabled={busy || awaitingUpdate || stopping}
+                          onClick={() => void control("stop", id)}
+                        >
+                          <T>Approve and stop once</T>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void reviewStops(id)}
+                        >
+                          <T>Dismiss</T>
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 <Input
                   type="password"
                   name="delivery-engine-approval"

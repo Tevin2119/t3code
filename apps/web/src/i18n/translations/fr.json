@@ -3726,6 +3726,29 @@
   "a5e63eba67bf8633": "Le lien de déploiement du tableau est absent ou n'est plus valide.",
   "f12480632ac849db": "Dépôt non enregistré auprès du moteur",
   "9ce5654933d57ae1": "Enregistrez le dépôt du tableau auprès du moteur avant de lier un déploiement.",
+  "421eef2caa4e229b": "Voir les demandes d’arrêt des clients liés",
+  "bbd2d4ea089c770e": "Aucune demande d’arrêt en attente.",
+  "10637eedd2c80233": [
+    "Le client lié",
+    " ",
+    {
+      "t": "bdi",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "demande un arrêt unique de ce moteur. Les sessions actives peuvent être suspendues. Aucun accès permanent n’est accordé. Expiration à",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "957ee64b24b50cb7": "Approuver et arrêter une fois",
   "dece89ed802bf2f8": "Tâches précédentes du tableau",
   "e174a49e25e06641": "Tâches du tableau",
   "8bd7c4a230951341": "Tableau",

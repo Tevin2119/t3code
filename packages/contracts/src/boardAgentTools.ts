@@ -238,7 +238,14 @@ const ServeFields = {
  * update, an engine update and a board's execution mode preview first and act on a confirm.
  */
 export const DeliveryEngineLifecycleInput = Schema.Struct({
-  action: Schema.Literals(["stop", "restart", "t3-update", "engine-update", "execution"]),
+  action: Schema.Literals([
+    "request-stop",
+    "stop",
+    "restart",
+    "t3-update",
+    "engine-update",
+    "execution",
+  ]),
   ...ServeFields,
 });
 export type DeliveryEngineLifecycleInput = typeof DeliveryEngineLifecycleInput.Type;
@@ -274,7 +281,17 @@ export type DeliveryServeResult = typeof DeliveryServeResult.Type;
  * server. The key never reaches the client, and refusals come back as fixed text.
  */
 export const DeliveryEngineControlInput = Schema.Struct({
-  action: Schema.Literals(["stop", "restart", "update", "later", "channel"]),
+  action: Schema.Literals([
+    "stop",
+    "restart",
+    "update",
+    "later",
+    "channel",
+    "list-stop-requests",
+    "approve-stop",
+    "dismiss-stop",
+  ]),
+  requestId: Schema.optional(Schema.String),
   commit: Schema.optional(Schema.String),
   channel: Schema.optional(DeliveryReleaseChannel),
 });
@@ -288,6 +305,11 @@ export type DeliveryEngineControlInput = typeof DeliveryEngineControlInput.Type;
 export const DeliveryEngineControlResult = Schema.Struct({
   ok: Schema.Literal(true),
   action: DeliveryEngineControlInput.fields.action,
+  requests: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ id: Schema.String, label: Schema.String, expires: Schema.Number }),
+    ),
+  ),
   state: Schema.Literals(["accepted", "done"]),
   id: Schema.NullOr(Schema.String),
   commit: Schema.NullOr(Schema.String),

@@ -1513,6 +1513,7 @@ it.effect(
           candidates: [],
           truncated: false,
         }),
+      requestStop: () => record("pending-stop", { pending: true as const, id: "request-1" }),
       engineLifecycle: (input) =>
         record(`engine:${input.action}`, {
           accepted: true as const,
@@ -1598,6 +1599,15 @@ it.effect(
           },
         },
       ]) {
+        if (invocation.client?.linked) {
+          const pending = yield* call(
+            "delivery_engine_lifecycle",
+            { action: "request-stop" },
+            invocation,
+          );
+          expect(pending.isError).toBe(false);
+          expect(reached.pop()).toBe("pending-stop");
+        }
         const lifecycle = yield* call("delivery_engine_lifecycle", { action: "stop" }, invocation);
         expect(declaredFailure(lifecycle)).toMatchObject({ code: "capability_denied" });
         const deployment = yield* call("delivery_deployments", { action: "discover" }, invocation);
