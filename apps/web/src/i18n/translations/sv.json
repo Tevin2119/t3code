@@ -3672,6 +3672,29 @@
   "a5e63eba67bf8633": "Tavlans driftsättningslänk saknas eller är inte längre giltig.",
   "f12480632ac849db": "Arkivet är inte registrerat i motorn",
   "9ce5654933d57ae1": "Registrera tavlans arkiv i motorn innan du länkar en driftsättning.",
+  "421eef2caa4e229b": "Visa stoppförfrågningar från länkade klienter",
+  "bbd2d4ea089c770e": "Inga väntande stoppförfrågningar.",
+  "10637eedd2c80233": [
+    "Den länkade klienten",
+    " ",
+    {
+      "t": "bdi",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "begär att motorn stoppas en gång. Aktiva sessioner kan pausas. Ingen permanent åtkomst ges. Gäller till",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "957ee64b24b50cb7": "Godkänn och stoppa en gång",
   "dece89ed802bf2f8": "Tidigare uppgifter på tavlan",
   "e174a49e25e06641": "Uppgifter på tavlan",
   "8bd7c4a230951341": "Tavla",

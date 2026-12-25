@@ -4376,6 +4376,29 @@
   "a5e63eba67bf8633": "Brakuje powiązania wdrożenia tablicy lub nie jest już ono ważne.",
   "f12480632ac849db": "Repozytorium nie jest zarejestrowane w silniku",
   "9ce5654933d57ae1": "Zarejestruj repozytorium tablicy w silniku, zanim powiążesz wdrożenie.",
+  "421eef2caa4e229b": "Sprawdź żądania zatrzymania od połączonych klientów",
+  "bbd2d4ea089c770e": "Brak oczekujących żądań zatrzymania.",
+  "10637eedd2c80233": [
+    "Połączony klient",
+    " ",
+    {
+      "t": "bdi",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "prosi o jednorazowe zatrzymanie silnika. Aktywne sesje mogą zostać wstrzymane. Stały dostęp nie zostanie przyznany. Wygasa o",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "957ee64b24b50cb7": "Zatwierdź i zatrzymaj raz",
   "dece89ed802bf2f8": "Poprzednie zadania na tablicy",
   "e174a49e25e06641": "Zadania na tablicy",
   "8bd7c4a230951341": "Tablica",
