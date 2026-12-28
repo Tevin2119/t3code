@@ -7,9 +7,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KimiSettings } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { parseKimiProviderCatalog, probeKimiAuthenticated } from "./KimiProvider.ts";
+import {
+  parseKimiProviderCatalog,
+  probeKimiAuthenticated,
+  readKimiSavedLogin,
+} from "./KimiProvider.ts";
 
 const decodeKimiSettings = Schema.decodeSync(KimiSettings);
 
@@ -103,8 +108,43 @@ it.effect("reads the catalog Kimi 2.7 prints without waiting for the process to 
       { mode: 0o755 },
     );
     const settings = decodeKimiSettings({ binaryPath });
+    const credentials = NodePath.join(dir, "credentials");
+    NodeFS.mkdirSync(credentials);
+    const saveLogin = (token: string) =>
+      NodeFS.writeFileSync(
+        NodePath.join(credentials, "kimi-code.json"),
+        JSON.stringify({ access_token: token, refresh_token: token, expires_at: 0 }),
+      );
+    const environment = { ...process.env, KIMI_CODE_HOME: dir };
 
-    expect(yield* probeKimiAuthenticated(settings)).toBe(true);
+    saveLogin("token");
+    expect(yield* probeKimiAuthenticated(settings, environment)).toBe(true);
+    // A failed refresh empties the saved login while `provider list` still names the account.
+    saveLogin("");
+    expect(yield* probeKimiAuthenticated(settings, environment)).toBe(false);
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reads an emptied saved login as signed out without starting Kimi", () =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-login-"));
+    const environment = { KIMI_CODE_HOME: dir };
+    expect(yield* readKimiSavedLogin(environment)).toEqual(Option.some(false));
+
+    NodeFS.mkdirSync(NodePath.join(dir, "credentials"));
+    const file = NodePath.join(dir, "credentials", "kimi-code.json");
+    NodeFS.writeFileSync(
+      file,
+      JSON.stringify({ access_token: "", refresh_token: "", expires_at: 0 }),
+    );
+    expect(yield* readKimiSavedLogin(environment)).toEqual(Option.some(false));
+
+    NodeFS.writeFileSync(file, JSON.stringify({ access_token: "", refresh_token: "token" }));
+    expect(yield* readKimiSavedLogin(environment)).toEqual(Option.some(true));
+
+    NodeFS.writeFileSync(file, "not json");
+    expect(yield* readKimiSavedLogin(environment)).toEqual(Option.none());
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -8,9 +8,13 @@ import type {
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -153,6 +157,53 @@ export function parseKimiProviderCatalog(output: string): KimiCatalog | undefine
   };
 }
 
+const KimiSavedLogin = Schema.Struct({
+  access_token: Schema.optional(Schema.String),
+  refresh_token: Schema.optional(Schema.String),
+});
+
+const decodeKimiSavedLogin = Schema.decodeUnknownOption(KimiSavedLogin);
+
+/**
+ * `provider list` keeps the account entry after a failed refresh empties the
+ * saved login, so the file decides. Reading it starts no agent, which could
+ * spend Kimi's single-use refresh token. None when it cannot be read.
+ */
+export const readKimiSavedLogin = Effect.fn("readKimiSavedLogin")(function* (
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<Option.Option<boolean>, never, FileSystem.FileSystem | Path.Path> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const home = expandHomePath(
+    environment.KIMI_CODE_HOME?.trim() || path.join(homeDirectory, ".kimi-code"),
+    homeDirectory,
+  );
+  const file = path.join(home, "credentials", "kimi-code.json");
+  if (!(yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => true)))) {
+    return Option.some(false);
+  }
+  const text = yield* fileSystem.readFileString(file).pipe(Effect.option);
+  if (Option.isNone(text)) return Option.none();
+  const saved = decodeKimiSavedLogin(Option.getOrUndefined(parseJson(text.value)));
+  return Option.map(
+    saved,
+    (login) =>
+      (login.access_token ?? "").trim().length > 0 || (login.refresh_token ?? "").trim().length > 0,
+  );
+});
+
+/** Narrows an account login the catalog reports to what the saved file holds. */
+const withSavedLogin = Effect.fn("withSavedLogin")(function* (
+  auth: ServerProviderAuth,
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<ServerProviderAuth, never, FileSystem.FileSystem | Path.Path> {
+  if (auth.status !== "authenticated" || auth.type !== "oauth") return auth;
+  const saved = yield* readKimiSavedLogin(environment);
+  if (Option.isNone(saved)) return auth;
+  return saved.value ? auth : { ...auth, status: "unauthenticated" };
+});
+
 function parseJson(output: string): Option.Option<unknown> {
   // The CLI prints the JSON document on its own, but a stray banner line before
   // it must not poison the parse.
@@ -245,13 +296,19 @@ function kimiModelsFromSettings(
 export const probeKimiAuthenticated = Effect.fn("probeKimiAuthenticated")(function* (
   kimiSettings: KimiSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<boolean, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  boolean,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
   const result = yield* readKimiProviderCatalog(kimiSettings, environment).pipe(
     Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS),
     Effect.result,
   );
   if (Result.isFailure(result) || Option.isNone(result.success)) return false;
-  return result.success.value?.auth.status === "authenticated";
+  const catalog = result.success.value;
+  if (catalog === undefined) return false;
+  return (yield* withSavedLogin(catalog.auth, environment)).status === "authenticated";
 });
 
 export const buildInitialKimiProviderSnapshot = Effect.fn("buildInitialKimiProviderSnapshot")(
@@ -277,7 +334,11 @@ export const buildInitialKimiProviderSnapshot = Effect.fn("buildInitialKimiProvi
 export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(function* (
   kimiSettings: KimiSettings,
   environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  ServerProviderDraft,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = kimiModelsFromSettings(kimiSettings.customModels);
 
@@ -391,7 +452,8 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
     kimiSettings.customModels,
     catalog.models.length > 0 ? catalog.models : KIMI_BUILT_IN_MODELS,
   );
-  const authenticated = catalog.auth.status === "authenticated";
+  const auth = yield* withSavedLogin(catalog.auth, environment);
+  const authenticated = auth.status === "authenticated";
   return buildServerProvider({
     presentation: KIMI_PRESENTATION,
     enabled: kimiSettings.enabled,
@@ -402,7 +464,7 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
       installed: true,
       version,
       status: authenticated ? "ready" : "warning",
-      auth: catalog.auth,
+      auth,
       ...(authenticated ? {} : { message: "Sign in with `kimi login` to use Kimi in T3 Code." }),
     },
   });
