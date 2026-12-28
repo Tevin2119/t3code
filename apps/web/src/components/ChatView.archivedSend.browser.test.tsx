@@ -29,11 +29,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const REFUSAL = "This thread is archived and cannot receive messages.";
 const sends = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
 

@@ -26,12 +26,11 @@ import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../auth/mcpOAuthHttp.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
-import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
@@ -66,7 +65,7 @@ export const descriptorOf = (
 export const layerEnvironmentAuth = (prefix: string) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+    Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -122,20 +121,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     const layerRoutes = Layer.mergeAll(
       HttpApiBuilder.layer(PeerTestApi).pipe(
         Layer.provide(
-          McpOAuthHttp.layer.pipe(
+          McpOAuthHttp.layerWithLinkState(() => Effect.succeed({ linked: false })).pipe(
             Layer.provide(McpOAuth.layer),
-            Layer.provide(
-              Layer.mock(CloudLink.CloudLink)({
-                linkState: () =>
-                  Effect.succeed({
-                    linked: false,
-                    cloudUserId: null,
-                    relayUrl: null,
-                    relayIssuer: null,
-                    publishAgentActivity: false,
-                  }),
-              }),
-            ),
           ),
         ),
         Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
@@ -143,11 +130,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
         Layer.provide(AuthHttp.layerAuthenticatedAuth),
       ),
       McpHttpServer.layerMcpTransport(tools).pipe(
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: () => Effect.undefined,
-          }),
-        ),
+        Layer.provide(McpSessionRegistryTestkit.layer),
         Layer.provide(McpOAuth.layerMcpClientAuthenticator),
       ),
       routes,
@@ -172,7 +155,6 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     return {
       url,
       auth,
-      /** Its settings, as for turning its Linked environments beta off. */
       sql: Context.get(authContext, SqlClient.SqlClient),
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       descriptor,
@@ -207,7 +189,7 @@ export const layerLinkingEnvironment = <E = never>(
     SqlClient.SqlClient,
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
-  settings = ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
+  settings = ServerSettings.layerTest(),
 ) =>
   PeerMcpClient.layer.pipe(
     // One try per call, so a test of a peer that is down hears it at once.

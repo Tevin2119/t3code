@@ -143,14 +143,12 @@ export function SeatSettingsPanel(props: {
    * the team default, laid over what the team's definition says.
    */
   readonly over?: "task" | "defaults";
-  /** Omitted once the workflow has started: the settings are then a record. */
+  /** Omit to display a read-only record of the effective settings. */
   readonly onChange?: ((seat: string, choice: SeatChoice) => void) | undefined;
   /** Shares of the builds, shown beside the seats that build. */
   readonly shares?: Readonly<Record<string, number>> | undefined;
   /** Seats the chosen flow would use. The others are on, and the flow has no part for them. */
   readonly taking?: ReadonlyArray<string> | undefined;
-  /** Only the switches: what each seat runs on is set somewhere else. */
-  readonly switchesOnly?: boolean;
   /** More to set for a seat, shown under it: its fallbacks. */
   readonly renderExtra?: ((item: SeatSettings) => ReactNode) | undefined;
 }) {
@@ -185,7 +183,7 @@ export function SeatSettingsPanel(props: {
         {enabledSeats.length} of {props.settings.length} seats enabled
         {props.taking ? ` · ${usedByFlow} used by this flow` : ""}
       </p>
-      {!locked && !props.switchesOnly ? (
+      {!locked ? (
         <div className="self-start">
           <Button
             size="xs"
@@ -197,7 +195,7 @@ export function SeatSettingsPanel(props: {
           </Button>
         </div>
       ) : null}
-      {!props.switchesOnly && !locked ? (
+      {!locked ? (
         <p className="text-2xs text-muted-foreground" data-seat-engine-limits>
           <T>
             Each seat saves its model and reasoning level. The context window is shown from the
@@ -216,6 +214,8 @@ export function SeatSettingsPanel(props: {
           const offer = locked ? item.may : seatOfferFor({ ...item, now: from }, chosen);
           const entries = entriesForSeat(catalog.entries, item);
           const entry = entryForHarness(catalog.entries, values.harness);
+          // An unavailable assignment must not hide the other harnesses the engine allows.
+          const pickerEntry = entry ?? entries.find((candidate) => candidate.isAvailable);
           // Whether the seat is on is not a setting of what it runs on.
           const { active: _active, ...runsOn } = chosen;
           const changed = Object.keys(runsOn).length > 0;
@@ -311,7 +311,7 @@ export function SeatSettingsPanel(props: {
                     </TooltipPopup>
                   </Tooltip>
                 ) : null}
-                {props.switchesOnly ? null : locked ? null : changed ? (
+                {locked ? null : changed ? (
                   <Tooltip>
                     <TooltipTrigger
                       render={
@@ -334,138 +334,134 @@ export function SeatSettingsPanel(props: {
                 )}
               </div>
 
-              {props.switchesOnly ? (
-                <p className="pl-10 text-2xs text-muted-foreground" data-seat-runs-on>
-                  {harnessLabel(values.harness)}, {values.model ?? "its own model"}
-                  {values.reasoning ? `, ${values.reasoning}` : ""}
-                  {values.access && values.access !== "full" ? `, ${values.access}` : ""}
-                </p>
-              ) : (
-                <div className="flex flex-wrap items-center gap-x-1 gap-y-1 pl-10">
-                  {locked ? (
-                    <span className="text-xs" data-seat-runs-on>
-                      {harnessLabel(values.harness)}, {values.model ?? "its own model"}
-                    </span>
-                  ) : entry ? (
-                    <ProviderModelPicker
-                      environmentId={props.environmentId}
-                      activeInstanceId={entry.instanceId}
-                      model={offer.model ? (values.model ?? "") : HARNESS_DEFAULT_MODEL}
-                      lockedProvider={null}
-                      instanceEntries={entries}
-                      modelOptionsByInstance={options}
-                      size="xs"
-                      triggerAriaLabel={`Harness and model for ${item.title}`}
-                      {...(offer.model
+              <div className="flex flex-wrap items-center gap-x-1 gap-y-1 pl-10">
+                {locked ? (
+                  <span className="text-xs" data-seat-runs-on>
+                    {harnessLabel(values.harness)}, {values.model ?? "its own model"}
+                  </span>
+                ) : pickerEntry ? (
+                  <ProviderModelPicker
+                    environmentId={props.environmentId}
+                    activeInstanceId={pickerEntry.instanceId}
+                    model={offer.model ? (values.model ?? "") : HARNESS_DEFAULT_MODEL}
+                    lockedProvider={null}
+                    instanceEntries={entries}
+                    modelOptionsByInstance={options}
+                    size="xs"
+                    triggerAriaLabel={`Harness and model for ${item.title}`}
+                    {...(!entry
+                      ? {
+                          triggerLabel: `${harnessLabel(values.harness)}, ${values.model ?? "its own model"}`,
+                        }
+                      : offer.model
                         ? {}
                         : { triggerLabel: `${harnessLabel(values.harness)}, its own model` })}
-                      getModelDisabledReason={(instanceId, model) => {
-                        const candidate = entries.find((entry) => entry.instanceId === instanceId);
-                        const harness = candidate ? harnessOfDriver(candidate.driverKind) : null;
-                        return harness &&
-                          model !== HARNESS_DEFAULT_MODEL &&
-                          !seatOfferFor({ ...item, now: from }, { harness }).model
-                          ? "The delivery engine uses this harness's configured model. Model overrides are not supported here."
-                          : null;
-                      }}
-                      onInstanceModelChange={(instanceId, model) => {
-                        const picked = entries.find(
-                          (candidate) => candidate.instanceId === instanceId,
-                        );
-                        const harness = picked ? harnessOfDriver(picked.driverKind) : null;
-                        if (!harness) return;
-                        // Picking what the seat already runs on by default is no choice at all.
-                        if (harness === from.harness && model === from.model) {
-                          const { harness: _harness, model: _model, ...rest } = chosen;
-                          set(rest);
-                          return;
-                        }
-                        set(
-                          moveSeat({ ...item, now: from }, chosen, {
-                            harness,
-                            model: model === HARNESS_DEFAULT_MODEL ? null : model,
-                          }),
-                        );
-                      }}
-                    />
-                  ) : (
-                    <Fixed
-                      value={`${harnessLabel(values.harness)}, ${values.model ?? "its own model"}`}
-                      why="This harness is not set up in T3 Code on this environment, so it cannot be chosen from here. The engine still runs the seat on it."
-                    />
-                  )}
-
-                  {traits ? (
-                    <span className="flex" data-seat-traits={item.seat}>
-                      <TraitsPicker
-                        provider={traits.entry.driverKind}
-                        instanceId={traits.entry.instanceId}
-                        models={traits.entry.models}
-                        model={traits.model}
-                        modelOptions={traitsOptions}
-                        allowPromptInjectedEffort={false}
-                        disabled={!traits.entry.isAvailable}
-                        size="xs"
-                        onModelOptionsChange={(next) => {
-                          const shown = buildProviderOptionSelectionsFromDescriptors(
-                            getTraitsSectionVisibility({
-                              provider: traits.entry.driverKind,
-                              models: traits.entry.models,
-                              model: traits.model,
-                              modelOptions: traitsOptions,
-                              allowPromptInjectedEffort: false,
-                            }).descriptors,
-                          );
-                          const picked = seatReasoningPicked(traits.option, shown, next);
-                          // A context window or another option is not saved for a seat.
-                          if (picked === null) return;
-                          const inherited = chosen.harness ? null : from.reasoning;
-                          // Picking what the seat already runs on by default is no choice at all.
-                          set({ ...chosen, reasoning: picked === inherited ? "" : picked });
-                        }}
-                      />
-                    </span>
-                  ) : (
-                    <Choice
-                      kind="Reasoning"
-                      label={`Reasoning for ${item.title}`}
-                      value={locked ? values.reasoning : (chosen.reasoning ?? null)}
-                      baseValue={locked ? values.reasoning : chosen.harness ? null : from.reasoning}
-                      baseLabel={locked ? "Reasoning" : baseLabel}
-                      options={locked ? [] : offer.reasoning}
-                      why={
-                        locked
-                          ? "Set when the workflow started."
-                          : (item.why.reasoning ??
-                            `${harnessLabel(values.harness)} takes no reasoning setting from outside.`)
+                    getModelDisabledReason={(instanceId, model) => {
+                      const candidate = entries.find((entry) => entry.instanceId === instanceId);
+                      const harness = candidate ? harnessOfDriver(candidate.driverKind) : null;
+                      return harness &&
+                        model !== HARNESS_DEFAULT_MODEL &&
+                        !seatOfferFor({ ...item, now: from }, { harness }).model
+                        ? "The delivery engine uses this harness's configured model. Model overrides are not supported here."
+                        : null;
+                    }}
+                    onInstanceModelChange={(instanceId, model) => {
+                      const picked = entries.find(
+                        (candidate) => candidate.instanceId === instanceId,
+                      );
+                      const harness = picked ? harnessOfDriver(picked.driverKind) : null;
+                      if (!harness) return;
+                      // Picking what the seat already runs on by default is no choice at all.
+                      if (harness === from.harness && model === from.model) {
+                        const { harness: _harness, model: _model, ...rest } = chosen;
+                        set(rest);
+                        return;
                       }
-                      onChange={(value) => set({ ...chosen, reasoning: value })}
+                      set(
+                        moveSeat({ ...item, now: from }, chosen, {
+                          harness,
+                          model: model === HARNESS_DEFAULT_MODEL ? null : model,
+                        }),
+                      );
+                    }}
+                  />
+                ) : (
+                  <Fixed
+                    value={`${harnessLabel(values.harness)}, ${values.model ?? "its own model"}`}
+                    why="This harness is not set up in T3 Code on this environment, so it cannot be chosen from here. The engine still runs the seat on it."
+                  />
+                )}
+
+                {traits ? (
+                  <span className="flex" data-seat-traits={item.seat}>
+                    <TraitsPicker
+                      provider={traits.entry.driverKind}
+                      instanceId={traits.entry.instanceId}
+                      models={traits.entry.models}
+                      model={traits.model}
+                      modelOptions={traitsOptions}
+                      allowPromptInjectedEffort={false}
+                      disabled={!traits.entry.isAvailable}
+                      size="xs"
+                      onModelOptionsChange={(next) => {
+                        const shown = buildProviderOptionSelectionsFromDescriptors(
+                          getTraitsSectionVisibility({
+                            provider: traits.entry.driverKind,
+                            models: traits.entry.models,
+                            model: traits.model,
+                            modelOptions: traitsOptions,
+                            allowPromptInjectedEffort: false,
+                          }).descriptors,
+                        );
+                        const picked = seatReasoningPicked(traits.option, shown, next);
+                        // A context window or another option is not saved for a seat.
+                        if (picked === null) return;
+                        const inherited = chosen.harness ? null : from.reasoning;
+                        // Picking what the seat already runs on by default is no choice at all.
+                        set({ ...chosen, reasoning: picked === inherited ? "" : picked });
+                      }}
                     />
-                  )}
+                  </span>
+                ) : (
                   <Choice
-                    kind="Access"
-                    label={`Access for ${item.title}`}
-                    value={locked ? values.access : (chosen.access ?? null)}
-                    baseValue={
-                      locked
-                        ? values.access
-                        : chosen.harness
-                          ? (offer.access[0] ?? null)
-                          : from.access
-                    }
-                    baseLabel={locked ? "Access" : baseLabel}
-                    options={locked ? [] : offer.access}
+                    kind="Reasoning"
+                    label={`Reasoning for ${item.title}`}
+                    value={locked ? values.reasoning : (chosen.reasoning ?? null)}
+                    baseValue={locked ? values.reasoning : chosen.harness ? null : from.reasoning}
+                    baseLabel={locked ? "Reasoning" : baseLabel}
+                    options={locked ? [] : offer.reasoning}
                     why={
                       locked
                         ? "Set when the workflow started."
-                        : (item.why.access ??
-                          `${harnessLabel(values.harness)} runs with full access only.`)
+                        : (item.why.reasoning ??
+                          `${harnessLabel(values.harness)} takes no reasoning setting from outside.`)
                     }
-                    onChange={(value) => set({ ...chosen, access: value })}
+                    onChange={(value) => set({ ...chosen, reasoning: value })}
                   />
-                </div>
-              )}
-              {!locked && !props.switchesOnly && values.reasoning ? (
+                )}
+                <Choice
+                  kind="Access"
+                  label={`Access for ${item.title}`}
+                  value={locked ? values.access : (chosen.access ?? null)}
+                  baseValue={
+                    locked
+                      ? values.access
+                      : chosen.harness
+                        ? (offer.access[0] ?? null)
+                        : from.access
+                  }
+                  baseLabel={locked ? "Access" : baseLabel}
+                  options={locked ? [] : offer.access}
+                  why={
+                    locked
+                      ? "Set when the workflow started."
+                      : (item.why.access ??
+                        `${harnessLabel(values.harness)} runs with full access only.`)
+                  }
+                  onChange={(value) => set({ ...chosen, access: value })}
+                />
+              </div>
+              {!locked && values.reasoning ? (
                 <p className="pl-10 text-xs text-warning" role="status">
                   If this seat runs as a native build, its reasoning level ({values.reasoning})
                   prevents it from starting, including when inherited from the team. Native builds
@@ -474,7 +470,6 @@ export function SeatSettingsPanel(props: {
                 </p>
               ) : null}
               {!locked &&
-              !props.switchesOnly &&
               entry &&
               (!entry.enabled ||
                 !entry.installed ||
@@ -493,9 +488,7 @@ export function SeatSettingsPanel(props: {
                   {baseLabel} set by {seatSources(item).join(" and ")}
                 </p>
               ) : null}
-              {props.renderExtra && !props.switchesOnly ? (
-                <div className="pl-10">{props.renderExtra(item)}</div>
-              ) : null}
+              {props.renderExtra ? <div className="pl-10">{props.renderExtra(item)}</div> : null}
             </div>
           );
         })}

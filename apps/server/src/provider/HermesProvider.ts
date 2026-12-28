@@ -44,9 +44,9 @@ const HERMES_PRESENTATION = {
   supportsConversationRollback: false,
 } as const;
 
-// Cold Python startup competes with the other harness probes on Windows.
+// Each `hermes` command starts Python cold, competing with the other harness probes and any builds
+// on Windows; `T3CODE_HERMES_PROBE_TIMEOUT_MS` extends both budgets on a busy machine.
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
-// Each `hermes config get` starts Python cold; `T3CODE_HERMES_PROBE_TIMEOUT_MS` extends its budget.
 const CONFIG_READ_TIMEOUT_MS = 30_000;
 
 export const hermesConfigReadTimeoutMs = (environment: NodeJS.ProcessEnv) =>
@@ -433,7 +433,9 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
   }
 
   const versionResult = yield* runHermesCliCommand(hermesSettings, ["--version"], environment).pipe(
-    Effect.timeoutOption(VERSION_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(
+      resolveProviderProbeTimeoutMs("hermes", VERSION_PROBE_TIMEOUT_MS, environment),
+    ),
     Effect.result,
   );
 

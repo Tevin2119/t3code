@@ -1,11 +1,11 @@
 import { deliveryModelDisabledReason } from "@t3tools/client-runtime/delivery-model-lock";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { getStartedThreadModelChangeBlockReason } from "../components/ChatView.logic";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 export function getThreadModelDisabledReason(
   input: Parameters<typeof getStartedThreadModelChangeBlockReason>[0],
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const driver = input.providers?.find(
     (entry) => entry.instanceId === input.nextModelSelection.instanceId,

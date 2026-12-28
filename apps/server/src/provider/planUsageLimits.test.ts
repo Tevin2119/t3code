@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - joins paths inside a scoped temp directory.
+// oxlint-disable effecttsgo/node-builtin-import -- joins paths inside a scoped temp directory.
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

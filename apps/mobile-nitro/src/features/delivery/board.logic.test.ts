@@ -3,7 +3,7 @@ import type {
   DeliveryLane,
   DeliveryWorker,
 } from "@t3tools/client-runtime/delivery/delivery";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -151,22 +151,22 @@ describe("cardStateLabel", () => {
     ["waiting on the clock", card({ waitingOn: "clock" }), "Waiting to try again"],
     ["closed, waiting on nothing", card({ state: "completed" }), "completed"],
   ])("%s", (_case, input, label) => {
-    expect(cardStateLabel(input, mFallback)).toBe(label);
+    expect(cardStateLabel(input, mSource)).toBe(label);
   });
 });
 
 describe("malformed engine payloads", () => {
   it("shows no age for a card without a readable time", () => {
-    expect(cardAge("", 0, mFallback)).toBeNull();
-    expect(cardAge("yesterday", 0, mFallback)).toBeNull();
+    expect(cardAge("", 0, mSource)).toBeNull();
+    expect(cardAge("yesterday", 0, mSource)).toBeNull();
     expect(
-      cardAge("2026-12-01T00:00:00.000Z", Date.parse("2026-12-01T00:05:00.000Z"), mFallback),
+      cardAge("2026-12-01T00:00:00.000Z", Date.parse("2026-12-01T00:05:00.000Z"), mSource),
     ).toBe("5m");
   });
 
   it("names an unnamed lane", () => {
-    expect(laneLabel(lane("", 1), mFallback)).toBe("Other");
-    expect(laneLabel(lane("queue", 1), mFallback)).toBe("Queue");
+    expect(laneLabel(lane("", 1), mSource)).toBe("Other");
+    expect(laneLabel(lane("queue", 1), mSource)).toBe("Queue");
   });
 });
 

@@ -501,6 +501,35 @@ describe("responsive board control ownership", () => {
     expect(mock.action).not.toHaveBeenCalled();
   });
 
+  it("reviews a linked stop without acting until the owner approves that request", async () => {
+    mock.read.body = { approval: "passphrase", capabilities: { launcherLifecycle: true } };
+    mock.savedKey = {
+      usable: true,
+      run: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          requests: [{ id: "pending", label: "Laptop", expires: Date.now() + 60000 }],
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          body: { accepted: true, id: "stop-1", action: "stop" },
+        }),
+    };
+    await toolbar(false);
+    await click("PaperClip engine controls");
+    await click("Check linked stop requests");
+    expect(mock.savedKey.run.mock.calls).toEqual([[{ action: "list-stop-requests" }]]);
+    expect(document.body.textContent).toContain("Laptop");
+    await click("Approve and stop once");
+    expect(mock.savedKey.run).toHaveBeenLastCalledWith({
+      action: "approve-stop",
+      requestId: "pending",
+    });
+    expect(mock.action).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Launcher accepted the stop request");
+  });
+
   it("with an approval key saved, stop goes through the saved key", async () => {
     mock.read.body = { approval: "passphrase", capabilities: { launcherLifecycle: true } };
     mock.savedKey = {

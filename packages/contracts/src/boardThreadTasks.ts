@@ -39,6 +39,7 @@ const FiledTask = Schema.Struct({
 export const BoardTaskFiling = Schema.Struct({
   created: Schema.Boolean,
   task: FiledTask,
+  route: Schema.optionalKey(Schema.String),
 });
 
 export const BoardTaskOutcome = Schema.Union([

@@ -4,6 +4,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   type ProviderInteractionMode,
+  type RunId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -170,12 +171,14 @@ export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
 
-export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+export const actsAsCaller = <P, A, E, R>(
+  handle: (params: P, activeRunId: RunId | null) => Effect.Effect<A, E, R>,
+) =>
   declare(
     (params: P) =>
       requireThreadCaller.pipe(
         Effect.andThen(writingCaller),
-        Effect.flatMap(() => handle(params)),
+        Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null)),
       ),
     undefined,
   );
@@ -189,7 +192,7 @@ export const writes = <P, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
   options?: {
     /** Whether a linked caller may make it, as for uploads its own sends need. */
-    readonly linkedCallers?: "allowed";
+    readonly linkedCallers?: "allowed" | { readonly refused: string };
   },
 ) =>
   declare(
@@ -198,7 +201,10 @@ export const writes = <P, A, E, R>(
         Effect.tap((caller) =>
           options?.linkedCallers === "allowed"
             ? Effect.void
-            : assertNotLinked(caller, "change this environment's scheduled tasks"),
+            : assertNotLinked(
+                caller,
+                options?.linkedCallers?.refused ?? "change this environment's scheduled tasks",
+              ),
         ),
         Effect.flatMap(() => handle(params)),
       ),

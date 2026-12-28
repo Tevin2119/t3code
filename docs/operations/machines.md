@@ -46,7 +46,7 @@ are never touched by these jobs.
 | `~/.local/bin/pm`                                    | not copied: it is in Operation-PaperClip `SETUP-WALKTHROUGH.md` | Runs a command with the team accounts; with no command, starts the engine for the `pm` profile.                                                                                                                     |
 | `~/.local/bin/t3-owner-link`                         | `docs/operations/machines/t3-owner-link`                        | Prints a five-minute owner pairing link from the running T3. Treat the link as a secret.                                                                                                                            |
 | `~/.local/bin/t3-tailnet-forward`                    | `docs/operations/machines/t3-tailnet-forward`                   | Allow-listed TCP forwarder for a dev server's port, when Tailscale Serve is not an option. Not used by the production jobs.                                                                                         |
-| `~/.local/bin/tstack-sync`                           | `docs/operations/machines/tstack-sync`                          | Copies shared agent skills from `~/Projects/tstack` into every harness's skills folder. Copies, not symlinks: some harnesses skip symlinked folders.                                                                |
+| In the fork checkout                                 | `docs/operations/machines/tstack-sync`                          | Follow [Agent skills](agent-skills.md) to sync one profile and target.                                                                                                                                              |
 | `~/.local/share/t3https/forward.mjs`                 | `docs/operations/machines/t3https-forward.mjs`                  | Forwards `127.0.0.1:16232` to the tailnet address on 16231, so `tailscale serve` (which proxies only to loopback on macOS) can give T3 an `https://…ts.net` address. Phones need HTTPS to install T3 as an app.     |
 | `~/Library/LaunchAgents/com.polymania.t3net.plist`   | `docs/operations/machines/com.polymania.t3net.plist`            | Runs `t3net` at login and restarts it if it stops, retrying every 30 seconds while Tailscale is not up.                                                                                                             |
 | `~/Library/LaunchAgents/com.polymania.t3https.plist` | `docs/operations/machines/com.polymania.t3https.plist`          | Runs the HTTPS forwarder at login.                                                                                                                                                                                  |
@@ -98,9 +98,8 @@ app). The engine reads its limits only at start, so a limits change needs an eng
   `~/Projects/opc-chat-board-placement/delivery/tools/account-workspaces.mjs`, while `pm` and
   `workspaces.json` name `~/Projects/Operation-PaperClip-mac`. Both are checkouts of
   Operation-PaperClip. Before changing the launcher, check which commit each is on.
-- **Skills live per harness.** Each harness reads its own skills folder (see the targets in
-  `tstack-sync`). Adding a shared skill means editing `~/Projects/tstack` and running
-  `tstack-sync`. `~/.polymania/claude/skills/synced` belongs to Claude.ai's own sync. Leave it.
+- **Skills live per harness.** Use the [versioned pack and sync guide](agent-skills.md).
+  Leave Claude's synced folder alone.
 - **Which database is live.** The `pm` profile's T3 home is `~/.polymania/t3-pm`; the fork
   baseline note in [updating.md](../user/updating.md#fork-baseline-nightly-integration-for-delivery-work)
   describes how to find the running server's descriptor. `~/.t3/userdata` is a different home.
@@ -150,7 +149,7 @@ Each has its own manifest, `~/.agent-profiles/<profile>/workspaces.json`, instea
 4. On macOS, copy `docs/operations/machines/t3net` and its plist, fix the absolute paths and the
    node version, load the job with `launchctl bootstrap gui/$UID <plist>`, and pair the first
    browser with the link in `t3net.log`. On Windows, follow `OPERATING.md`.
-5. Run `tstack-sync` (or its equivalent) so every harness has the shared skills.
+5. Follow [Agent skills](agent-skills.md) for each approved profile and target.
 6. Add the machine's row to the table above, with how it is started and what is unverified.
 
 ## Keeping this page right

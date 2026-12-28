@@ -1,5 +1,5 @@
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 import { moveOutcomeWords } from "./taskActions.logic.ts";
 import { evidenceFacts, taskReadingStale } from "./taskEvidence.logic.ts";
@@ -15,7 +15,7 @@ describe("the task's run and evidence", () => {
         approvals: [{ actor: "Sam", decision: "approve", stands: false }],
       },
     })!;
-    expect(evidenceFacts(task, mFallback).map((fact) => [fact.label, fact.value])).toEqual([
+    expect(evidenceFacts(task, mSource).map((fact) => [fact.label, fact.value])).toEqual([
       ["Run", "r1"],
       ["State", "review at qa"],
       ["Candidate", "0123456789"],
@@ -24,7 +24,7 @@ describe("the task's run and evidence", () => {
     ]);
   });
   it("has nothing to show before a run", () => {
-    expect(evidenceFacts(parseTask({ id: "t1", card: { id: "t1" } })!, mFallback)).toEqual([]);
+    expect(evidenceFacts(parseTask({ id: "t1", card: { id: "t1" } })!, mSource)).toEqual([]);
   });
 });
 
@@ -39,10 +39,10 @@ describe("a task's deployment reading", () => {
 
 describe("moving a task's work", () => {
   it("says where it will be done, and what becomes history", () => {
-    expect(moveOutcomeWords({ isDraft: true, to: "Repo B", from: "Repo A" }, mFallback)).toBe(
+    expect(moveOutcomeWords({ isDraft: true, to: "Repo B", from: "Repo A" }, mSource)).toBe(
       "It stays a draft, done in Repo B.",
     );
-    expect(moveOutcomeWords({ isDraft: false, to: null, from: "Repo A" }, mFallback)).toBe(
+    expect(moveOutcomeWords({ isDraft: false, to: null, from: "Repo A" }, mSource)).toBe(
       "It will be done in the repository of that board and goes back to triage. Anything built for Repo A stays as history.",
     );
   });

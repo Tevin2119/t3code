@@ -1,6 +1,6 @@
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { DeliveryLinkedDestinationBoards, type LinkedHandoffOutcome } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -28,7 +28,11 @@ export function localMoveBoards(body: unknown) {
     : null;
 }
 
-export function linkedMoveNotice(result: LinkedHandoffOutcome, machine: string): string {
+export function linkedMoveNotice(
+  result: LinkedHandoffOutcome,
+  machine: string,
+  m: MessageResolver = mSource,
+): string {
   switch (result.outcome) {
     case "done":
       return m(msg("Task moved."));

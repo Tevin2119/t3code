@@ -224,7 +224,7 @@ describe("files", () => {
   });
 
   it("names what was pasted by what it is and when, and keeps a real name", () => {
-    // @effect-diagnostics-next-line globalDate:off -- pastedFileName names files by local wall-clock time.
+    // oxlint-disable-next-line effecttsgo/global-date -- pastedFileName names files by local wall-clock time.
     const at = new Date(2026, 8, 28, 14, 5, 9);
     expect(pastedFileName({ name: "image.png", type: "image/png" }, at)).toBe(
       "screenshot-20260928-140509.png",

@@ -648,6 +648,72 @@ describe("linked owner discovery", () => {
     },
   );
 
+  it.effect("only placement resolves one shared board by local repository and branch", () => {
+    const fake = linkedDiscoveryEngine();
+    const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
+    const other = { id: "other", repository: "repo", base: "master" };
+    const share = (base: string) => {
+      fake.replies = {
+        ...fake.replies,
+        "/api/delivery": {
+          ...inventory,
+          boards: [...inventory.boards, { ...other, base }, { ...other, id: "private" }],
+        },
+        "/api/linked/boards": {
+          boards: ["work", "other"].map((id) => ({
+            ...sharedBoard,
+            id,
+            counts: { tasks: 0, questions: 0, waitingOnYou: 0 },
+          })),
+        },
+      };
+    };
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const input = {
+        operation: "discover" as const,
+        board: "owner-id",
+        team: "development",
+        fresh: true,
+        preflight: true,
+      };
+      share("release");
+      const limited = yield* service
+        .readLinked(input, REPO, "master")
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            linkedScope("read-only"),
+          ),
+        );
+      expect(limited.preflight).toBe("blocked");
+      expect((yield* service.readLinked(input, REPO)).preflight).toBe("blocked");
+      const result = yield* service.readLinked(input, REPO, "master");
+      expect(result.preflight).toBe("ready");
+      expect(result.boards).toMatchObject([{ id: "work", branch: "master" }]);
+      expect((yield* service.readLinked(input, REPO, "unknown")).preflight).toBe("blocked");
+      expect((yield* service.readLinked(input, "/elsewhere", "master")).preflight).toBe("blocked");
+      expect(
+        (yield* service.readLinked({ ...input, team: "missing" }, REPO, "master")).preflight,
+      ).toBe("blocked");
+      fake.replies = {
+        ...fake.replies,
+        "/api/delivery?board=work": {
+          ...inventory,
+          boards: [{ id: "work", repository: "other-repo", base: "master" }],
+        },
+      };
+      expect((yield* service.readLinked(input, REPO, "master")).preflight).toBe("blocked");
+      share("master");
+      expect((yield* service.readLinked(input, REPO, "master")).diagnostics).toContain(
+        "ambiguous-board",
+      );
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, linkedScope("full-access")),
+      Effect.provide(layer(fake, { prefix: "linked-placement-", environment: discoveryProfile })),
+    );
+  });
+
   it.effect("filters private boards and hidden tasks from the entire observation", () => {
     const fake = linkedDiscoveryEngine();
     const inventory = decodeDiscoveryDelivery(fake.replies?.["/api/delivery"]);
@@ -2512,7 +2578,7 @@ it.effect.each([
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
           Layer.succeed(PeerMcpClient.PeerMcpClient, { call: mockPeers }),
           Layer.mock(PeerLinks.PeerLinks)({
-            enabled: Effect.succeed(true),
+            disabled: undefined,
             actingSessionId: () => Effect.succeed("caller-session"),
             challengeArrival: (sessionId) =>
               Effect.succeed(
@@ -2715,13 +2781,20 @@ describe("DeliveryService", () => {
         expect(result.diagnostics).toEqual(["invalid-request"]);
       }
       for (const board of ["work", "w%6Frk"]) {
-        const refused = yield* Effect.flip(
-          service.act({
-            path: `/api/boards/${board}/tasks`,
-            body: { title: "Bypass confirmation" },
-          }),
-        );
-        expect(refused.reason).toBe("refused");
+        for (const route of [
+          "tasks",
+          "trusted-tasks",
+          "trusted-delivery-tasks",
+          "trusted-thread",
+        ]) {
+          const refused = yield* Effect.flip(
+            service.act({
+              path: `/api/boards/${board}/${route}`,
+              body: { title: "Bypass confirmation" },
+            }),
+          );
+          expect(refused.reason).toBe("refused");
+        }
       }
       expect(fake.requests).toEqual([]);
     }).pipe(Effect.provide(layer(fake, { prefix: "discovery-cards-refused-" })));
@@ -3906,6 +3979,27 @@ describe("DeliveryService", () => {
     }).pipe(
       Effect.provide(
         layer(fake, { prefix: "discovery-caller-interruption-", environment: discoveryProfile }),
+      ),
+    );
+  });
+  it.effect("keeps discovery valid while the board renews its conversation heartbeat", () => {
+    const fake = discoveryEngine();
+    return Effect.gen(function* () {
+      const service = yield* DeliveryService.DeliveryService;
+      const path = "/api/tasks/task-fixture/board-thread/ack";
+      fake.replies = { ...fake.replies, [path]: {} };
+      fake.beforeRequest = (url) =>
+        url.pathname === "/api/teams"
+          ? service
+              .boardThreadAct({ method: "POST", path, body: {} })
+              .pipe(Effect.asVoid, Effect.orDie)
+          : Effect.void;
+      const result = yield* service.discover({ folder: REPO, fresh: true }, ordinaryCaller);
+      expect(result.diagnostics).not.toContain("configuration-changed");
+      expect(result.boards.map((board) => board.id)).toContain("work");
+    }).pipe(
+      Effect.provide(
+        layer(fake, { prefix: "discovery-heartbeat-", environment: discoveryProfile }),
       ),
     );
   });

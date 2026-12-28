@@ -74,6 +74,7 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["Gemini "],
     acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
+    nativeCommandsShadowSkills: true,
   },
   kiroClient,
   // Fork drivers share the same registry used by native web and mobile pickers.

@@ -6,7 +6,8 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, render } from "../../../test/render";
-import { FileThreadTaskDialogHost, ThreadFiledTasks } from "./FileThreadTask";
+import { useThreadTasks } from "./ThreadTaskLinks";
+import { FileThreadTaskAction, FileThreadTaskDialogHost, ThreadFiledTasks } from "./FileThreadTask";
 import { openFileThreadTaskDialog } from "./fileThreadTaskDialogState";
 
 const mock = vi.hoisted(() => ({
@@ -69,6 +70,16 @@ const filed = {
   origin: "thread:host/thread-1",
 };
 
+function Panel() {
+  const tasks = useThreadTasks(threadRef.environmentId, threadRef.threadId);
+  return (
+    <>
+      <ThreadFiledTasks threadRef={threadRef} tasks={tasks} />
+      <FileThreadTaskAction threadRef={threadRef} />
+    </>
+  );
+}
+
 beforeEach(() => {
   appAtomRegistry.reset();
   mock.file.mockReset();
@@ -85,7 +96,7 @@ it("files an edited draft written from the thread on the picked board", async ()
   });
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <ThreadFiledTasks threadRef={threadRef} />
+      <Panel />
       <FileThreadTaskDialogHost />
     </RegistryContext.Provider>,
   );
@@ -130,14 +141,14 @@ it("shows each task filed from the thread, linking to it, and keeps the dialog o
   });
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <ThreadFiledTasks threadRef={threadRef} />
+      <Panel />
       <FileThreadTaskDialogHost />
     </RegistryContext.Provider>,
   );
-  const row = screen.getByRole("button", { name: /Filed as task #1007/ });
+  const row = screen.getByRole("button", { name: /#1007 Make exports faster/ });
   await expect.element(row).toBeVisible();
   // Where the task stands on the board, beside its number.
-  expect(row.element().textContent).toBe("Filed as task #1007Draft");
+  expect(row.element().textContent).toBe("#1007 Make exports fasterDraft");
 
   // Filing it again with edits replays the same task: the dialog stays open and says the edits
   // were not saved, with no success toast.
@@ -165,7 +176,7 @@ it("keeps the dialog open and files nothing without the permission to", async ()
   mock.allowed = false;
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <ThreadFiledTasks threadRef={threadRef} />
+      <Panel />
       <FileThreadTaskDialogHost />
     </RegistryContext.Provider>,
   );
@@ -178,4 +189,31 @@ it("keeps the dialog open and files nothing without the permission to", async ()
     .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "File draft" })).toBeDisabled();
   expect(mock.file).not.toHaveBeenCalled();
+});
+
+it("opens previous work on the owning board even without filing rights", async () => {
+  mock.allowed = false;
+  mock.tasks = [
+    filed,
+    {
+      ...filed,
+      id: "task-42",
+      number: 42,
+      state: "closed",
+      lane: "completed",
+      title: "Previous change",
+    },
+  ];
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <Panel />
+    </RegistryContext.Provider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: /#1007 Make exports faster/ }))
+    .toBeVisible();
+  expect(document.querySelector("[data-thread-filed-task='task-42']")).toBeNull();
+  await screen.getByRole("button", { name: /Previous board tasks/ }).click();
+  await screen.getByRole("button", { name: /#42 Previous change/ }).click();
+  expect(screen.router?.state.location.search).toEqual({ environment: "host", task: "task-42" });
 });

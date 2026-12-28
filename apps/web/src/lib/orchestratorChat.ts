@@ -197,7 +197,7 @@ export function resolveOrchestratorRoster(input: {
         role: extra.role,
         included: true,
         modelSelection: extra.modelSelection ?? null,
-        access: extra.access ?? input.access ?? ("read-only" as const),
+        access: extra.access ?? input.access ?? ("full-access" as const),
         ownAccess: extra.access,
         // An added participant's model is always a person's own choice.
         picked: extra.modelSelection !== undefined,

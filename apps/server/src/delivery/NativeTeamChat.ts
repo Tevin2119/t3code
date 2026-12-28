@@ -400,7 +400,7 @@ export const make = Effect.gen(function* () {
           task.teamChat.stage !== "engine" &&
           task.teamChat.sourceRunId !== input.runId,
       );
-      // Read-only by default, held by its brief. Every participant runs in full access so its
+      // An explicit read-only seat follows its brief. Every participant runs in full access so its
       // harness never stops to ask: a declined request left reviewers unable to run checks.
       const accessOf = (seat: (typeof roster)[number]) => ({
         readOnly: deliveryParticipantAccess(lineup, seat.seat) === "read-only",
@@ -539,7 +539,7 @@ export const make = Effect.gen(function* () {
               yield* recordSkip(seat.seat, `${seat.seat}: provider is not installed.`);
               return undefined;
             }
-            const { readOnly, access } = accessOf(seat);
+            const { access } = accessOf(seat);
             const refused =
               runtimeModeProblem(snapshot.runtimeModes, access) ??
               (snapshot.supportedRuntimeModes?.includes(access) === false
@@ -548,9 +548,7 @@ export const make = Effect.gen(function* () {
             if (refused !== undefined) {
               yield* recordSkip(
                 seat.seat,
-                readOnly
-                  ? `${seat.seat} cannot be held to read-only: ${refused}`
-                  : `${seat.seat} cannot join with ${access} access: ${refused}`,
+                `${seat.seat} cannot join with ${access} access: ${refused}`,
               );
               return undefined;
             }

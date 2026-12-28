@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 
@@ -9,7 +9,7 @@ export type BoardTaskRequestItem = Extract<
 
 export function boardTaskRequestLabel(
   { draft, resolution }: BoardTaskRequestItem,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (resolution.status) {
     case "pending":
@@ -27,7 +27,7 @@ export function boardTaskRequestLabel(
   }
 }
 
-export function boardTaskAnswerError(failure: unknown, resolve: M = mFallback): string {
+export function boardTaskAnswerError(failure: unknown, resolve: M = mSource): string {
   return typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&

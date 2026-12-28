@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - credential fingerprints use a pure synchronous SHA-256 digest.
+// oxlint-disable effecttsgo/node-builtin-import -- credential fingerprints use a pure synchronous SHA-256 digest.
 /**
  * Z.AI (GLM) coding plan usage. The plan is reached through other harnesses
  * (Hermes, OpenCode), so this module only maps and fetches; each driver decides

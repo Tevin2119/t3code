@@ -1,6 +1,10 @@
 import * as NodeModule from "node:module";
 
-import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import {
+  createEnvironmentThreadDetailAtoms,
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@t3tools/client-runtime/state/threads";
 import {
   EnvironmentId,
   isListedThreadLineage,
@@ -9,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -22,8 +27,8 @@ import { makeRawThreadShell } from "../test-fixtures";
 const harness = vi.hoisted(() => ({
   route: { key: "thread", name: "Thread", params: {} as object },
   shell: null as unknown,
-  detail: null as unknown,
-  detailReads: [] as Array<readonly [string | null, string | null]>,
+  quietThreadAtom:
+    vi.fn<ReturnType<typeof createEnvironmentThreadDetailAtoms>["quietThreadAtom"]>(),
 }));
 
 vi.mock("@react-navigation/native", () => ({ useRoute: () => harness.route }));
@@ -32,10 +37,7 @@ vi.mock("./entities", () => ({
   useProject: () => null,
 }));
 vi.mock("./threads", () => ({
-  useEnvironmentThread: (environmentId: string | null, threadId: string | null) => {
-    harness.detailReads.push([environmentId, threadId]);
-    return environmentId === null ? EMPTY_ENVIRONMENT_THREAD_STATE : harness.detail;
-  },
+  environmentThreadDetails: { quietThreadAtom: harness.quietThreadAtom },
 }));
 vi.mock("./use-thread-outbox", () => ({ useThreadOutboxMessages: () => ({}) }));
 vi.mock("./use-remote-environment-registry", () => ({
@@ -120,7 +122,10 @@ function threadRouteParams(link: string) {
   return route.params ?? {};
 }
 
-function select() {
+function select(detail: EnvironmentThreadState) {
+  const state = Atom.make(AsyncResult.success(detail));
+  const details = createEnvironmentThreadDetailAtoms(() => state);
+  harness.quietThreadAtom.mockReset().mockImplementation(details.quietThreadAtom);
   let selection: ReturnType<typeof useThreadSelection> | null = null;
   function Probe() {
     const current = useThreadSelection();
@@ -154,10 +159,9 @@ it.each([
   expect(link).toBe("/threads/environment-1/board-task-thread");
   harness.route = { key: "thread", name: "Thread", params: threadRouteParams(link!) };
   harness.shell = c.row === null ? null : { ...c.row, environmentId };
-  harness.detail = c.detail === null ? live : { ...live, data: Option.some(c.detail) };
-  harness.detailReads = [];
+  const detail = c.detail === null ? live : { ...live, data: Option.some(c.detail) };
 
-  const { selectedThread } = select();
+  const { selectedThread } = select(detail);
 
   // The route screen shows the thread when the selection is the thread the route names.
   expect(selectedThread).not.toBeNull();
@@ -169,9 +173,11 @@ it.each([
   expect(isListedThreadLineage(selectedThread!.lineage)).toBe(false);
   expect(selectedThread!.archivedAt !== null).toBe(c.archived);
   // Without a row the thread's own detail is what opens it; with one the detail is not read here.
-  expect(harness.detailReads.at(-1)).toEqual(
-    c.row === null ? [environmentId, threadId] : [null, null],
-  );
+  if (c.row === null) {
+    expect(harness.quietThreadAtom).toHaveBeenCalledWith({ environmentId, threadId });
+  } else {
+    expect(harness.quietThreadAtom).not.toHaveBeenCalled();
+  }
 });
 
 it("has no thread to show when neither the shell nor the thread's detail knows the id", () => {
@@ -181,6 +187,7 @@ it("has no thread to show when neither the shell nor the thread's detail knows t
     params: threadRouteParams("/threads/environment-1/gone"),
   };
   harness.shell = null;
-  harness.detail = { ...EMPTY_ENVIRONMENT_THREAD_STATE, status: "deleted" as const };
-  expect(select().selectedThread).toBeNull();
+  expect(
+    select({ ...EMPTY_ENVIRONMENT_THREAD_STATE, status: "deleted" }).selectedThread,
+  ).toBeNull();
 });

@@ -194,17 +194,18 @@ export function useSavedKeyEngineControl(environmentId: EnvironmentId) {
   });
   return {
     usable: allowed && status.data != null && status.data.source !== "none",
-    run: async (input: DeliveryEngineControlInput): Promise<DeliveryActResult> => {
+    run: async (input: DeliveryEngineControlInput) => {
       const result = await run({ environmentId, input });
       return result._tag === "Failure"
         ? {
-            ok: false,
+            ok: false as const,
             status: null,
             why: deliveryFailureText(squashAtomCommandFailure(result)),
             problems: [],
           }
         : {
-            ok: true,
+            ok: true as const,
+            requests: result.value.requests,
             // The panel reads receipts in the engine's own shape; the server sent only these.
             body: {
               accepted: result.value.state === "accepted",

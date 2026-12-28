@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Captures load synchronously while the test file is collected.
+// oxlint-disable effecttsgo/node-builtin-import -- Captures load synchronously while the test file is collected.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -33,13 +34,13 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -121,12 +122,12 @@ const harness = Effect.fn("harness")(function* (
   },
 ) {
   const cwd = yield* checkpointWorkspace(name);
-  const sessions = new Map<string, Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>>();
-  const started: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
-  const queueOf = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+  const sessions = new Map<string, Queue.Queue<ProviderAdapter.ProviderAdapterEvent>>();
+  const started: Array<ProviderAdapter.ProviderAdapterTurnInput> = [];
+  const queueOf = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
     sessions.get(turn.providerThread.providerSessionId ?? "")!;
   const providerTurn = (
-    turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+    turn: ProviderAdapter.ProviderAdapterTurnInput,
     status: "running" | "completed" | "interrupted",
     now: DateTime.Utc,
   ) => ({
@@ -141,7 +142,7 @@ const harness = Effect.fn("harness")(function* (
     startedAt: now,
     completedAt: status === "running" ? null : now,
   });
-  const end = (turn: ProviderAdapter.ProviderAdapterV2TurnInput, status: "interrupted") =>
+  const end = (turn: ProviderAdapter.ProviderAdapterTurnInput, status: "interrupted") =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       yield* Queue.offer(queueOf(turn), {
@@ -162,7 +163,7 @@ const harness = Effect.fn("harness")(function* (
       });
     });
   /** The turn's answer, and its end. */
-  const answer = (turn: ProviderAdapter.ProviderAdapterV2TurnInput, text: string) =>
+  const answer = (turn: ProviderAdapter.ProviderAdapterTurnInput, text: string) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const id = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
@@ -207,17 +208,17 @@ const harness = Effect.fn("harness")(function* (
         threadDisposition: "reusable",
       });
     });
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         sessions.set(input.providerSessionId, events);
-        const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        const startTurn = (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
             yield* Queue.offer(events, {
@@ -238,7 +239,7 @@ const harness = Effect.fn("harness")(function* (
             status: "ready",
             cwd,
             model: runSelection.model,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -325,7 +326,7 @@ const execution = () =>
         getMessagesById: orchestrator.getMessagesById,
       } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       Effect.provideService(BoardTaskThreads.BoardTaskThreads, {
-        holdTask: () => Effect.succeed(true),
+        holdTask: (_taskId: string, threadId: ThreadId) => Effect.succeed(threadId === THREAD),
         heartbeatLive: () => Effect.succeed(false),
         yieldTasks: () => Effect.void,
       } as unknown as BoardTaskThreads.BoardTaskThreads["Service"]),
@@ -359,7 +360,7 @@ const execution = () =>
       Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
         getEnvironmentId: Effect.succeed(ENVIRONMENT),
       }),
-      Effect.provide(IdAllocator.layer),
+      Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
     );
   });
 

@@ -9,7 +9,6 @@ import { reworkOf, waitKindsOf } from "@t3tools/client-runtime/delivery/board-la
 import { taskDeploymentStatus } from "@t3tools/client-runtime/delivery/board-delivery";
 import {
   repeatKeys,
-  seatSettingsToSend,
   stepsCutByT3,
   TASK_PRIORITIES,
   targetLine,
@@ -24,7 +23,7 @@ import {
   PRIORITY_LABEL,
   tagsFromText,
 } from "@t3tools/client-runtime/delivery/delivery-board";
-import { harnessLabel, seatsChangedForTask } from "../../lib/deliverySeats";
+import { harnessLabel } from "../../lib/deliverySeats";
 import { taskConversation } from "@t3tools/client-runtime/delivery/task-conversation";
 import { parseBoardList, taskStageWords } from "@t3tools/client-runtime/delivery/task-detail";
 import { cn } from "../../lib/utils";
@@ -35,7 +34,6 @@ import {
   useMinuteClock,
   usePersonName,
   useSetTaskLinkedHidden,
-  withSeatChoice,
 } from "../../state/delivery";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { Badge } from "../ui/badge";
@@ -46,7 +44,7 @@ import { Switch } from "../ui/switch";
 import { useBoardTask, type BoardTask } from "./BoardTaskContext";
 import { ReworkCount, WaitKinds } from "./BoardLaneCards";
 import { SendLinkedTask } from "./LinkedTaskMoves";
-import { SeatSettingsPanel } from "./SeatSettingsPanel";
+import { TaskSeatSettings } from "./TaskSeatSettings";
 import { StepsCutByT3 } from "./StepsCutByT3";
 import { TaskDisclosure } from "./TaskDisclosure";
 import { TaskEngineLog } from "./TaskEngineLog";
@@ -382,7 +380,6 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   const [showRevisions, setShowRevisions] = useState(false);
   const [tags, setTags] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [problems, setProblems] = useState<ReadonlyArray<string>>([]);
   const closed = ["approved", "rejected", "closed"].includes(task.state);
   const flow = task.flows.find((item) => item.id === task.workflow) ?? null;
   const rework = reworkOf(card);
@@ -393,28 +390,6 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
   const boardShared = boards.find((item) => item.id === card.set)?.linkedVisibility === "shared";
   // The board triage thinks the task belongs on. Moving it there is in the header's menu.
   const suggested = task.suggestedBoard ?? card.suggestedBoard ?? null;
-  // What is set for the task, which the switches change.
-  const set = Object.fromEntries(task.settings.map((item) => [item.seat, item.set]));
-  // The seat choices last sent. Until a read of the task shows it changed since (its last change is
-  // later), a second switch builds on the first, instead of on a read from before it, a poll
-  // included, which would undo it.
-  const sentSeats = useRef<{ readonly updated: string; readonly set: typeof set } | null>(null);
-  const switchSeat = async (seat: string, choice: Record<string, string>) => {
-    setProblems([]);
-    const pending = sentSeats.current && task.updated <= sentSeats.current.updated;
-    const base = pending && sentSeats.current ? sentSeats.current.set : set;
-    const next = withSeatChoice(base, seat, choice);
-    sentSeats.current = {
-      updated: pending && sentSeats.current ? sentSeats.current.updated : task.updated,
-      set: next,
-    };
-    const result = await act(`/api/tasks/${task.id}/edit`, {
-      seats: seatSettingsToSend(task.settings, next),
-      by: person,
-    });
-    if (!result.ok) setProblems(result.problems.length > 0 ? result.problems : [result.why]);
-    board.refresh();
-  };
   const edit = async (patch: Record<string, unknown>) => {
     setProblem(null);
     const result = await act(`/api/tasks/${task.id}/edit`, { ...patch, by: person });
@@ -788,48 +763,7 @@ function TaskDetailsBody(props: { readonly board: BoardTask; readonly task: Task
 
       {closed ? null : (
         <TaskDisclosure title="Seat settings" defaultOpen={false}>
-          <div className="flex flex-col gap-2" data-task-seats>
-            <SeatSettingsPanel
-              environmentId={environmentId}
-              settings={task.settings.map((item) => ({ ...item, now: item.effective }))}
-              chosen={{}}
-              taking={flow?.seats}
-              switchesOnly
-              onChange={(seat, choice) =>
-                void switchSeat(seat, {
-                  ...set[seat],
-                  active: choice.active === "" || choice.active === undefined ? "" : choice.active,
-                })
-              }
-            />
-            {seatsChangedForTask(task.settings).length > 0 ? (
-              <div
-                className="rounded border border-border bg-muted/40 px-2 py-1.5 text-2xs"
-                data-task-seats-changed
-              >
-                <p className="font-medium">
-                  Changed for this task only. The team's own setting is as it was.
-                </p>
-                <ul className="list-disc pl-4 text-muted-foreground">
-                  {seatsChangedForTask(task.settings).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {problems.length > 0 ? (
-              <ul className="list-disc pl-5 text-2xs text-warning" data-delivery-problem>
-                {problems.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            ) : null}
-            <p className="text-2xs text-muted-foreground">
-              {task.workflow === "chat"
-                ? "A change counts from the next message on."
-                : "A run keeps the seats it started with. A change counts for the next run. A seat that is working when it is switched off is asked to stop."}
-            </p>
-          </div>
+          <TaskSeatSettings board={board} task={task} />
         </TaskDisclosure>
       )}
 

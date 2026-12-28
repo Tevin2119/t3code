@@ -30,8 +30,8 @@ const DeliveryLineupSettings = {
   critique: Schema.optional(Schema.Literals(["first", "always", "never"])),
   /** When a seat is limited. Absent means swap automatically. Read at the start of each turn. */
   limitedSeat: Schema.optional(DeliveryLimitedSeatPolicy),
-  /** The access participants run with. Absent means read-only: what would change something is declined. */
-  access: Schema.optional(Schema.Literals(["approval-required", "full-access"])),
+  /** The access participants run with. Omitted access defaults to full access. */
+  access: Schema.optional(Schema.Literals(["read-only", "approval-required", "full-access"])),
   /** The team participants take their roles from, when the conversation itself is bound to none. */
   team: Schema.optional(TrimmedNonEmptyString),
 };

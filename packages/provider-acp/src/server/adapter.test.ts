@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { EnvironmentId, McpServerName, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 
+import * as DeliveryThreadSession from "@t3tools/provider-core/server/deliveryThreadSession";
+
 import { acpMcpContext, acpUnnamedTextEndsInsideCode } from "./adapter.ts";
 
 describe("acpMcpContext", () => {
@@ -50,6 +52,68 @@ describe("acpMcpContext", () => {
       type: "http",
       url: `${endpoint}/up/notes`,
     });
+  });
+
+  it("gives a team's servers absolute commands and names each server once", () => {
+    const threadId = ThreadId.make("team-thread");
+    DeliveryThreadSession.setDeliveryThreadSession({
+      threadId,
+      team: "ui-refinement",
+      role: "maintainer",
+      configuration: "qualified",
+      instructions: "",
+      servers: {
+        browser: { command: "docker", args: ["run"], env: {} },
+        boardui: { command: "npx", args: ["boardui"], env: { MODE: "team" } },
+      },
+    });
+    try {
+      const context = acpMcpContext(
+        {
+          environmentId: EnvironmentId.make("environment"),
+          threadId,
+          providerSessionId: "session",
+          providerInstanceId: ProviderInstanceId.make("hermes"),
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "Bearer session",
+          browserToolsAvailable: false,
+          tools: {
+            servers: [
+              {
+                name: McpServerName.make("boardui"),
+                transport: { type: "stdio", command: "npx", args: ["user-boardui"], env: [] },
+              },
+              {
+                name: McpServerName.make("notes"),
+                transport: { type: "stdio", command: "notes", args: [], env: [] },
+              },
+            ],
+            disabledSkills: [],
+            fingerprint: "",
+          },
+        },
+        { command: "/usr/bin/t3", entrypoint: undefined },
+        false,
+        undefined,
+        threadId,
+        undefined,
+        (_server, command) => `/abs/${command}`,
+      );
+      const names = context.servers.map((server) => server.name);
+      // Hermes refuses a list that names a server twice; the team's own copy is kept.
+      expect(names.filter((name) => name === "boardui")).toHaveLength(1);
+      expect(names).toEqual(expect.arrayContaining(["browser", "boardui", "t3-code", "notes"]));
+      // DeepSeek refuses a bare command such as `docker`.
+      expect(context.servers.find((server) => server.name === "browser")).toMatchObject({
+        command: "/abs/docker",
+      });
+      expect(context.servers.find((server) => server.name === "boardui")).toMatchObject({
+        command: "/abs/npx",
+        args: ["boardui"],
+      });
+    } finally {
+      DeliveryThreadSession.clearDeliveryThreadSession(threadId);
+    }
   });
 });
 

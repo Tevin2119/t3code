@@ -30,11 +30,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const SANDBOX = "Codex runs this mode inside its sandbox, which cannot start here: no bwrap.";
 // What codexRuntimeModes reports while the sandbox cannot start: Full access only.
 const codexWithoutSandbox = {

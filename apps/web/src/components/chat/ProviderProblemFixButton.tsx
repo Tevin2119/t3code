@@ -6,12 +6,11 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { WrenchIcon } from "lucide-react";
 import { useState } from "react";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { m } from "../../i18n/messages";
 import {
   buildProviderProblemPrompt,
   type ProviderProblem,
@@ -34,6 +33,7 @@ export function ProviderProblemFixButton(props: {
   readonly problem: ProviderProblem;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const newThread = useNewThreadHandler();
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const [opening, setOpening] = useState(false);
@@ -51,8 +51,8 @@ export function ProviderProblemFixButton(props: {
     if (opened === null) {
       toastManager.add({
         type: "error",
-        title: m(msg("Could not open a thread")),
-        description: m(msg("Try again from the project, or open a thread first.")),
+        title: messages(msg("Could not open a thread")),
+        description: messages(msg("Try again from the project, or open a thread first.")),
       });
       return;
     }
@@ -74,8 +74,8 @@ export function ProviderProblemFixButton(props: {
     }
     toastManager.add({
       type: "success",
-      title: m(msg("Opened a thread to fix it")),
-      description: m(msg("The problem is in the composer. Read it over, then send.")),
+      title: messages(msg("Opened a thread to fix it")),
+      description: messages(msg("The problem is in the composer. Read it over, then send.")),
     });
   };
 

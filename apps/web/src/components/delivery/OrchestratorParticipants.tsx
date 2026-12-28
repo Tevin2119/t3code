@@ -498,9 +498,8 @@ export function OrchestratorParticipants(props: {
           items={ACCESS_LEVELS}
           value={defaultAccess.value}
           onValueChange={(next) => {
-            if (next === "approval-required" || next === "full-access")
+            if (next === "read-only" || next === "approval-required" || next === "full-access")
               props.onChange({ access: next });
-            else if (next === "read-only") props.onChange({ access: undefined });
           }}
         >
           <GlyphButton

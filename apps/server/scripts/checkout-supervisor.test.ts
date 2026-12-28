@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - drives the launcher with fake processes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- drives the launcher with fake processes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
@@ -756,8 +756,8 @@ describe("checkout supervisor child commands", () => {
   });
 
   it("puts the supervisor's own Node first on the build's PATH, keeping Windows' Path key", () => {
-    const env = withOwnNodeFirst({ Path: "C:\system" }, "C:\node26");
-    expect(env.Path?.startsWith("C:\node26")).toBe(true);
+    const env = withOwnNodeFirst({ Path: "C:\\system" }, "C:\\node26");
+    expect(env.Path?.startsWith("C:\\node26")).toBe(true);
     expect(env.PATH).toBeUndefined();
   });
 });

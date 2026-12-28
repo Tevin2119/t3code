@@ -41,7 +41,15 @@ export const makeDeliveryPreviews = Effect.fn("DeliveryPreviews.make")(function*
     return held.snapshot;
   });
 
-  return { preview, confirmed };
+  const pending = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    return Array.from(previews, ([id, { snapshot, expires }]) => ({
+      id,
+      snapshot,
+      expires,
+    })).filter(({ expires }) => expires > now);
+  });
+  return { preview, confirmed, pending };
 });
 
 /**

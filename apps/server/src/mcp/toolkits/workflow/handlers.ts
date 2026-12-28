@@ -125,18 +125,23 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
           };
         }
         if (input.action === "list") {
+          const paged = input.limit !== undefined || input.before !== undefined;
+          const limit = input.limit ?? 500;
           const runs = yield* workflows
             .list({
               ...(input.status === undefined ? {} : { status: input.status }),
               ...(input.tag === undefined ? {} : { tag: input.tag }),
               ...(input.subject === undefined ? {} : { subject: input.subject }),
+              // One more than asked, to tell whether more follow.
+              ...(paged ? { limit: limit + 1 } : {}),
+              ...(input.before === undefined ? {} : { before: input.before }),
             })
             .pipe(Effect.mapError(refused));
-          return {
-            runs: linked
-              ? yield* Effect.filter(runs, (run) => controlsRun(workflows, scope, run.runId))
-              : runs,
-          };
+          const page = paged ? runs.slice(0, limit) : runs;
+          const visible = linked
+            ? yield* Effect.filter(page, (run) => controlsRun(workflows, scope, run.runId))
+            : page;
+          return paged ? { runs: visible, more: runs.length > limit } : { runs: visible };
         }
         const runId = yield* required(input.runId, "runId");
         return yield* readRun(workflows, scope, runId);

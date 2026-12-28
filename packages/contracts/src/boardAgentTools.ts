@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { BoardTaskBoardId } from "./boardThreadTasks.ts";
+import { DeliveryBoardLinkedVisibility } from "./linkedDelivery.ts";
 import { DeliveryReleaseChannel } from "./delivery.ts";
 
 /**
@@ -27,6 +28,7 @@ export const BoardAgentBoard = Schema.Struct({
   icon: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
   base: Schema.NullOr(Schema.String),
+  linkedVisibility: Schema.optional(DeliveryBoardLinkedVisibility.fields.linkedVisibility),
   /** Deployment-linked, or bound to a protected repository: changing it needs `force`. */
   protected: Schema.Boolean,
 });
@@ -86,7 +88,7 @@ export type BoardAgentTaskFilter = typeof BoardAgentTaskFilter.Type;
 
 /** `delivery_board`. */
 export const BoardAgentBoardToolInput = Schema.Struct({
-  action: Schema.Literals(["list", "create", "edit", "remove"]),
+  action: Schema.Literals(["list", "create", "edit", "remove", "share", "unshare"]),
   board: Schema.optional(BoardTaskBoardId),
   title: Schema.optional(NonBlank),
   repository: Schema.optional(Id),
@@ -103,7 +105,7 @@ export const BoardAgentBoardToolResult = Schema.Struct({
   repositories: Schema.optional(Schema.Array(BoardAgentRepository)),
   /** For remove: the board's tasks, kept on no board. */
   tasks: Schema.optional(Schema.Array(Schema.String)),
-  /** Set on a remove's dry run; nothing was removed yet. */
+  /** Set on a dry run. No change has been made. */
   dryRunToken: Schema.optional(Schema.String),
   /** On a dry run: what to do with it. */
   next: Schema.optional(Schema.String),
@@ -123,10 +125,22 @@ export const BoardAgentTaskToolInput = Schema.Struct({
     "resume",
     "retry",
     "deliver",
+    "set-seat",
+    "instruct",
+    "recover",
+    "revise",
     "repair-qa",
   ]),
   task: Id,
   seat: Schema.optional(Id),
+  choice: Schema.optional(
+    Schema.Struct({
+      active: Schema.optional(Schema.Literals(["on", "off"])),
+      harness: Schema.optional(NonBlank),
+      model: Schema.optional(NonBlank),
+      reasoning: Schema.optional(NonBlank),
+    }),
+  ),
   by: Schema.optional(NonBlank),
   title: Schema.optional(NonBlank),
   body: Schema.optional(NonBlank),
@@ -141,7 +155,24 @@ export const BoardAgentTaskToolInput = Schema.Struct({
 });
 export type BoardAgentTaskToolInput = typeof BoardAgentTaskToolInput.Type;
 
+export const BoardTaskSeatSummary = Schema.Struct({
+  seat: Schema.String,
+  effective: Schema.Struct({
+    active: Schema.Literals(["on", "off"]),
+    harness: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    reasoning: Schema.NullOr(Schema.String),
+  }),
+});
+export const BoardTaskPartSummary = Schema.Struct({
+  id: Schema.String,
+  number: Schema.Number,
+  title: Schema.String,
+  state: Schema.String,
+});
 export const BoardAgentTaskToolResult = Schema.Struct({
+  settings: Schema.optional(Schema.Array(BoardTaskSeatSummary)),
+  parts: Schema.optional(Schema.Array(BoardTaskPartSummary)),
   ...BoardAgentTask.fields,
   /** Set on a task action's dry run; nothing was changed yet. */
   dryRunToken: Schema.optional(Schema.String),
@@ -207,7 +238,14 @@ const ServeFields = {
  * update, an engine update and a board's execution mode preview first and act on a confirm.
  */
 export const DeliveryEngineLifecycleInput = Schema.Struct({
-  action: Schema.Literals(["stop", "restart", "t3-update", "engine-update", "execution"]),
+  action: Schema.Literals([
+    "request-stop",
+    "stop",
+    "restart",
+    "t3-update",
+    "engine-update",
+    "execution",
+  ]),
   ...ServeFields,
 });
 export type DeliveryEngineLifecycleInput = typeof DeliveryEngineLifecycleInput.Type;
@@ -243,7 +281,17 @@ export type DeliveryServeResult = typeof DeliveryServeResult.Type;
  * server. The key never reaches the client, and refusals come back as fixed text.
  */
 export const DeliveryEngineControlInput = Schema.Struct({
-  action: Schema.Literals(["stop", "restart", "update", "later", "channel"]),
+  action: Schema.Literals([
+    "stop",
+    "restart",
+    "update",
+    "later",
+    "channel",
+    "list-stop-requests",
+    "approve-stop",
+    "dismiss-stop",
+  ]),
+  requestId: Schema.optional(Schema.String),
   commit: Schema.optional(Schema.String),
   channel: Schema.optional(DeliveryReleaseChannel),
 });
@@ -257,6 +305,11 @@ export type DeliveryEngineControlInput = typeof DeliveryEngineControlInput.Type;
 export const DeliveryEngineControlResult = Schema.Struct({
   ok: Schema.Literal(true),
   action: DeliveryEngineControlInput.fields.action,
+  requests: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ id: Schema.String, label: Schema.String, expires: Schema.Number }),
+    ),
+  ),
   state: Schema.Literals(["accepted", "done"]),
   id: Schema.NullOr(Schema.String),
   commit: Schema.NullOr(Schema.String),

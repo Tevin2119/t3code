@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isReservedBoardTaskBoard, type ScopedThreadRef } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { SquareKanbanIcon, SquarePlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -11,7 +12,9 @@ import { fileThreadTaskDialogAtom, openFileThreadTaskDialog } from "./fileThread
 import { useDeliveryEnabled, useDeliveryRead, useFileThreadTask } from "../../state/delivery";
 import { useThreadProjection, useThreadShell } from "../../state/entities";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
-import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { ThreadLineageGroup } from "../chat/ThreadRelationshipsControl";
+import { boardTaskIsDone } from "@t3tools/client-runtime/board-task-in-play";
+import type { DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -30,7 +33,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
-import { taskStandsIn, useThreadTasks, useThreadTasksRead } from "./ThreadTaskLinks";
+import { taskStandsIn, useThreadTasksRead } from "./ThreadTaskLinks";
 
 export function FileThreadTaskDialogHost() {
   const threadRef = useAtomValue(fileThreadTaskDialogAtom);
@@ -240,62 +243,72 @@ function FileThreadTaskDialog({
   );
 }
 
-/**
- * The details panel's board rows for a plain thread: each task filed from it, linking to that
- * task, then the action that files one. A discarded draft leaves the list, so it can be filed again.
- */
-export function ThreadFiledTasks({ threadRef }: { threadRef: ScopedThreadRef }) {
+/** The board route opens the bound conversation and also works before a draft has a thread. */
+export function ThreadFiledTasks({
+  threadRef,
+  tasks,
+}: {
+  threadRef: ScopedThreadRef;
+  tasks: ReadonlyArray<DeliveryCard>;
+}) {
+  const gt = useGT();
   const navigate = useNavigate();
-  const tasks = useThreadTasks(threadRef.environmentId, threadRef.threadId);
-  const { allowed } = useFileThreadTask(threadRef.environmentId);
   return (
-    <ThreadDetailsSection
-      headingId="thread-details-board-heading"
-      title="Board"
-      showHeading={false}
-    >
-      <div className="flex flex-col" data-thread-filed-tasks>
-        <ul className="m-0 flex list-none flex-col p-0">
-          {tasks.map((task) => (
-            <li key={task.id}>
-              <ThreadDetailsControl
-                size="sm"
-                variant="ghost"
-                part="row"
-                onClick={() =>
-                  void navigate({
-                    to: "/board",
-                    search: { environment: threadRef.environmentId, task: task.id },
-                  })
-                }
-                data-thread-filed-task={task.id}
-              >
-                <SquareKanbanIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-                  Filed as task #{task.number}
-                </span>
-                <span className="text-2xs font-normal text-muted-foreground">
-                  {taskStandsIn(task)}
-                </span>
-              </ThreadDetailsControl>
-            </li>
-          ))}
-        </ul>
-        {allowed ? (
-          <ThreadDetailsControl
-            size="sm"
-            variant="ghost"
-            part="row"
-            onClick={() => openFileThreadTaskDialog(threadRef)}
-            data-file-thread-task
-          >
-            <SquarePlusIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-              File a task from this thread
-            </span>
-          </ThreadDetailsControl>
-        ) : null}
-      </div>
-    </ThreadDetailsSection>
+    <div data-thread-filed-tasks>
+      {[false, true].map((done) => (
+        <ThreadLineageGroup
+          key={JSON.stringify([threadRef.environmentId, threadRef.threadId, done])}
+          label={done ? gt`Previous board tasks` : gt`Board tasks`}
+          rows={tasks.filter((task) => boardTaskIsDone(task) === done)}
+          expanded={!done}
+        >
+          {(rows) =>
+            rows.map((task) => (
+              <li key={task.id}>
+                <ThreadDetailsControl
+                  size="sm"
+                  variant="ghost"
+                  part="row"
+                  onClick={() =>
+                    void navigate({
+                      to: "/board",
+                      search: { environment: threadRef.environmentId, task: task.id },
+                    })
+                  }
+                  title={task.title}
+                  data-thread-filed-task={task.id}
+                >
+                  <SquareKanbanIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+                    #{task.number} {task.title}
+                  </span>
+                  <span className="text-2xs font-normal text-muted-foreground">
+                    {taskStandsIn(task)}
+                  </span>
+                </ThreadDetailsControl>
+              </li>
+            ))
+          }
+        </ThreadLineageGroup>
+      ))}
+    </div>
   );
+}
+
+export function FileThreadTaskAction({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const { allowed } = useFileThreadTask(threadRef.environmentId);
+  return allowed ? (
+    <ThreadDetailsControl
+      size="sm"
+      variant="ghost"
+      part="row"
+      onClick={() => openFileThreadTaskDialog(threadRef)}
+      data-file-thread-task
+    >
+      <SquarePlusIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+      <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
+        File a task from this thread
+      </span>
+    </ThreadDetailsControl>
+  ) : null;
 }
