@@ -1,4 +1,8 @@
 // Periodic discovery uses short CLI probes without starting the ACP agent.
+// oxlint-disable effecttsgo/node-builtin-import -- the compile cache sits beside T3's own, named synchronously.
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import type {
   CustomModelSetting,
   KimiSettings,
@@ -27,7 +31,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { KIMI_DEFAULT_MODEL_SLUG } from "./acp/KimiAcpSupport.ts";
 import {
-  AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
   isCommandMissingCause,
@@ -77,7 +80,8 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   ],
 });
 
-const VERSION_PROBE_TIMEOUT_MS = 10_000;
+// Kimi loads a 25 MB script even for its version, which passes 10 seconds on a busy machine.
+const KIMI_PROBE_TIMEOUT = "25 seconds";
 const MAX_CATALOG_OUTPUT_CHARS = 8 * 1024 * 1024;
 
 /**
@@ -233,6 +237,12 @@ function buildKimiProvider(input: Parameters<typeof buildServerProvider>[0]): Se
   };
 }
 
+/** Status checks keep Kimi's compiled script, which about halves its start. */
+const kimiProbeEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  NODE_COMPILE_CACHE: NodePath.join(NodeOS.tmpdir(), "t3code", "compile-cache"),
+  ...environment,
+});
+
 const runKimiCliCommand = Effect.fn("runKimiCliCommand")(function* (
   kimiSettings: KimiSettings,
   args: ReadonlyArray<string>,
@@ -243,7 +253,7 @@ const runKimiCliCommand = Effect.fn("runKimiCliCommand")(function* (
   return yield* spawnAndCollect(
     command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
+      env: kimiProbeEnvironment(environment),
       shell: spawnCommand.shell,
     }),
   );
@@ -272,7 +282,7 @@ const readKimiProviderCatalog = Effect.fn("readKimiProviderCatalog")(function* (
   const run = Effect.gen(function* () {
     const child = yield* spawner.spawn(
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: environment,
+        env: kimiProbeEnvironment(environment),
         shell: spawnCommand.shell,
         forceKillAfter: "1 second",
       }),
@@ -327,7 +337,7 @@ export const probeKimiAuthenticated = Effect.fn("probeKimiAuthenticated")(functi
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
   const result = yield* readKimiProviderCatalog(kimiSettings, environment).pipe(
-    Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(KIMI_PROBE_TIMEOUT),
     Effect.result,
   );
   if (Result.isFailure(result) || Option.isNone(result.success)) return false;
@@ -384,7 +394,7 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
   }
 
   const versionResult = yield* runKimiCliCommand(kimiSettings, ["--version"], environment).pipe(
-    Effect.timeoutOption(VERSION_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(KIMI_PROBE_TIMEOUT),
     Effect.result,
   );
 
@@ -448,7 +458,7 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
   // `kimi provider list --json` reports credentials and the model catalog
   // without starting the agent.
   const catalogResult = yield* readKimiProviderCatalog(kimiSettings, environment).pipe(
-    Effect.timeoutOption(AUTH_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(KIMI_PROBE_TIMEOUT),
     Effect.result,
   );
   const catalog =

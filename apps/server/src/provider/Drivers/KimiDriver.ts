@@ -187,6 +187,8 @@ export const KimiDriver: ProviderDriver<KimiSettings, KimiDriverEnv, KimiUsageRe
       initialSnapshot: (settings) =>
         buildInitialKimiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
+      // A check that ran out of time says nothing about Kimi; do not leave it unavailable for long.
+      retryCheckSoon: (checked) => checked.installed && checked.status === "error",
       enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
