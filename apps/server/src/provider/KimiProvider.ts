@@ -11,10 +11,14 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -245,11 +249,15 @@ const runKimiCliCommand = Effect.fn("runKimiCliCommand")(function* (
   );
 });
 
+/** How long a status check waits for Kimi to exit once the catalog is in. */
+const CATALOG_EXIT_WAIT = "3 seconds";
+/** When a Kimi that never exits is stopped. */
+const CATALOG_PROCESS_LIMIT = "30 seconds";
+
 /**
- * Run `kimi provider list --json` and return the catalog as soon as the whole document has
- * arrived. Kimi 2.7 prints it at once and then idles for seconds before it exits, often past
- * the probe timeout; leaving the scope stops the process. Undefined when no catalog came, such
- * as help or error text from a failed run.
+ * Kimi prints the catalog first, then renews an expiring login. Stopping it there loses the
+ * single-use refresh token and signs the account out, so it is left to exit by itself. Kimi 2.7
+ * can idle for longer than the probe allows; the check then goes on without it.
  */
 const readKimiProviderCatalog = Effect.fn("readKimiProviderCatalog")(function* (
   kimiSettings: KimiSettings,
@@ -260,26 +268,43 @@ const readKimiProviderCatalog = Effect.fn("readKimiProviderCatalog")(function* (
     env: environment,
   });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(
-    ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
-      shell: spawnCommand.shell,
-      forceKillAfter: "1 second",
-    }),
-  );
-  const catalog = yield* child.stdout.pipe(
-    Stream.decodeText(),
-    Stream.scan(
-      () => "",
-      (text, chunk) => text + chunk,
+  const found = yield* Deferred.make<Option.Option<KimiCatalog>, PlatformError.PlatformError>();
+  const run = Effect.gen(function* () {
+    const child = yield* spawner.spawn(
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        env: environment,
+        shell: spawnCommand.shell,
+        forceKillAfter: "1 second",
+      }),
+    );
+    const catalog = yield* child.stdout.pipe(
+      Stream.decodeText(),
+      Stream.scan(
+        () => "",
+        (text, chunk) => text + chunk,
+      ),
+      Stream.takeWhile((text) => text.length <= MAX_CATALOG_OUTPUT_CHARS),
+      Stream.map(parseKimiProviderCatalog),
+      Stream.filter(Predicate.isNotUndefined),
+      Stream.runHead,
+    );
+    yield* Deferred.succeed(found, catalog);
+    yield* child.exitCode;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(CATALOG_PROCESS_LIMIT),
+    Effect.asVoid,
+    Effect.onExit((exit) =>
+      Exit.isFailure(exit)
+        ? Deferred.failCause(found, exit.cause)
+        : Deferred.succeed(found, Option.none()),
     ),
-    Stream.takeWhile((text) => text.length <= MAX_CATALOG_OUTPUT_CHARS),
-    Stream.map(parseKimiProviderCatalog),
-    Stream.filter(Predicate.isNotUndefined),
-    Stream.runHead,
   );
+  const process = yield* Effect.forkDetach(run);
+  const catalog = yield* Deferred.await(found);
+  yield* Fiber.await(process).pipe(Effect.timeoutOption(CATALOG_EXIT_WAIT));
   return Option.getOrUndefined(catalog);
-}, Effect.scoped);
+});
 
 function kimiModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting>,
