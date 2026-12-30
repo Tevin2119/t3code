@@ -454,7 +454,7 @@ export const checkKimiProviderStatus = Effect.fn("checkKimiProviderStatus")(func
   );
   const auth = yield* withSavedLogin(catalog.auth, environment);
   const authenticated = auth.status === "authenticated";
-  return buildServerProvider({
+  return buildKimiProvider({
     presentation: KIMI_PRESENTATION,
     enabled: kimiSettings.enabled,
     checkedAt,

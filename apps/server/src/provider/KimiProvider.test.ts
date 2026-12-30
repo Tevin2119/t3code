@@ -5,12 +5,14 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KimiSettings } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
+  checkKimiProviderStatus,
   parseKimiProviderCatalog,
   probeKimiAuthenticated,
   readKimiSavedLogin,
@@ -145,6 +147,33 @@ it.effect("reads an emptied saved login as signed out without starting Kimi", ()
 
     NodeFS.writeFileSync(file, "not json");
     expect(yield* readKimiSavedLogin(environment)).toEqual(Option.none());
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("offers sign-in when the status check finds the login signed out", () =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-sign-in-"));
+    // The npm package is a script behind a shim; on Windows a shebang file can't be spawned.
+    const script = NodePath.join(dir, "kimi.mjs");
+    NodeFS.writeFileSync(
+      script,
+      `process.stdout.write(process.argv.includes("--version") ? "2.11.1\\n" : ${JSON.stringify(SIGNED_IN_OUTPUT)});\n`,
+    );
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const binaryPath = NodePath.join(dir, windows ? "kimi.cmd" : "kimi");
+    NodeFS.writeFileSync(
+      binaryPath,
+      windows
+        ? `@"${process.execPath}" "${script}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const settings = decodeKimiSettings({ enabled: true, binaryPath });
+    const environment = { ...process.env, KIMI_CODE_HOME: dir };
+    const snapshot = yield* checkKimiProviderStatus(settings, environment);
+    expect(snapshot.auth.status).toBe("unauthenticated");
+    expect(snapshot.setup).toEqual({ canAuthenticate: true, canInstall: false });
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
