@@ -5,18 +5,36 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { KimiSettings } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
+  checkKimiProviderStatus,
   parseKimiProviderCatalog,
   probeKimiAuthenticated,
   readKimiSavedLogin,
 } from "./KimiProvider.ts";
 
 const decodeKimiSettings = Schema.decodeSync(KimiSettings);
+
+/** A fake `kimi` that runs `script`. A shim starts it, since Windows cannot spawn a shebang file. */
+const writeFakeKimi = Effect.fn("writeFakeKimi")(function* (dir: string, script: string) {
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const source = NodePath.join(dir, "kimi.mjs");
+  const binaryPath = NodePath.join(dir, windows ? "kimi.cmd" : "kimi");
+  NodeFS.writeFileSync(source, script);
+  NodeFS.writeFileSync(
+    binaryPath,
+    windows
+      ? `@"${process.execPath}" "${source}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${source}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  return binaryPath;
+});
 
 // Captured verbatim from `kimi provider list --json` on Kimi Code CLI 0.42.0.
 const SIGNED_IN_OUTPUT = JSON.stringify({
@@ -97,15 +115,14 @@ it("skips a banner line printed before the JSON document", () => {
   expect(catalog?.auth.status).toBe("authenticated");
 });
 
-it.effect("reads the catalog Kimi 2.7 prints without waiting for the process to exit", () =>
+it.live("reads the catalog Kimi 2.7 prints without waiting for the process to exit", () =>
   Effect.gen(function* () {
     // Kimi 2.7 prints the catalog at once and then idles before it exits, past the probe timeout.
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-linger-"));
-    const binaryPath = NodePath.join(dir, "kimi");
-    NodeFS.writeFileSync(
-      binaryPath,
-      `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(SIGNED_IN_OUTPUT)});\nsetTimeout(() => {}, 600_000);\n`,
-      { mode: 0o755 },
+    const exited = NodePath.join(dir, "exited");
+    const binaryPath = yield* writeFakeKimi(
+      dir,
+      `import fs from "node:fs";\nprocess.stdout.write(${JSON.stringify(SIGNED_IN_OUTPUT)});\nsetTimeout(() => fs.existsSync(${JSON.stringify(dir)}) && fs.writeFileSync(${JSON.stringify(exited)}, ""), 15_000);\n`,
     );
     const settings = decodeKimiSettings({ binaryPath });
     const credentials = NodePath.join(dir, "credentials");
@@ -119,6 +136,7 @@ it.effect("reads the catalog Kimi 2.7 prints without waiting for the process to 
 
     saveLogin("token");
     expect(yield* probeKimiAuthenticated(settings, environment)).toBe(true);
+    expect(NodeFS.existsSync(exited)).toBe(false);
     // A failed refresh empties the saved login while `provider list` still names the account.
     saveLogin("");
     expect(yield* probeKimiAuthenticated(settings, environment)).toBe(false);
@@ -145,6 +163,42 @@ it.effect("reads an emptied saved login as signed out without starting Kimi", ()
 
     NodeFS.writeFileSync(file, "not json");
     expect(yield* readKimiSavedLogin(environment)).toEqual(Option.none());
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("offers sign-in when the status check finds the login signed out", () =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-sign-in-"));
+    const binaryPath = yield* writeFakeKimi(
+      dir,
+      `process.stdout.write(process.argv.includes("--version") ? "2.11.1\\n" : ${JSON.stringify(SIGNED_IN_OUTPUT)});\n`,
+    );
+    const settings = decodeKimiSettings({ enabled: true, binaryPath });
+    const environment = { ...process.env, KIMI_CODE_HOME: dir };
+    const snapshot = yield* checkKimiProviderStatus(settings, environment);
+    expect(snapshot.auth.status).toBe("unauthenticated");
+    expect(snapshot.setup).toEqual({ canAuthenticate: true, canInstall: false });
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("lets Kimi save a login it renews after printing the catalog", () =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-renewal-"));
+    const file = NodePath.join(dir, "credentials", "kimi-code.json");
+    NodeFS.mkdirSync(NodePath.dirname(file));
+    NodeFS.writeFileSync(file, JSON.stringify({ access_token: "old", refresh_token: "old" }));
+    const renewed = JSON.stringify({ access_token: "new", refresh_token: "new" });
+    const binaryPath = yield* writeFakeKimi(
+      dir,
+      `import fs from "node:fs";\nprocess.stdout.write(${JSON.stringify(SIGNED_IN_OUTPUT)});\nsetTimeout(() => fs.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(renewed)}), 600);\n`,
+    );
+    const environment = { ...process.env, KIMI_CODE_HOME: dir };
+    expect(yield* probeKimiAuthenticated(decodeKimiSettings({ binaryPath }), environment)).toBe(
+      true,
+    );
+    expect(NodeFS.readFileSync(file, "utf8")).toBe(renewed);
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
