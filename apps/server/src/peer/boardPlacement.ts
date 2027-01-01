@@ -51,8 +51,9 @@ const decodeTask = Schema.decodeUnknownOption(
 const refuse = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
-// The desktop owner, never the agent, chooses which links may take automatic work.
-// A headless or older server has no desktop settings to rely on.
+// Web clients keep their own preferences. Only a host-owned file can opt a
+// server into placement, and only explicitly weighted peers are eligible.
+export const SERVER_BOARD_SETTINGS = "board-placement.json";
 export const makeBoardPlacement = Effect.gen(function* () {
   const git = Option.getOrUndefined(yield* Effect.serviceOption(Git.GitVcsDriver));
   const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
@@ -81,13 +82,14 @@ export const makeBoardPlacement = Effect.gen(function* () {
       scope.client ||
       McpInvocationContext.isLinkedDeliveryCaller(scope) ||
       !scope.capabilities.has("orchestration") ||
-      config?.mode !== "desktop" ||
+      !config ||
+      (config.mode !== "desktop" && config.mode !== "web") ||
       !fs ||
       !paths ||
       !delivery
     )
       return yield* refuse(
-        "Use a local desktop board thread with delivery and linked environments enabled.",
+        "Use a local board thread with delivery and linked environments enabled.",
       );
     if (
       (input.role !== "review" && input.role !== "test") ||
@@ -99,14 +101,20 @@ export const makeBoardPlacement = Effect.gen(function* () {
       return yield* refuse(
         "Choose review or test. Omit shared isolation, project, environment and clientRequestId.",
       );
-    const preferences = yield* fs
-      .readFileString(paths.join(config.stateDir, CLIENT_SETTINGS_FILE_NAME))
-      .pipe(
-        Effect.flatMap(decodeClientSettingsJson),
-        Effect.orElseSucceed(() => null),
-      );
+    const desktop = config.mode === "desktop";
+    const file = desktop ? CLIENT_SETTINGS_FILE_NAME : SERVER_BOARD_SETTINGS;
+    const preferences = yield* fs.readFileString(paths.join(config.stateDir, file)).pipe(
+      Effect.flatMap(decodeClientSettingsJson),
+      Effect.orElseSucceed(() => null),
+    );
     if (!preferences?.loadBalancingEnabled)
-      return yield* refuse("The desktop has no active load balancing preferences.");
+      return yield* refuse(
+        desktop
+          ? "The desktop has no active load balancing preferences."
+          : "The server owner must enable load balancing in board-placement.json and name eligible peers.",
+      );
+    const weightOf = (id: EnvironmentId) =>
+      preferences.loadBalancingWeights[id] ?? (desktop ? 50 : 0);
 
     const invalid = refuse(
       "Check the shared board, task ownership, project and candidate before retrying.",
@@ -164,7 +172,7 @@ export const makeBoardPlacement = Effect.gen(function* () {
       (link) =>
         link.status === "reachable" &&
         link.access === "full-access" &&
-        (preferences.loadBalancingWeights[link.environmentId] ?? 50) > 0,
+        weightOf(link.environmentId) > 0,
     );
     const probe = Effect.fn("RemoteDelegation.probe")(function* (environmentId: EnvironmentId) {
       const projectId = yield* match(environmentId);
@@ -201,7 +209,7 @@ export const makeBoardPlacement = Effect.gen(function* () {
         alwaysOn,
         ready: project.boardReady,
         supportsTransfer: project.boardTransfer,
-        weight: preferences.loadBalancingWeights[environmentId] ?? 50,
+        weight: weightOf(environmentId),
         resources: {
           sampledAt: yield* Clock.currentTimeMillis,
           cpuUtilization: machine.cpuUsedPercent === null ? null : machine.cpuUsedPercent / 100,
