@@ -230,6 +230,7 @@ it.effect("one task: edit, submit, move and close in one call; discard after a d
       // Close is one call: there is no dry run for it.
       const closed = yield* task({ action: "close", task: live.id, reason: "Stale", force: true });
       assert.isUndefined(closed.dryRunToken);
+      assert.equal(engine.writes.at(-1)?.body.force, true);
       assert.deepInclude(closed, { state: "closed", live: false });
 
       const fresh = engine.addTask({ state: "draft", lane: "draft" });
@@ -327,6 +328,36 @@ it.effect("a bulk close binds its call, its list and each task, and re-checks ea
       );
       assert.match(used.message, /unknown or expired/);
       assert.isTrue(engine.writes.every((write) => write.body.by === BY));
+    }),
+  );
+});
+
+it.effect("bulk close binds the parts of an explicitly selected split task", () => {
+  const engine = agentEngine();
+  engine.addBoard("work");
+  const part = { id: "p", number: 77, state: "ready", title: "First" };
+  const parent = engine.addTask({ state: "split", detail: { parts: [part] } });
+  return run(
+    engine,
+    Effect.gen(function* () {
+      const tools = yield* BoardAgentTools;
+      const close = (fields: Record<string, unknown>) =>
+        tools.tasks(scope, { action: "close", reason: "Superseded", force: true, ...fields });
+      const filtered = yield* close({ filter: { board: "work" } });
+      assert.equal(filtered.items?.[0]?.outcome, "skipped");
+      const tasks = [parent.id];
+      const unforced = yield* close({ tasks, force: false });
+      assert.equal(unforced.items?.[0]?.outcome, "skipped");
+      const preview = yield* close({ tasks });
+      assert.include(preview.items?.[0]?.message, "#77");
+      parent.detail = { parts: [{ ...part, id: "q", number: 78 }] };
+      const stale = yield* close({ tasks, confirm: true, dryRunToken: preview.dryRunToken! });
+      assert.equal(stale.items?.[0]?.outcome, "skipped");
+      assert.isEmpty(engine.writes);
+      const fresh = yield* close({ tasks });
+      const done = yield* close({ tasks, confirm: true, dryRunToken: fresh.dryRunToken! });
+      assert.equal(done.items?.[0]?.outcome, "done");
+      assert.equal(engine.writes.at(-1)?.body.force, true);
     }),
   );
 });
