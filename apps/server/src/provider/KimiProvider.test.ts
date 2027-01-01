@@ -202,3 +202,25 @@ it.live("lets Kimi save a login it renews after printing the catalog", () =>
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.live("keeps Kimi's compiled script between checks unless the user chose a cache", () =>
+  Effect.gen(function* () {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kimi-cache-"));
+    const seen = NodePath.join(dir, "seen.txt");
+    const binaryPath = yield* writeFakeKimi(
+      dir,
+      `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(seen)}, (process.env.NODE_COMPILE_CACHE ?? "none") + "\\n");\nprocess.stdout.write(process.argv.includes("--version") ? "2.11.1\\n" : ${JSON.stringify(SIGNED_IN_OUTPUT)});\n`,
+    );
+    const settings = decodeKimiSettings({ enabled: true, binaryPath });
+    const { NODE_COMPILE_CACHE: _own, ...inherited } = process.env;
+    const environment = { ...inherited, KIMI_CODE_HOME: dir };
+    yield* checkKimiProviderStatus(settings, environment);
+    const shared = NodePath.join(NodeOS.tmpdir(), "t3code", "compile-cache");
+    expect(NodeFS.readFileSync(seen, "utf8").trim().split("\n")).toEqual([shared, shared]);
+
+    const chosen = NodePath.join(dir, "chosen");
+    yield* probeKimiAuthenticated(settings, { ...environment, NODE_COMPILE_CACHE: chosen });
+    expect(NodeFS.readFileSync(seen, "utf8").trim().split("\n").at(-1)).toBe(chosen);
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
