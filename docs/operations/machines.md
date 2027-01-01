@@ -157,3 +157,25 @@ Each has its own manifest, `~/.agent-profiles/<profile>/workspaces.json`, instea
 A change to a launcher, a port, a profile or a job on any machine changes this page in the same
 PR, or the next one. A fact nobody has checked on a machine is marked unverified rather than
 guessed.
+
+## Linked board reviews and tests on a web server
+
+The server owner can opt in by placing `board-placement.json` in the server's state
+directory (normally `userdata` under its base directory). Use the linked environment
+ID from T3 in place of the example key.
+
+```json
+{
+  "loadBalancingEnabled": true,
+  "loadBalancingWeights": { "linked-environment-id": 50 }
+}
+```
+
+Only explicitly weighted full-access peers with positive weights are eligible.
+Remove the file to disable new placements. Desktop hosts still use their desktop
+settings. A browser's preferences cannot opt a server in.
+
+The task's own board thread must request a review or test of its current candidate.
+Both boards must be shared. The peer needs one matching board for its repository
+and base branch, with the requested team available. Board IDs can differ.
+Sharing does not move live builds or automatically dispatch existing work.

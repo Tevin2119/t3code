@@ -33,7 +33,7 @@ import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as FileSystem from "effect/FileSystem";
 import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
-import { makeBoardPlacement } from "./boardPlacement.ts";
+import { makeBoardPlacement, SERVER_BOARD_SETTINGS } from "./boardPlacement.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -2676,26 +2676,30 @@ it.effect(
       };
       const delivery = yield* DeliveryService.DeliveryService;
       let visibility = "shared";
-      const place = yield* makeBoardPlacement.pipe(
-        Effect.provideService(ServerConfig.ServerConfig, { ...settings, mode: "desktop" }),
-        Effect.provideService(DeliveryService.DeliveryService, {
-          ...delivery,
-          read: ({ path }) =>
-            Effect.succeed({
-              readAt: "now",
-              body: path === "/api/boards" ? [{ id: "work", linkedVisibility: visibility }] : task,
-            }),
-          discover: (input, caller) =>
-            delivery.discover(input, caller).pipe(
-              Effect.map((snapshot) => ({
-                ...snapshot,
-                preflight: "ready" as const,
-                diagnostics: [],
-                boards: [{ id: "work", branch: "main" }],
-              })),
-            ),
-        }),
-      );
+      const placement = (mode: "desktop" | "web") =>
+        makeBoardPlacement.pipe(
+          Effect.provideService(ServerConfig.ServerConfig, { ...settings, mode }),
+          Effect.provideService(DeliveryService.DeliveryService, {
+            ...delivery,
+            read: ({ path }) =>
+              Effect.succeed({
+                readAt: "now",
+                body:
+                  path === "/api/boards" ? [{ id: "work", linkedVisibility: visibility }] : task,
+              }),
+            discover: (input, caller) =>
+              delivery.discover(input, caller).pipe(
+                Effect.map((snapshot) => ({
+                  ...snapshot,
+                  preflight: "ready" as const,
+                  diagnostics: [],
+                  boards: [{ id: "work", branch: "main" }],
+                })),
+              ),
+          }),
+        );
+      const place = yield* placement("desktop");
+      const server = yield* placement("web");
       let preferredAlwaysOn = true;
       const checked: string[] = [];
       const forwarding = {
@@ -2744,8 +2748,8 @@ it.effect(
           });
         },
       } as unknown as PeerForwarding.PeerForwarding["Service"];
-      const pick = (stale = false) =>
-        place(
+      const pick = (stale = false, dispatch = place) =>
+        dispatch(
           { ...parentScope, thread: parentScope.thread! },
           { role: "test", boardCandidate: candidate, task: "Run tests." },
           "board-task:work:task-1",
@@ -2757,6 +2761,26 @@ it.effect(
             return Effect.succeed(boxProject);
           },
         );
+      // Even an enabled desktop file cannot authorize a server. An unlisted
+      // peer gets no probe even when it would have won on desktop.
+      const serverFile = settings.stateDir + "/" + SERVER_BOARD_SETTINGS;
+      expect((yield* Effect.result(pick(false, server)))._tag).toBe("Failure");
+      for (const weights of [{}, { normal: 0 }, { normal: 50 }]) {
+        yield* fs.writeFileString(
+          serverFile,
+          JSON.stringify({
+            loadBalancingEnabled: true,
+            loadBalancingWeights: weights,
+          }),
+        );
+        if (weights.normal) {
+          expect((yield* pick(false, server)).environmentId).toBe("normal");
+        } else {
+          expect((yield* Effect.result(pick(false, server)))._tag).toBe("Failure");
+        }
+      }
+      expect(checked).toEqual(["normal"]);
+      checked.length = 0;
       expect(yield* pick()).toMatchObject({
         environmentId: "preferred",
         boardPreparation: { board: "work", team: "development", base: "main", candidate },
