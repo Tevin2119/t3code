@@ -529,7 +529,7 @@ const BoardTool = Tool.make("delivery_board", {
 
 const TaskTool = Tool.make("delivery_task", {
   description:
-    "One task: `get` includes the engine blocker and offered actions. `pause`, `resume`, `retry`, `deliver` and `discard` use preview then confirmation. `edit` (body on drafts only), `move` to `lane` or `board` (null: none; other repo needs `base`), `submit` a draft, `close` with `reason`. Close and discard only when asked. Guarded changes need `force`. On full-auto tasks, the filing thread or task conversation can use `instruct` with `body` and optional `seat`. Use `recover` for an automatic hold after a timing check fails. Use `set-seat` with `seat` and `choice` for the next run. Switching off a working seat requests a stop. These actions require no confirmation turn. Owner threads can use `revise` for a paused task. Supply the change in `body` and the authorizing person in `by`. Show the preview and get consent before confirmation. Resume separately. Owner-only `repair-qa` previews enabling an existing independent seat (name `seat` and the authorizing person in `by`).",
+    "One task: `get` includes the engine blocker and offered actions. `pause`, `resume`, `retry`, `deliver` and `discard` use preview then confirmation. `edit` (body on drafts only), `move` to `lane` or `board` (null: none; other repo needs `base`), `submit` a draft, `close` with `reason`. Close and discard only when asked. Guarded changes need `force`. For a split task this also closes open descendants. Check them and get consent first. On full-auto tasks, the filing thread or task conversation can use `instruct` with `body` and optional `seat`. Use `recover` for an automatic hold after a timing check fails. Use `set-seat` with `seat` and `choice` for the next run. Switching off a working seat requests a stop. These actions require no confirmation turn. Owner threads can use `revise` for a paused task. Supply the change in `body` and the authorizing person in `by`. Show the preview and get consent before confirmation. Resume separately. Owner-only `repair-qa` previews enabling an existing independent seat (name `seat` and the authorizing person in `by`).",
   parameters: onBoard(BoardAgentTaskToolInput),
   success: BoardAgentTaskToolResult,
   failure: OrchestratorMcpFailure,
@@ -542,7 +542,7 @@ const TaskTool = Tool.make("delivery_task", {
 
 const TasksTool = Tool.make("delivery_tasks", {
   description:
-    "`list` by `filter`, newest first; page with `filter.updatedBefore`. `close` (with `reason`) or `move` (to `lane`/`board`) up to 200 by `tasks` ids or `filter`, only when asked.",
+    "`list` by `filter`, newest first; page with `filter.updatedBefore`. `close` (with `reason`) or `move` (to `lane`/`board`) up to 200 by `tasks` ids or `filter`, only when asked. Select split parents by id to preview their parts.",
   parameters: onBoard(BoardAgentTasksToolInput),
   success: BoardAgentTasksToolResult,
   failure: OrchestratorMcpFailure,

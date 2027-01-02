@@ -495,10 +495,10 @@ const make = Effect.gen(function* () {
       );
   });
   // The engine's close takes no expected state, so the re-read just before it is the check.
-  const closeOne = (by: string, id: string, reason: string) =>
+  const closeOne = (by: string, id: string, reason: string, force: boolean | undefined) =>
     post(
       `/api/tasks/${encodeURIComponent(id)}/control`,
-      { action: "close", reason, by },
+      { action: "close", reason, by, force: force === true },
       Effect.succeed,
     );
   const discardOne = (by: string, id: string) =>
@@ -700,7 +700,7 @@ const make = Effect.gen(function* () {
           const found = yield* taskOf(id);
           const why = closeSkip(found.summary, force);
           if (why !== null) return yield* invalid(why);
-          yield* closeOne(by, found.card.id, reason);
+          yield* closeOne(by, found.card.id, reason, force);
           return yield* detail(id);
         }
         case "pause":
@@ -857,14 +857,26 @@ const make = Effect.gen(function* () {
       const reason = input.action === "close" ? yield* needs(input.reason, "reason") : null;
       if (input.action === "move" && lane === undefined && board === undefined)
         return yield* invalid("Give a `lane`, a `board`, or both.");
-      const skip = (summary: BoardAgentTaskSummary) =>
-        reason !== null
-          ? closeSkip(summary, force)
-          : board === undefined
-            ? null
-            : guardOf(summary, force);
+      const skip = (summary: BoardAgentTaskSummary, parts: Card["parts"]) => {
+        if (reason === null) return board === undefined ? null : guardOf(summary, force);
+        const why = closeSkip(summary, force);
+        if (why !== null || summary.state !== "split") return why;
+        if (input.tasks === undefined || !parts)
+          return "Select the split task by id to review its parts.";
+        if (parts.some((part) => part.state === "split"))
+          return "Review nested parts before closing the whole individually.";
+        if (!force && parts.some((part) => !ENDED.includes(part.state)))
+          return "Closing open parts requires explicit consent and force.";
+        return null;
+      };
+      const snapshot = (summary: BoardAgentTaskSummary, parts: Card["parts"]) =>
+        reason !== null && summary.state === "split"
+          ? keyOf([eligibilityOf(summary), parts])
+          : eligibilityOf(summary);
       const act = (found: { card: Card; summary: BoardAgentTaskSummary }) =>
-        reason !== null ? closeOne(by, found.card.id, reason) : move(by, found, { lane, board });
+        reason !== null
+          ? closeOne(by, found.card.id, reason, force && found.summary.state === "split")
+          : move(by, found, { lane, board });
       const ids = input.tasks === undefined ? null : [...new Set(input.tasks)];
       // What decides the action: the call itself, its filter or its ids, and each task's state.
       const binding = keyOf([
@@ -894,7 +906,7 @@ const make = Effect.gen(function* () {
         if (ids === null) {
           const listed = yield* search(input.filter ?? {}, BOARD_AGENT_BULK_MAX);
           return {
-            found: listed.tasks.map((summary) => [summary.id, summary] as const),
+            found: listed.tasks.map((summary) => [summary.id, summary, undefined] as const),
             more: listed.more,
             truncated: listed.truncated,
           };
@@ -902,7 +914,9 @@ const make = Effect.gen(function* () {
         const found = yield* Effect.forEach(
           ids,
           (id) =>
-            lookup(id).pipe(Effect.map((hit) => [id, hit === null ? null : hit.summary] as const)),
+            lookup(id).pipe(
+              Effect.map((hit) => [id, hit?.summary ?? null, hit?.card.parts] as const),
+            ),
           { concurrency: 4 },
         );
         return { found, more: false, truncated: false };
@@ -910,18 +924,30 @@ const make = Effect.gen(function* () {
 
       const { found, more, truncated } = yield* select();
       if (input.confirm !== true) {
-        const snapshots = found.flatMap(([id, summary]) =>
-          summary === null ? [] : [[id, eligibilityOf(summary)] as const],
+        const snapshots = found.flatMap(([id, summary, parts]) =>
+          summary === null ? [] : [[id, snapshot(summary, parts)] as const],
         );
         return {
           more,
           truncated,
           dryRunToken: yield* preview(binding, snapshots),
           next: NEXT,
-          items: found.map(([id, summary]) => {
+          items: found.map(([id, summary, parts]) => {
             if (summary === null) return item(id, null, "not-found", `No task ${id}.`);
-            const why = skip(summary);
-            return item(id, summary, why === null ? "would-act" : "skipped", why);
+            const why = skip(summary, parts);
+            if (why !== null) return item(id, summary, "skipped", why);
+            const open =
+              reason !== null && summary.state === "split"
+                ? parts?.filter((part) => !ENDED.includes(part.state))
+                : undefined;
+            return item(
+              id,
+              summary,
+              "would-act",
+              open?.length
+                ? "Also closes " + open.map((part) => "#" + part.number).join(", ")
+                : null,
+            );
           }),
         };
       }
@@ -942,9 +968,9 @@ const make = Effect.gen(function* () {
           if (current._tag === "Failure") return item(id, null, "failed", current.failure.message);
           if (current.success === null) return item(id, null, "not-found", `No task ${id}.`);
           const { summary } = current.success;
-          if (before === undefined || eligibilityOf(summary) !== before)
+          if (before === undefined || snapshot(summary, current.success.card.parts) !== before)
             return item(id, summary, "skipped", "changed since the dry run");
-          const why = skip(summary);
+          const why = skip(summary, current.success.card.parts);
           if (why !== null) return item(id, summary, "skipped", why);
           return yield* act(current.success).pipe(
             Effect.as(item(id, summary, "done", null)),
