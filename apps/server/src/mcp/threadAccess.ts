@@ -127,6 +127,13 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
   threadId: ThreadId,
   message: string,
 ) {
+  const caller =
+    scope.thread === undefined
+      ? null
+      : yield* threads.getThreadShell(scope.thread.threadId).pipe(Effect.orElseSucceed(() => null));
+  if (fencingLinkOrigin({ scope, caller: caller ?? undefined }) !== undefined) {
+    return yield* new OrchestratorMcpFailure({ code: "thread_not_found", message });
+  }
   const failure = yield* ToolFailures.ToolCallFailure;
   if ((threadId as string) === (scope.environmentId as string)) {
     return yield* new OrchestratorMcpFailure({
@@ -169,14 +176,9 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
         : "missing_prefix";
   }
   const mcpHint = suggested === null ? "" : ` Did you mean \`${suggested}\`?`;
-  const caller =
-    scope.thread === undefined
-      ? null
-      : yield* threads.getThreadShell(scope.thread.threadId).pipe(Effect.orElseSucceed(() => null));
   // A peer link's caller would be pointed at this machine's links, and a fenced one may not use them.
   const linksHint =
-    scope.linkedEnvironments === false ||
-    fencingLinkOrigin({ scope, caller: caller ?? undefined }) !== undefined
+    scope.linkedEnvironments === false
       ? ""
       : " Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one.";
   return yield* new OrchestratorMcpFailure({

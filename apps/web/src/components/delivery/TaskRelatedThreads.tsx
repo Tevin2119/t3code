@@ -13,7 +13,7 @@ export function TaskRelatedThreads() {
   const gt = useGT();
   const board = useBoardTask();
   const task = board?.task;
-  if (!board?.thread || !task || task.relatedThreads.length === 0) return null;
+  if (!board || !task || task.relatedThreads.length === 0) return null;
   return (
     <ThreadDetailsSection
       headingId={`task-related-threads-${task.id}`}

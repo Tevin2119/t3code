@@ -318,6 +318,12 @@ export function parseElicitationForm(
   }
   const folded = new Set(companions.values());
   const severalQuestions = fields.size - folded.size > 1;
+  const lines = message.split("\n").flatMap((line) => text(line) ?? []);
+  const perField =
+    severalQuestions &&
+    folded.size === 0 &&
+    lines.length === parsedFields.length &&
+    lines.every((line) => line.endsWith("?"));
   let messageShown = false;
   const questions: OrchestrationV2UserInputQuestion[] = [];
   for (const { id, property, options } of parsedFields) {
@@ -325,7 +331,8 @@ export function parseElicitationForm(
     const field = fields.get(id);
     const kind = field?.kind;
     const title = text(property.title);
-    const description = text(property.description);
+    const description =
+      text(property.description) ?? (perField ? lines[questions.length] : undefined);
     // The message introduces the whole form, so a title asks its own field and only the first
     // field without a description also carries the message. It follows the title, since clients
     // truncate or scroll long question text.

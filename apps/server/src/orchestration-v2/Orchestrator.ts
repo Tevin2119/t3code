@@ -7119,6 +7119,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       const previous = thread.limitRecovery;
+      const resumes =
+        command.limitRecovery.autoResume ??
+        (previous?.runId === command.limitRecovery.runId &&
+          previous.resetAt === command.limitRecovery.resetAt &&
+          previous.autoResume);
+      if (resumes && (yield* runHandedOn(command.limitRecovery.runId))) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: handedOnThreadRefusal,
+        });
+      }
       if (command.limitRecovery.autoResume !== undefined && !command.automaticLimitRecovery) {
         explicitResume = command.limitRecovery.autoResume;
       } else if (previous?.autoResume === true) {

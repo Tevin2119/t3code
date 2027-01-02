@@ -195,11 +195,13 @@ export const fromLinkError = (error: PeerLinkError) =>
     : ToolFailures.atStage(
         new OrchestratorMcpFailure({
           code:
-            error.reason === "unknown_link"
-              ? "invalid_request"
-              : error.reason === "expired" || error.reason === "incompatible"
-                ? "capability_denied"
-                : "orchestration_error",
+            error.reason === "environment_mismatch"
+              ? "environment_mismatch"
+              : error.reason === "unknown_link"
+                ? "invalid_request"
+                : error.reason === "expired" || error.reason === "incompatible"
+                  ? "capability_denied"
+                  : "orchestration_error",
           message: error.message,
         }),
         "discovery",

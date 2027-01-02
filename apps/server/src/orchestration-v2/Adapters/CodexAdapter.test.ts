@@ -9281,9 +9281,7 @@ describe("CodexAdapter file-change approval paths", () => {
 });
 
 describe("reported Codex effort defaults", () => {
-  // DIVERGES FROM UPSTREAM. The fork advertises the default Codex reports and never forces
-  // one the catalog does not name; upstream advertises and sends "medium" for Astra.
-  it.effect("advertises Astra's reported effort default and sends only explicit selections", () =>
+  it.effect("uses upstream Astra effort unless explicitly selected", () =>
     Effect.gen(function* () {
       const model = "gpt-6-astra";
       const capabilities = mapCodexModelCapabilities({
@@ -9303,7 +9301,7 @@ describe("reported Codex effort defaults", () => {
       const advertised = capabilities.optionDescriptors?.find(
         (option) => option.id === "reasoningEffort",
       )?.currentValue;
-      assert.equal(advertised, "low");
+      assert.equal(advertised, "medium");
       for (const selected of [undefined, "high"] as const) {
         const params = yield* CodexAdapter.buildCodexTurnStartParams({
           nativeThreadId: "native-astra-effort",
@@ -9317,15 +9315,10 @@ describe("reported Codex effort defaults", () => {
           hasT3Mcp: true,
         });
         const runtimeContext = params.additionalContext?.t3_code_runtime?.value ?? "";
-        if (selected === undefined) {
-          assert.isUndefined(params.effort);
-          assert.notProperty(params.collaborationMode?.settings, "reasoning_effort");
-          assert.notInclude(runtimeContext, "reasoning effort");
-        } else {
-          assert.equal(params.effort, selected);
-          assert.equal(params.collaborationMode?.settings.reasoning_effort, selected);
-          assert.include(runtimeContext, `${selected} reasoning effort`);
-        }
+        const expected = selected ?? "medium";
+        assert.equal(params.effort, expected);
+        assert.equal(params.collaborationMode?.settings.reasoning_effort, expected);
+        assert.include(runtimeContext, `${expected} reasoning effort`);
       }
     }),
   );

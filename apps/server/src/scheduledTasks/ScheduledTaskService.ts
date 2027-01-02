@@ -1782,6 +1782,21 @@ export const layer = Layer.effect(
           yield* notifyChanged;
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        // Reject queued deliveries after pause, same-id recreation or trigger changes.
+        if (webhook !== undefined) {
+          const reason =
+            active.createdAt !== task.createdAt
+              ? "The task was replaced before this delivery ran."
+              : active.schedule.type !== "webhook"
+                ? "The task's trigger changed before this delivery ran."
+                : webhookPolicyBlock !== undefined
+                  ? webhookPolicyBlock
+                  : !active.enabled
+                    ? "The task was paused before this delivery ran."
+                    : null;
+          if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
+        }
+
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         const provenance = yield* resolveProvenance(

@@ -558,7 +558,7 @@ export function decodeScanCache(
       }
       const forkLayout =
         version === 24 ||
-        (version >= 18 && version <= 21 && typeof row[12] === "number") ||
+        (version >= 18 && version <= 22 && typeof row[12] === "number") ||
         (version >= 8 && version <= 12 && row.length >= 14) ||
         (version === 6 && row.length >= 13);
       if (row.length < (forkLayout ? 13 : 11)) return null;

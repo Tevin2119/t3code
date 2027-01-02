@@ -152,7 +152,18 @@ function SheetPopup({
         }
         style={transitionStyle}
       />
-      <SheetViewport side={side} layer={layer} variant={variant}>
+      <SheetViewport
+        side={side}
+        layer={layer}
+        variant={variant}
+        {...(inline
+          ? {
+              hidden: false,
+              role: undefined,
+              style: { display: "contents", pointerEvents: "auto" },
+            }
+          : {})}
+      >
         <SheetPrimitive.Popup
           className={
             inline
@@ -175,8 +186,8 @@ function SheetPopup({
                 )
           }
           data-slot="sheet-popup"
-          render={inline ? undefined : keepMounted ? renderWithCloseOnBack : renderRetainedPopup}
-          style={{ ...transitionStyle, ...style }}
+          render={keepMounted ? renderWithCloseOnBack : inline ? undefined : renderRetainedPopup}
+          style={{ ...transitionStyle, ...style, ...(inline ? { display: "contents" } : {}) }}
           {...props}
           {...(inline
             ? {

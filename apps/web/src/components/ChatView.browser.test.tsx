@@ -407,7 +407,9 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     }),
   );
   const draft = () => useComposerDraftStore.getState().getDraftSession(draftId);
-  await vi.waitFor(() => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID));
+  await expect
+    .poll(() => draft()?.loadBalancedEnvironmentId, { timeout: 5000 })
+    .toBe(ENVIRONMENT_ID);
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
   await insertText("run where there is room");

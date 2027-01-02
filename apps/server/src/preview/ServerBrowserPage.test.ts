@@ -141,14 +141,14 @@ it("releases the typing guard before the field when typing fails", async () => {
       .mockImplementationOnce(() => new Promise<boolean>(() => {}))
       .mockResolvedValueOnce(true)
       .mockResolvedValue(false),
-    dispose: async () => {
+    [Symbol.asyncDispose]: async () => {
       released.push("guard");
     },
   };
   const field = {
     asElement: () => ({}),
     evaluateHandle: async () => guard,
-    dispose: async () => {
+    [Symbol.asyncDispose]: async () => {
       released.push("field");
     },
   };

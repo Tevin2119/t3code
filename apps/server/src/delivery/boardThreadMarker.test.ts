@@ -55,6 +55,9 @@ const NOT_A_VALUE_READ: ReadonlyArray<RegExp> = [
   /^engineIntake: Schema\.optional\(TrimmedNonEmptyString\),$/,
   /^readonly engine_intake\??: string \| null;$/,
   /^lineage: Pick<OrchestrationV2AppThreadLineage, "engineIntake">,$/,
+  /^AND \$\{indexedField\("\$\.lineage\.engineIntake"\)\} IS NULL$/,
+  /^AND json_extract\(root\.payload_json,'\$\.lineage\.engineIntake'\) IS NOT NULL$/,
+  /^AND \(CASE WHEN json_valid\(threads\.payload_json\) THEN json_extract\(threads\.payload_json, '\$\.lineage\.engineIntake'\) END\) IS NULL$/,
   // Presence: `isServerOwnedThreadLineage` and the SQL exclusions.
   /^\): boolean => lineage\.engineIntake !== undefined;$/,
   /^AND json_extract\((t|threads)\.payload_json, '\$\.lineage\.engineIntake'\) IS NULL`?$/,

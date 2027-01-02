@@ -99,7 +99,12 @@ const create = (
   OpenCodeDriver.create({
     instanceId: ProviderInstanceId.make("opencode-test"),
     displayName: undefined,
-    environment,
+    environment: [
+      { name: "XDG_DATA_HOME", value: "/work/empty-opencode-data", sensitive: false },
+      { name: "OPENCODE_API_KEY", value: "", sensitive: true },
+      { name: "OPENCODE_AUTH_CONTENT", value: "{}", sensitive: true },
+      ...environment,
+    ],
     enabled: true,
     usageAccess: Effect.succeed(true),
     config: { ...OpenCodeDriver.defaultConfig(), ...config },

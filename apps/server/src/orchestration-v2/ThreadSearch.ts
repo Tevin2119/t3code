@@ -484,7 +484,7 @@ export const olderSettledTitleCandidatesQuery = (
     AND (CASE WHEN json_valid(threads.payload_json) THEN json_extract(threads.payload_json, '$.settledAt') END) < ${before}
     AND ${searchableThreadCondition(sql, "threads")}
     AND projects.deleted_at IS NULL
-    AND json_extract(threads.payload_json, '$.lineage.engineIntake') IS NULL
+    AND (CASE WHEN json_valid(threads.payload_json) THEN json_extract(threads.payload_json, '$.lineage.engineIntake') END) IS NULL
     ${projectIds === null ? sql`` : sql`AND threads.project_id IN (SELECT value FROM json_each(${projectIds}))`}
 `;
 

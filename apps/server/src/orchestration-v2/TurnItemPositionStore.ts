@@ -110,7 +110,8 @@ export const positionInput = (
   // change of role are news. Clients would take a position ahead of the first run for history
   // they have not loaded, and drop it.
   ...(item.runId === null &&
-  (item.id.startsWith(CAPTAIN_ROLE_ITEM_PREFIX) ||
+  (item.type === "system_notice" ||
+    item.id.startsWith(CAPTAIN_ROLE_ITEM_PREFIX) ||
     (item.nodeId !== null &&
       (item.type === "approval_request" ||
         item.type === "user_input_request" ||

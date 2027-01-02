@@ -619,7 +619,7 @@ export function SourceThreadRow(props: {
 
 /** A board task's side chats and linked threads, from any environment, each opening at its own route. */
 export function TaskRelatedThreadRows(props: {
-  readonly childRef: ScopedThreadRef;
+  readonly childRef: ScopedThreadRef | null;
   readonly threads: ReadonlyArray<ScopedThreadRef & { readonly role: "side" | "linked" }>;
 }) {
   const gt = useGT();

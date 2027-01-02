@@ -56,6 +56,7 @@ import * as Struct from "effect/Struct";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
+import * as DeliveryThreadSession from "../delivery/DeliveryThreadSession.ts";
 import * as NativeTeamChat from "../delivery/NativeTeamChat.ts";
 import * as DeliveryService from "../delivery/DeliveryService.ts";
 import { deliveryTurnContext } from "../delivery/deliveryDiscovery.ts";
@@ -2189,29 +2190,83 @@ export const layer: Layer.Layer<
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
       const sessionResult = yield* Effect.result(
-        providerSessions.open({
-          threadId: projection.thread.id,
-          initialTurnAllowsPromptSuggestions: canSuggestPrompt({
-            appThread: projection.thread,
-            message,
-            resume: manualResume,
-            restartContinuationOfRunId: run.restartContinuationOfRunId,
-          }),
-          providerSessionId,
-          modelSelection: run.modelSelection,
-          runtimePolicy: resolvedRuntimePolicy,
-          expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
-          ...(existingSessionProjection === undefined
-            ? {}
-            : { resumeFromSession: existingSessionProjection }),
-          ...(initialNativeThreadId == null ? {} : { initialNativeThreadId }),
-          ...(requireExistingSession ? { requireExistingSession } : {}),
-          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
-            ? {}
-            : {
-                initialProviderItemIdentityVersion:
-                  providerThread.nativeMetadata.itemIdentityVersion,
-              }),
+        Effect.gen(function* () {
+          const loadedSetup = DeliveryThreadSession.readDeliveryThreadSession(input.threadId);
+          if (Option.isSome(deliveryService)) {
+            const { binding } = yield* deliveryService.value.threadState(input.threadId);
+            if (binding !== null && binding.configuration !== loadedSetup?.configuration) {
+              // Codex and OpenCode read a thread's team setup on each turn, so a process
+              // other seats are working in is reused rather than reloaded.
+              const sharedWithWorkingSeats =
+                providerThread.driver === "opencode" &&
+                (yield* providerSessions.otherWorkingThreads({
+                  providerSessionId,
+                  threadId: input.threadId,
+                })).length > 0;
+              if (providerThread.driver === "codex" || sharedWithWorkingSeats) {
+                yield* deliveryService.value.prepareThread(input.threadId, {
+                  driver: providerThread.driver,
+                  cwd: resolvedRuntimePolicy.cwd ?? undefined,
+                });
+              } else {
+                if (
+                  (yield* providerSessions.isLive(providerSessionId)) &&
+                  ((providerThread.pendingBackgroundTasks?.length ?? 0) > 0 ||
+                    (yield* providerSessions.otherWorkingThreads({
+                      providerSessionId,
+                      threadId: input.threadId,
+                    })).length > 0)
+                ) {
+                  return yield* new NativeTeamChat.NativeTeamChatError({
+                    runId,
+                    reason: "dispatch",
+                    detail:
+                      "The updated team setup will load after this provider's active work finishes. Continue in this conversation.",
+                  });
+                }
+                const releaseRequest = {
+                  providerSessionId,
+                  ownProviderThreadIds: [],
+                  throughRunOrdinal: run.ordinal,
+                  reason: "manual_shutdown" as const,
+                  detail: "Reloading the updated team setup in the same conversation.",
+                };
+                yield* providerSessions.releaseUnlessBusy(releaseRequest);
+                if (yield* providerSessions.isLive(providerSessionId)) {
+                  return yield* new NativeTeamChat.NativeTeamChatError({
+                    runId,
+                    reason: "dispatch",
+                    detail:
+                      "The updated team setup will load after this provider's active work finishes. Continue in this conversation.",
+                  });
+                }
+              }
+            }
+          }
+          return yield* providerSessions.open({
+            threadId: projection.thread.id,
+            initialTurnAllowsPromptSuggestions: canSuggestPrompt({
+              appThread: projection.thread,
+              message,
+              resume: manualResume,
+              restartContinuationOfRunId: run.restartContinuationOfRunId,
+            }),
+            providerSessionId,
+            modelSelection: run.modelSelection,
+            runtimePolicy: resolvedRuntimePolicy,
+            expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
+            ...(existingSessionProjection === undefined
+              ? {}
+              : { resumeFromSession: existingSessionProjection }),
+            ...(initialNativeThreadId == null ? {} : { initialNativeThreadId }),
+            ...(requireExistingSession ? { requireExistingSession } : {}),
+            ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+              ? {}
+              : {
+                  initialProviderItemIdentityVersion:
+                    providerThread.nativeMetadata.itemIdentityVersion,
+                }),
+          });
         }),
       );
       if (sessionResult._tag === "Failure") {
@@ -4471,7 +4526,14 @@ export const layer: Layer.Layer<
           ];
           // A session replaced on the way here has not heard the brief that the lost one had.
           const lostBrief = compact || brief !== "" ? "" : briefFor(targetThread);
-          const context = [delivery.context, sideChatContext, boardContext, turnContext, lostBrief]
+          const context = [
+            delivery.context,
+            sideChatContext,
+            turnContext,
+            discussion.context,
+            boardContext,
+            lostBrief,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -4759,9 +4821,12 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext ||
+        discussion.context !== "" ||
+        (Option.isSome(deliveryService) && Option.isSome(environment))
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       const recordTold = markMovesTold(projectionStore, providerMessage, untoldMoves).pipe(
         Effect.flatMap((events) =>
           events.length === 0 ? Effect.void : eventSink.write({ events }),

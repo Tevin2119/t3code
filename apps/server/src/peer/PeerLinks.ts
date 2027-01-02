@@ -1017,6 +1017,13 @@ const make = Effect.gen(function* () {
               ),
             ).pipe(Effect.option);
       if (Option.isNone(answered)) {
+        if (answeredAs !== undefined) {
+          return yield* new PeerLinkError({
+            reason: "environment_mismatch",
+            message: `An address for ${link.label} answered as a different environment.`,
+            answeredAs,
+          });
+        }
         return yield* LinkedPeerSilent.at(link);
       }
       const { url, peer } = answered.value;

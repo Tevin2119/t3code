@@ -3881,6 +3881,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
               parentThreadId: input.subagent === true ? id("b") : null,
               relationshipToParent: input.subagent === true ? "subagent" : null,
               rootThreadId: input.subagent === true ? id("b") : id(input.name),
+              ...(input.engineIntake ? { engineIntake: "board-task:board-1:task-7" } : {}),
               ...(input.workflowStep === true ? { workflowStep: true } : {}),
             },
             delegatedFrom: input.delegatedFrom,

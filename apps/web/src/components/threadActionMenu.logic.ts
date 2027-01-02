@@ -567,6 +567,12 @@ export function buildSidebarThreadMenuItems(
       ...captainMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     ],
     [
+      { id: "create-task", label: "Create task from conversation" },
+      ...(state.canFileTask
+        ? [{ id: "file-task" as const, label: "File a task from this thread" }]
+        : []),
+    ],
+    [
       ...(state.branch ? [newThreadOnBranchItem(state.branch, resolve)] : []),
       ...(state.canPopout
         ? [
