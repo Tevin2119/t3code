@@ -1,4 +1,5 @@
-import { HERMES_DEFAULT_MODEL, HermesSettings } from "@t3tools/contracts";
+import { HERMES_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { HermesSettings } from "@t3tools/contracts/settings";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -10,7 +11,8 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   hermesConfigReadTimeoutMs,

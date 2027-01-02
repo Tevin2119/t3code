@@ -1,4 +1,4 @@
-import type { HermesSettings } from "@t3tools/contracts";
+import type { HermesSettings } from "@t3tools/contracts/settings";
 import { makeForkAcpAdapter, type ForkAcpAdapterOptions } from "./ForkAcpAdapter.ts";
 
 export type HermesAdapterOptions = ForkAcpAdapterOptions;

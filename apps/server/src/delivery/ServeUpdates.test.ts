@@ -1,12 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { type CheckoutUpdateState } from "@t3tools/contracts/server";
 import {
-  type CheckoutUpdateState,
   DeliveryEngineControlInput,
   DeliveryEngineLifecycleInput,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardAgentTools";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";

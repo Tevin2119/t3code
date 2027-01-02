@@ -1,10 +1,7 @@
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
-import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import {

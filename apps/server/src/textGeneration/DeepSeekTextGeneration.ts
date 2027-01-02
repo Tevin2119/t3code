@@ -13,14 +13,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
 
-import {
-  TextGenerationError,
-  type DeepSeekSettings,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { type DeepSeekSettings } from "@t3tools/contracts/settings";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 

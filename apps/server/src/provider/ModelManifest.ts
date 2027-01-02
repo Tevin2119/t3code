@@ -1,8 +1,6 @@
-import {
-  ModelCapabilities,
-  TrimmedNonEmptyString,
-  type ProviderDriverKind,
-} from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ModelCapabilities } from "@t3tools/contracts/model";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -12,7 +10,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../config.ts";
@@ -113,16 +112,14 @@ const FORK_COMPATIBILITY = Schema.decodeUnknownSync(Schema.Array(ProviderCompati
   forkCompatibilityJson,
 );
 
-/**
- * The fork's own rules go first, so they win over upstream's for the same driver. Upstream writes
- * its rules for upstream releases; this fork shares their version numbers but not always their
- * provider integrations, and a fetched manifest must not withdraw a runtime the fork still runs.
- */
+/** Keep upstream policy for any driver it supports. Only fill gaps for fork drivers. */
 export const withForkCompatibility = (manifest: ModelManifestData): ModelManifestData => ({
   ...manifest,
   compatibility: [
-    ...FORK_COMPATIBILITY,
-    ...(manifest.compatibility ?? []).filter((policy) => !FORK_COMPATIBILITY.includes(policy)),
+    ...(manifest.compatibility ?? []),
+    ...FORK_COMPATIBILITY.filter(
+      (policy) => !manifest.compatibility?.some((current) => current.driver === policy.driver),
+    ),
   ],
 });
 

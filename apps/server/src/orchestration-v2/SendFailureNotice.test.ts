@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { EventId, NodeId, RunId, TurnItemId } from "@t3tools/contracts";
+import { EventId, NodeId, RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Effect from "effect/Effect";

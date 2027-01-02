@@ -3,7 +3,7 @@ import type {
   LinkedBoardsLink,
 } from "@t3tools/client-runtime/delivery/linked-boards";
 import { linkedBoardsState } from "@t3tools/client-runtime/delivery/linked-boards";
-import type { LinkedDeliveryDiagnostic } from "@t3tools/contracts";
+import type { LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
 import { msg, part, plural } from "gt-i18n";
 import type { MessageResolver } from "../../i18n/messages.ts";
 

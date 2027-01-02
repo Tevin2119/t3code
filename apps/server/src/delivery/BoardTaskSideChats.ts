@@ -5,7 +5,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest: a link's key is compared while a pass reads its cards.
 import * as NodeCrypto from "node:crypto";
 
-import { type EnvironmentId, type OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

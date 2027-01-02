@@ -1,14 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { type DeliveryQaReceipt, type DeliverySeatHandoff } from "@t3tools/contracts/delivery";
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type DeliveryQaReceipt,
-  type DeliverySeatHandoff,
-  EnvironmentId,
-  NodeId,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpTerminalDelegatedTaskStatus,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SecureRandom from "effect/crypto/SecureRandom";

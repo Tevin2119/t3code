@@ -2,8 +2,8 @@ import type {
   DeploymentCandidate,
   DeploymentProject,
   DeploymentPromotion,
-  RepositoryIdentity,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 import { parseDeployments } from "@t3tools/client-runtime/delivery/deployments";
 import recorded from "./ReleaseLine.fixtures.json";

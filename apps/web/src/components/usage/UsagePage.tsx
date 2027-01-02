@@ -1,15 +1,21 @@
+import { AccountBreakdownTable } from "./UsageAttribution";
+import { NO_USAGE_FILTER } from "./UsageAttribution";
+import { UsageAccountsEditor } from "./UsageAttribution";
+import { UsageCountedNote } from "./UsageAttribution";
+import { UsageFilterBar } from "./UsageAttribution";
+import { type UsageFilterState } from "./UsageAttribution";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageProviderKind,
   type UsageSummaryInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -68,6 +74,7 @@ import {
 } from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
 import { ProjectPinButton } from "../ProjectPinButton";
+import { isLayerOpenAboveAppModal } from "../chat/composerFocusRedirect";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   Menu,
@@ -90,15 +97,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import {
-  AccountBreakdownTable,
-  NO_USAGE_FILTER,
-  UsageAccountsEditor,
-  UsageCountedNote,
-  UsageFilterBar,
-  type UsageFilterState,
-} from "./UsageAttribution";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
+import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -178,16 +178,16 @@ function UsageModelDialogHost({
   readonly onSetPrice: (model: string) => void;
 }) {
   const selectedKey = useAtomValue(selectedUsageModelKeyAtom);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the shared selected-model atom on unmount
-  useEffect(() => () => selectUsageModel(null), []);
   const model =
     selectedKey === null
       ? undefined
-      : models.find(
-          (candidate) =>
-            `${candidate.provider}:${candidate.modelProvider ?? ""}:${candidate.model}` ===
-            selectedKey,
-        );
+      : models.find((candidate) => `${candidate.provider}:${candidate.model}` === selectedKey);
+  const isOpen = model !== undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the shared selected-model atom on unmount or when the model leaves the results, so its return does not reopen the dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    return () => selectUsageModel(null);
+  }, [isOpen]);
   if (model === undefined) return null;
   return (
     <UsageModelDialog
@@ -274,9 +274,8 @@ export function UsagePage() {
   );
 
   const updatePreferences = (patch: Partial<UsagePagePreferences>) => {
-    const nextPreferences = { ...preferences, ...patch };
-    setPreferences(nextPreferences);
-    saveUsagePagePreferences(nextPreferences);
+    setPreferences((current) => ({ ...current, ...patch }));
+    saveUsagePagePreferences(patch);
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
@@ -324,6 +323,7 @@ export function UsagePage() {
       return;
 
     const command = resolveUsageShortcut(event, keybindings);
+    if (command === null || isLayerOpenAboveAppModal()) return;
     if (command === "usage.open") {
       event.preventDefault();
       event.stopPropagation();
@@ -332,12 +332,12 @@ export function UsagePage() {
     }
     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
-    if (!metricOption && !periodOption) return;
+    if (!metricOption && (!periodOption || showingLimits)) return;
 
     event.preventDefault();
     event.stopPropagation();
     if (metricOption) selectMetric(metricOption.value);
-    if (periodOption && !showingLimits) selectWindow(periodOption.days);
+    if (periodOption) selectWindow(periodOption.days);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for usage metric, period, and close shortcuts
@@ -1428,7 +1428,9 @@ function UsageEnvironmentFilter({
                 }}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {environment.label}
+                  </span>
                   {showUsageStatus ? (
                     <span
                       className={cn(

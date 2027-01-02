@@ -8,10 +8,9 @@ import {
   DeliverySeatHandoff,
   DeliverySeatHandoffInput,
   DeliverySeatHandoffResult,
-  type EnvironmentId,
-  OrchestratorMcpFailure,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

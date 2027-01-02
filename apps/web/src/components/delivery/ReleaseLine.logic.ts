@@ -9,9 +9,9 @@ import {
   type DeploymentPromotion,
   type DeploymentPromotionAction,
   type DeploymentsSnapshot,
-  type RepositoryIdentity,
-  type TaskDeploymentPublication,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import { type RepositoryIdentity } from "@t3tools/contracts/environment";
+import { type TaskDeploymentPublication } from "@t3tools/contracts/boardDelivery";
 import * as Option from "effect/Option";
 import { parseTarget } from "@t3tools/client-runtime/delivery/delivery";
 import * as Schema from "effect/Schema";

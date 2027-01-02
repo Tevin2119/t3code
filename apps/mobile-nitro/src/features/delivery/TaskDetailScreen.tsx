@@ -16,8 +16,8 @@ import {
   shownTimeline,
   taskStageWords,
 } from "@t3tools/client-runtime/delivery/task-detail";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -38,7 +38,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
+import { reconnectEnvironment } from "../settings/environmentActions.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { Card, useWorkflowThreadTarget } from "../workflows/WorkflowStepCard.tsx";
 import { useOpenWorkflowThread } from "../workflows/WorkflowSubject.tsx";

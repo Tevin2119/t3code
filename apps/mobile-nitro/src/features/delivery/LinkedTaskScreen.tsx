@@ -1,7 +1,7 @@
 import { boardLaneOf, boardLaneTitle } from "@t3tools/client-runtime/delivery/board-lanes";
 import { parseTimeline } from "@t3tools/client-runtime/delivery/delivery";
 import { linkedCard, linkedTaskClosed } from "@t3tools/client-runtime/delivery/linked-boards";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { useMemo } from "react";
 import { useRoute } from "nitro-ui-navigation";

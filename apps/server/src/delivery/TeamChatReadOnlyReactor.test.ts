@@ -1,8 +1,8 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

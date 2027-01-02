@@ -9,7 +9,8 @@ import {
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { ServerProvider, UnifiedSettings } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { useState } from "react";

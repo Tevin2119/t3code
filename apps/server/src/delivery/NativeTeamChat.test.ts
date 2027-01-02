@@ -3,20 +3,21 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
   NodeId,
-  DeliveryError,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   RunAttemptId,
+} from "@t3tools/contracts/baseSchemas";
+import { DeliveryError } from "@t3tools/contracts/delivery";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import {
   type OrchestrationV2TurnItem,
-  type ChatAttachment,
   type OrchestrationV2ServerCommand,
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";

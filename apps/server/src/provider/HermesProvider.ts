@@ -3,11 +3,10 @@
 import {
   HERMES_DEFAULT_MODEL,
   type CustomModelSetting,
-  type HermesSettings,
   type ModelCapabilities,
-  type ServerProviderAuth,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import { type HermesSettings } from "@t3tools/contracts/settings";
+import { type ServerProviderAuth, type ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
@@ -17,7 +16,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { hermesModelSlug } from "./acp/HermesAcpSupport.ts";
 import { hermesHome } from "./hermesUsageLimits.ts";

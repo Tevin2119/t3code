@@ -2,7 +2,7 @@ import { create } from "react-test-renderer";
 import { expect, it, vi } from "vite-plus/test";
 import { act } from "../../../test/act";
 import { BoardDelivery } from "./BoardDelivery";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { parseBoardDelivery } from "@t3tools/client-runtime/delivery/board-delivery";
 
 const mock = vi.hoisted(() => ({ allowed: true, action: vi.fn(), snapshot: {} as unknown }));

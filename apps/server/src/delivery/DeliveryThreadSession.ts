@@ -1,4 +1,5 @@
-import type { DeliveryError, ThreadId } from "@t3tools/contracts";
+import type { DeliveryError } from "@t3tools/contracts/delivery";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DeliveryThreadSessions from "@t3tools/provider-core/server/deliveryThreadSession";
 import * as Effect from "effect/Effect";
 

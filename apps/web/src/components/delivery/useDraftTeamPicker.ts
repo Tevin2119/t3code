@@ -1,4 +1,5 @@
-import { DELIVERY_HARNESS_BY_DRIVER, type EnvironmentId } from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useCallback, useEffect, useMemo } from "react";
 
 import {

@@ -6,9 +6,9 @@ import type {
   DeploymentCompareTask,
   DeploymentProject,
   DeploymentPromotion,
-  EnvironmentId,
-  RepositoryIdentity,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownIcon, ArrowUpRightIcon, FolderIcon, SquareKanbanIcon } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";

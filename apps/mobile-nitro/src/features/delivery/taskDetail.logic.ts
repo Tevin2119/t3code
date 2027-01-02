@@ -9,7 +9,8 @@ import {
   seatModel,
   wholeName,
 } from "@t3tools/client-runtime/delivery/task-detail";
-import type { ProjectId, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { harnessDriver } from "./board.logic.ts";
 
 /** The task's read: its parse, and the problem to show, even over a task read earlier. */

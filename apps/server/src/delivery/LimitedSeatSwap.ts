@@ -1,5 +1,5 @@
+import { CommandId, MessageId, type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   DELIVERY_HARNESS_BY_DRIVER,
   DeliveryError,
   DeliveryLeadPickResult,
@@ -9,14 +9,13 @@ import {
   type DeliveryLimitedSeatSwapInput,
   type DeliveryLimitedSeatSwapResult,
   type DeliveryOrchestrationConfig,
+} from "@t3tools/contracts/delivery";
+import {
   isServerOwnedThreadLineage,
-  MessageId,
-  type ModelSelection,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
-  type RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   agreedStandIn,
   firstFreeFavorite,

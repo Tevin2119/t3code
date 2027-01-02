@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { buildProviderOptionSelectionsFromDescriptors } from "@t3tools/shared/model";
 import { T } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";

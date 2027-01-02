@@ -1,4 +1,5 @@
-import type { DesktopAppBranding } from "@t3tools/contracts";
+import type { DesktopAppBranding } from "@t3tools/contracts/ipc";
+import { releaseChannelOf } from "@t3tools/shared/releaseResource";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,
@@ -29,9 +30,15 @@ export const APP_STAGE_LABEL =
 export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
-export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-/** The commit and time of the build that is running, as `abc123def · 2026-09-29 19:40 UTC`. */
 export const APP_BUILD = import.meta.env.APP_BUILD || "development";
+export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
+// PR previews can't mark themselves in APP_VERSION without breaking the version-skew check against the server.
+export const RELEASE_CHANNEL =
+  import.meta.env.DEV || import.meta.env.VITE_RELEASE_CHANNEL === "dev"
+    ? "dev"
+    : import.meta.env.VITE_RELEASE_CHANNEL === "preview"
+      ? "preview"
+      : releaseChannelOf(APP_VERSION);
 export const DESKTOP_DOWNLOAD_URL = "https://t3.codes/download";
 // Redirects to the App Store or Google Play to match the phone that opens it.
 export const MOBILE_APP_URL = "https://t3.codes/mobile";

@@ -1,12 +1,13 @@
 // The harness owns the API key. Headless auth verifies it; interactive setup belongs to dsh web.
-import { DeepSeekSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { DeepSeekSettings } from "@t3tools/contracts/settings";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { HttpClient } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";

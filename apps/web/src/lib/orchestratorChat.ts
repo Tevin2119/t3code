@@ -2,8 +2,8 @@ import {
   DELIVERY_HARNESS_BY_DRIVER,
   type DeliveryLimitedSeatPolicy,
   type DeliveryOrchestrationConfig,
-  type ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection } from "@t3tools/shared/model";
 import {
   defaultModelOfProviderInstanceEntry,

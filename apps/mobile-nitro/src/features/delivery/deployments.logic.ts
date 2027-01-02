@@ -4,7 +4,7 @@ import {
   liveReleaseOf,
   type DeploymentStatus,
 } from "@t3tools/client-runtime/delivery/deployments";
-import type { DeploymentCandidate, DeploymentsSnapshot } from "@t3tools/contracts";
+import type { DeploymentCandidate, DeploymentsSnapshot } from "@t3tools/contracts/deployments";
 import { msg } from "gt-i18n";
 import type { MessageResolver } from "../../i18n/messages.ts";
 

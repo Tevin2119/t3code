@@ -3,8 +3,8 @@ import type {
   DeploymentProject,
   DeploymentPromotion,
   DeploymentPromotionAction,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
 import { RelativeTime } from "../RelativeTime";

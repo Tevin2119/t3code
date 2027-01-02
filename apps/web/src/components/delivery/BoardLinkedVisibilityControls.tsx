@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useSetBoardLinkedVisibility } from "../../state/delivery";

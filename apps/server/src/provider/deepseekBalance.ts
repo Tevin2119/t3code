@@ -2,13 +2,17 @@
 // Send the key only to DeepSeek, never to logs or returned data.
 import * as NodeOS from "node:os";
 
-import type { ServerProviderBalance, ServerProviderUsageLimits } from "@t3tools/contracts";
+import type {
+  ServerProviderBalance,
+  ServerProviderUsageLimits,
+} from "@t3tools/contracts/providerUsageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { credentialFileHoldsApiKey } from "./DeepSeekProvider.ts";
 

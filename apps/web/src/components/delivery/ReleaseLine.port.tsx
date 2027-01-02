@@ -1,4 +1,5 @@
-import type { DeploymentCompare, EnvironmentId } from "@t3tools/contracts";
+import type { DeploymentCompare } from "@t3tools/contracts/deployments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { CopyPlusIcon, SquareKanbanIcon } from "lucide-react";
 import { useState } from "react";
 import { useDeliveryRead, useFilePort, usePersonName } from "../../state/delivery";

@@ -1,10 +1,10 @@
 import {
   defaultInstanceIdForDriver,
-  DELIVERY_HARNESS_BY_DRIVER,
-  type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { modelAccountFamily } from "@t3tools/shared/limitedSeat";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";

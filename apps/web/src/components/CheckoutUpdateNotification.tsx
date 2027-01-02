@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { CheckoutUpdateState, EnvironmentId } from "@t3tools/contracts";
+import type { CheckoutUpdateState } from "@t3tools/contracts/server";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { DownloadIcon } from "lucide-react";

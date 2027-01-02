@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 /**
  * A containing workspace whose own thread keeps the panels while it shows a related thread in its

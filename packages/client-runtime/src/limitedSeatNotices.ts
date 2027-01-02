@@ -1,8 +1,8 @@
 import type {
   DeliveryLimitedSeatNotice,
   DeliveryLimitedSeatStatus,
-  ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

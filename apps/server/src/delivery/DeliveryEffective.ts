@@ -1,10 +1,8 @@
 // Keep requested, passed, and harness-confirmed settings distinct; an echoed request is not proof.
-import {
-  DELIVERY_HARNESS_BY_DRIVER,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 export interface EffectiveValues {

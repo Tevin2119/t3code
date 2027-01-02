@@ -1,10 +1,9 @@
 import {
   DeliveryNativeBuildStepInput,
   DeliveryNativeBuildStepResult,
-  NodeId,
-  OrchestratorMcpFailure,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
+import { NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -198,7 +197,7 @@ export const make = Effect.gen(function* () {
             return yield* refused("The native transcript did not advance while paging.");
           afterPosition = transcript.nextPosition;
         } while (true);
-        if (!answer || answer.textTruncated || answer.text === null)
+        if (!answer || answer.textTruncated || answer.text == null)
           return yield* refused(
             "The native final answer is not available in full. The attempt remains held for reconciliation.",
           );

@@ -1,7 +1,10 @@
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
-import { DeliveryLinkedDestinationBoards, type LinkedHandoffOutcome } from "@t3tools/contracts";
+import {
+  DeliveryLinkedDestinationBoards,
+  type LinkedHandoffOutcome,
+} from "@t3tools/contracts/linkedDelivery";
 import * as Schema from "effect/Schema";
 
 const decodeLocalBoards = Schema.decodeUnknownOption(DeliveryLinkedDestinationBoards);

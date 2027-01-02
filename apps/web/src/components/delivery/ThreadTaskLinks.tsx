@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { type DeliveryCard, parseCards } from "@t3tools/client-runtime/delivery/delivery";
 import { LANE_TITLE } from "@t3tools/client-runtime/delivery/delivery-board";

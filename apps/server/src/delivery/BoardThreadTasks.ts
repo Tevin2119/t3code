@@ -1,19 +1,16 @@
 import {
   BoardTaskFiling,
-  CommandId,
-  DeploymentCompare,
-  type DeploymentPortInput,
-  type EnvironmentId,
-  OrchestratorMcpFailure,
-  TurnItemId,
   isReservedBoardTaskBoard,
   type BoardTaskAnswerInput,
   type BoardTaskDraft,
   type BoardTaskOutcome,
   type BoardTaskResolution,
   type BoardThreadFilingInput,
-  type DeliveryError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardThreadTasks";
+import { CommandId, type EnvironmentId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { DeploymentCompare, type DeploymentPortInput } from "@t3tools/contracts/deployments";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type DeliveryError } from "@t3tools/contracts/delivery";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";

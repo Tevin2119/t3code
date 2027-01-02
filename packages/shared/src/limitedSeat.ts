@@ -1,14 +1,11 @@
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProjectId, type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  isProviderAvailable,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderInstanceId,
-  type RunId,
   resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
   type ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import { exhaustedUsageWindow } from "./usageLimits.ts";
 

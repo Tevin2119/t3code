@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
+import * as CliError from "effect/cli/CliError";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
@@ -494,6 +495,66 @@ const migrationEntries = [
   [171, "RemoteDelegatedTaskIndex", () => import("./Migrations/171_RemoteDelegatedTaskIndex.ts")],
   [172, "TurnPlanningIndexes", () => import("./Migrations/172_TurnPlanningIndexes.ts")],
   [173, "LiveWindowReadIndexes", () => import("./Migrations/173_LiveWindowReadIndexes.ts")],
+  [174, "TaskFolderBaseBranch", () => import("./Migrations/174_TaskFolderBaseBranch.ts")],
+  [
+    175,
+    "DeletedThreadWorktreeIndex",
+    () => import("./Migrations/175_DeletedThreadWorktreeIndex.ts"),
+  ],
+  [
+    176,
+    "PullRequestWatchCandidateIndex",
+    () => import("./Migrations/176_PullRequestWatchCandidateIndex.ts"),
+  ],
+  [177, "RemoteResultIndex", () => import("./Migrations/177_RemoteResultIndex.ts")],
+  [178, "DeletedThreadIndex", () => import("./Migrations/178_DeletedThreadIndex.ts")],
+  [179, "RunProviderInstanceIndex", () => import("./Migrations/179_RunProviderInstanceIndex.ts")],
+  [180, "WorkflowStepThreadIndexes", () => import("./Migrations/180_WorkflowStepThreadIndexes.ts")],
+  [
+    181,
+    "ProviderAutoUpdateReleases",
+    () => import("./Migrations/181_ProviderAutoUpdateReleases.ts"),
+  ],
+  [182, "ScheduledTaskCreatedFrom", () => import("./Migrations/182_ScheduledTaskCreatedFrom.ts")],
+  [183, "ContextHandoffWindowIndex", () => import("./Migrations/183_ContextHandoffWindowIndex.ts")],
+  [
+    184,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/184_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [185, "RefreshEscapeSearchText", () => import("./Migrations/185_RefreshEscapeSearchText.ts")],
+  [186, "WorkflowStepMessage", () => import("./Migrations/186_WorkflowStepMessage.ts")],
+  [
+    187,
+    "DeletedThreadCleanupClaims",
+    () => import("./Migrations/187_DeletedThreadCleanupClaims.ts"),
+  ],
+  [
+    188,
+    "LatestAuthoredMessageIndex",
+    () => import("./Migrations/188_LatestAuthoredMessageIndex.ts"),
+  ],
+  [189, "FewerEventIndexWrites", () => import("./Migrations/189_FewerEventIndexWrites.ts")],
+  [190, "ResumingMessageIndex", () => import("./Migrations/190_ResumingMessageIndex.ts")],
+  [
+    191,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/191_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    192,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/192_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    193,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/193_SharedSessionSubagentIndexes.ts"),
+  ],
+  [194, "LaunchNotices", () => import("./Migrations/194_LaunchNotices.ts")],
+  [195, "SubagentThreadIndex", () => import("./Migrations/195_SubagentThreadIndex.ts")],
+  [196, "RunInstanceExecutionOrder", () => import("./Migrations/196_RunInstanceExecutionOrder.ts")],
+  [197, "FewerTurnItemIndexes", () => import("./Migrations/197_FewerTurnItemIndexes.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -501,7 +562,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 134, 137, 138, 143, 153, 157,
-  165, 167, 169, 172,
+  165, 167, 169, 172, 185, 188, 189, 190, 192,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
@@ -615,6 +676,16 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== recorded };
 }
 
+/**
+ * Callers check the tag of Effect's error, so this extends it. The message says which build to
+ * start, so the CLI prints it without a stack trace.
+ */
+class UnsupportedMigrationHistoryError extends Migrator.MigrationError {
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -626,7 +697,10 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   `;
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
-    return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
+    return yield* new UnsupportedMigrationHistoryError({
+      kind: "BadState",
+      message: result.reason,
+    });
   }
   const divergent = result.history.flatMap(({ id, name }) => {
     const expected = manifestNames.get(id);
@@ -688,7 +762,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 139 || id === 149 || id === 153)
+      latestRecordedId > 0 &&
+      pending.some(([id]) => id === 143 || id === 153 || id === 157 || id === 189)
         ? yield* migrationPrefetch()
         : undefined;
     for (const [index, [id, name]] of pending.entries()) {

@@ -16,7 +16,8 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { DeliveryPath, EnvironmentId } from "@t3tools/contracts";
+import type { DeliveryPath } from "@t3tools/contracts/delivery";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { useEffect, useRef } from "react";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";

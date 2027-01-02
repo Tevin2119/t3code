@@ -8,7 +8,7 @@
  *
  * @module provider-core/server/deliveryThreadSession
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 /** A stdio MCP server the delivery engine wants a thread's harness to have. */
 export interface DeliveryToolServer {

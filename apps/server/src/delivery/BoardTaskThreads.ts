@@ -1,15 +1,13 @@
 // A board task's conversation, made by the server once the engine shows the task submitted or in
 // work. Engine facts only: its lanes say what started and which thread each task holds, its teams
 // say who leads. This never starts a task, and no client asks it to make a thread.
+import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   DeliverySeatModels,
   type DeliveryError,
   type DeliveryOrchestrationConfig,
-  ModelSelection,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import { limitedLeadHandoffThreadId } from "@t3tools/shared/limitedSeat";

@@ -1,6 +1,6 @@
 import { T, Var, useGT, useMessages } from "gt-react";
 import { BringLinkedTask } from "./LinkedTaskMoves";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ArrowLeftIcon } from "lucide-react";
 import { useState } from "react";
 

@@ -13,11 +13,9 @@ import {
   isExplicitRelativeProjectPath,
 } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  FilesystemBrowseResult,
-  ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { CornerLeftUpIcon, FolderIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useState } from "react";
 

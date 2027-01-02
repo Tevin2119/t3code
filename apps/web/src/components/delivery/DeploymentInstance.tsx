@@ -3,8 +3,8 @@ import {
   type DeploymentCandidate,
   type DeploymentProject,
   type DeploymentsSnapshot,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   GitBranchIcon,
   GitCommitHorizontalIcon,

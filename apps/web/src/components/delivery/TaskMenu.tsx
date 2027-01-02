@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { EllipsisIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 

@@ -1,9 +1,6 @@
-import {
-  type DeliveryLimitedSeatStatus,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type DeliveryLimitedSeatStatus } from "@t3tools/contracts/delivery";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

@@ -4,13 +4,12 @@ import { GlobalMergePermission } from "./MergePermissionControls";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  ThreadId,
   type DeliveryEngineControlInput,
   type DeliveryEngineControlResult,
-  type DeliveryReleaseChannel,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardAgentTools";
+import { type DeliveryReleaseChannel } from "@t3tools/contracts/delivery";
 import { useRef, useState } from "react";
 import { PowerIcon } from "lucide-react";
 import { useProjects } from "../../state/entities";

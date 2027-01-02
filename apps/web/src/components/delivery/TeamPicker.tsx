@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { InfoIcon, UsersIcon } from "lucide-react";
 import { useId } from "react";
 

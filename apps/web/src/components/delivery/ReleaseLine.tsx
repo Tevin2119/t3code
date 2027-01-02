@@ -1,9 +1,6 @@
-import type {
-  DeploymentProject,
-  DeploymentsSnapshot,
-  EnvironmentId,
-  RepositoryIdentity,
-} from "@t3tools/contracts";
+import type { DeploymentProject, DeploymentsSnapshot } from "@t3tools/contracts/deployments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { GitBranchIcon, ServerIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useProjects } from "../../state/entities";

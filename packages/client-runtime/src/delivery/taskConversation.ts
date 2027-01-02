@@ -1,6 +1,6 @@
 import { subagentThreadTarget, type SubagentThreadTarget } from "../state/threadSubagents.ts";
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { BOARD_LANE, boardLaneOf } from "./boardLanes.ts";
 import type { CouncilSeat, DeliveryCard, TaskView } from "./delivery.ts";

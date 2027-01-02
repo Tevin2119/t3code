@@ -34,7 +34,7 @@ const kept = (key: string) => JSON.parse(storage.getItem(key) ?? "null");
 
 beforeEach(() => {
   storage = createLocalStorageStub();
-  vi.stubGlobal("window", { localStorage: storage });
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage: storage }));
   vi.stubGlobal("localStorage", storage);
 });
 

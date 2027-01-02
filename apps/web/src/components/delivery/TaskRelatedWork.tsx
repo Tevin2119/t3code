@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ChevronDownIcon, ListTreeIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -100,6 +100,7 @@ export function TaskRelatedWork() {
         <div data-task-related-source>
           <p className="px-2.5 pt-1 text-2xs text-muted-foreground">Made from</p>
           <SourceThreadRow
+            childRef={board.thread}
             thread={{
               environmentId: EnvironmentId.make(task.source.environmentId),
               threadId: ThreadId.make(task.source.threadId),

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { BoardDeploymentLink, EnvironmentId } from "@t3tools/contracts";
+import type { BoardDeploymentLink } from "@t3tools/contracts/boardDelivery";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { LinkIcon, RocketIcon, UnlinkIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState } from "react";

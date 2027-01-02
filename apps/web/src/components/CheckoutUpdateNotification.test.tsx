@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 import { act } from "../../test/act";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import type { CheckoutUpdateState } from "@t3tools/contracts";
+import type { CheckoutUpdateState } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const testState = vi.hoisted(() => ({

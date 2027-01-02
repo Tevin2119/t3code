@@ -30,6 +30,7 @@ export function TaskLineage() {
         <ul className="m-0 list-none p-0">
           {rows.map((row) => (
             <SeatThreadRow
+              environmentId={row.target.environmentId}
               key={row.seat}
               seat={row.council}
               catalog={catalog}

@@ -1,4 +1,4 @@
-import type { LinkedDeliveryDiagnostic } from "@t3tools/contracts";
+import type { LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,7 +1,7 @@
 import {
   DeliveryDiscoveryDiagnostic,
   type DeliveryDiscoveryDiagnostic as Diagnostic,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deliveryDiscovery";
 import * as Schema from "effect/Schema";
 
 const isDiagnostic = Schema.is(DeliveryDiscoveryDiagnostic);

@@ -2,13 +2,13 @@ import {
   DELIVERY_HARNESS_BY_DRIVER,
   deliveryLimitedSeatPolicy,
   type DeliveryOrchestrationConfig,
-  type EnvironmentId,
-  type ModelSelection,
+} from "@t3tools/contracts/delivery";
+import { type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   type ProviderDriverKind,
-  type ProjectId,
   type ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import { useState } from "react";
 import { type DeliveryTeam, selectableTeams } from "@t3tools/client-runtime/delivery/delivery";
 import { resolveOrchestratorRoster } from "../../lib/orchestratorChat";

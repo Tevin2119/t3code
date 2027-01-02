@@ -1,7 +1,5 @@
-import type {
-  OrchestrationV2UserInputQuestion,
-  ProviderUserInputAnswers,
-} from "@t3tools/contracts";
+import type { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import { unknownRecord } from "./clientPolicy.ts";
@@ -116,9 +114,16 @@ function parseField(
         const allowsEmpty = !(typeof property.minLength === "number" && property.minLength > 0);
         return { field: { kind: "text", allowsEmpty }, options: [] };
       }
+      const names = Array.isArray(property.enumNames) ? property.enumNames : undefined;
       const options = Array.isArray(property.oneOf)
         ? choiceOptions(property.oneOf, titledOption)
-        : enumOptions(property.enum);
+        : Array.isArray(property.enum) && names !== undefined
+          ? choiceOptions(
+              // Older MCP servers list the titles beside the values.
+              property.enum.map((value, index) => ({ const: value, title: names[index] })),
+              titledOption,
+            )
+          : enumOptions(property.enum);
       return options === undefined
         ? undefined
         : {
@@ -312,20 +317,34 @@ export function parseElicitationForm(
     }
   }
   const folded = new Set(companions.values());
-  // An agent with no per-field text sends every question in the message, one a line.
+  const severalQuestions = fields.size - folded.size > 1;
   const lines = message.split("\n").flatMap((line) => text(line) ?? []);
+  const perField =
+    severalQuestions &&
+    folded.size === 0 &&
+    lines.length === parsedFields.length &&
+    lines.every((line) => line.endsWith("?"));
+  let messageShown = false;
   const questions: OrchestrationV2UserInputQuestion[] = [];
-  for (const [index, { id, property, options }] of parsedFields.entries()) {
+  for (const { id, property, options } of parsedFields) {
     if (folded.has(id)) continue;
     const field = fields.get(id);
     const kind = field?.kind;
+    const title = text(property.title);
+    const description =
+      text(property.description) ?? (perField ? lines[questions.length] : undefined);
+    // The message introduces the whole form, so a title asks its own field and only the first
+    // field without a description also carries the message. It follows the title, since clients
+    // truncate or scroll long question text.
+    const titleAsks = severalQuestions && title !== undefined && description === undefined;
+    const intro = messageShown || text(message) === title ? undefined : text(message);
+    if (description === undefined) messageShown = true;
     questions.push({
       id,
-      header: text(property.title) ?? `Question ${questions.length + 1}`,
-      question:
-        text(property.description) ??
-        (lines.length === parsedFields.length ? lines[index] : undefined) ??
-        message,
+      header: titleAsks || title === undefined ? `Question ${questions.length + 1}` : title,
+      question: titleAsks
+        ? [title, intro].filter((part) => part !== undefined).join("\n\n")
+        : (description ?? message),
       options,
       ...(kind === "text" ||
       kind === "number" ||
@@ -336,6 +355,9 @@ export function parseElicitationForm(
       ...(kind === "multiChoice" ? { multiSelect: true } : {}),
       ...(field?.kind === "multiChoice" && field.minItems > 1
         ? { minSelections: field.minItems }
+        : {}),
+      ...(field?.kind === "multiChoice" && field.maxItems < field.values.size
+        ? { maxSelections: field.maxItems }
         : {}),
       // An empty selection answers "none" unless the schema demands a choice.
       ...(field?.kind === "multiChoice" && field.minItems > 0 && required.has(id)

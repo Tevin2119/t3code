@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, plural, part } from "gt-react";
 import { BellIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";

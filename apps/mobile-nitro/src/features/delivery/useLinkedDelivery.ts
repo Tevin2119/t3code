@@ -1,7 +1,8 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { linkedBoardsLinks } from "@t3tools/client-runtime/delivery/linked-boards";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { deliveryEnvironment } from "../../state/delivery.ts";

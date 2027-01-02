@@ -1,5 +1,5 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ChevronsLeftRightIcon, EllipsisIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { memo } from "react";

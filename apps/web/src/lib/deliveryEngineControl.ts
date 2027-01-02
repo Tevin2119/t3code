@@ -4,7 +4,7 @@ import {
   DeliveryEngineLifecycleReceipt,
   DeliveryEngineUpdateReceipt,
   DeliveryEngineVersions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
 import { minutesLeft, parseApprovalWindow } from "@t3tools/client-runtime/delivery/task-actions";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

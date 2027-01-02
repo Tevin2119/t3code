@@ -1,21 +1,25 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EnvironmentId,
+  TrimmedNonEmptyString,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   DeliveryRememberedLineup,
   DeliveryThreadBinding,
   DeliveryThreadPending,
   DeliveryThreadState,
-  EnvironmentId,
-  ModelSelection,
-  TrimmedNonEmptyString,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
+} from "@t3tools/contracts/delivery";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { limitedLeadHandoffThreadId } from "@t3tools/shared/limitedSeat";

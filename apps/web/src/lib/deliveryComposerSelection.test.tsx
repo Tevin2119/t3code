@@ -1,14 +1,11 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AsyncResult, Atom } from "effect/reactivity";
-import {
-  ProviderDriverKind,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type DeliveryThreadBinding,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type DeliveryThreadBinding } from "@t3tools/contracts/delivery";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import {
   deliveryModelDisabledReason,
   deliveryBindingAtom,
@@ -18,6 +15,7 @@ import {
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  makeModelDisabledReason,
   deriveLockedProvider,
   getStartedThreadModelChangeBlockReason,
 } from "../components/ChatView.logic";
@@ -27,7 +25,6 @@ import {
   useChatComposerProviderSelection,
   useDeliveryThreadModelBinding,
 } from "./deliveryComposerSelection";
-import { getThreadModelDisabledReason } from "./deliveryModelPicker";
 import { deliveryEnvironment } from "../state/delivery";
 
 vi.mock("../state/delivery", () => ({
@@ -161,7 +158,9 @@ describe("delivery composer selection through both production integrations", () 
                 currentModelSelection: thread.modelSelection,
                 nextModelSelection: { instanceId: entry.instanceId, model: model.slug },
               };
-              expect(getThreadModelDisabledReason(input)).toBe(foreign ? reason : null);
+              expect(makeModelDisabledReason(input)(entry.instanceId, model.slug)).toBe(
+                foreign ? reason : null,
+              );
               expect(getStartedThreadModelChangeBlockReason(input)?.description ?? null).toBe(
                 foreign ? reason : null,
               );

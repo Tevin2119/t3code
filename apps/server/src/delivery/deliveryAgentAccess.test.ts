@@ -1,9 +1,9 @@
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
-  EnvironmentId,
   type AuthMcpClientAccess,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";

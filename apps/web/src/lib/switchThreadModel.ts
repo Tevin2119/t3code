@@ -1,4 +1,5 @@
-import type { ProviderInstanceId, RunId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 
 const FORKABLE_RUN_STATUSES = new Set([
   "completed",

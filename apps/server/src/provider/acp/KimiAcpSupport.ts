@@ -1,5 +1,6 @@
 // Kimi speaks ACP directly; use the shared runtime rather than a separate transport.
-import { type KimiSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { type KimiSettings } from "@t3tools/contracts/settings";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { normalizeModelSlug } from "@t3tools/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

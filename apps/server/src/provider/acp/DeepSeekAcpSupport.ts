@@ -1,7 +1,7 @@
 // DeepSeek uses shared ACP, with model selection sent as a JSON backend/model config option.
 import * as NodeOS from "node:os";
 
-import { type DeepSeekSettings } from "@t3tools/contracts";
+import { type DeepSeekSettings } from "@t3tools/contracts/settings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

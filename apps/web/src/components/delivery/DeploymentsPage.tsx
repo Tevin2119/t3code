@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type DeploymentProject,
-  type DeploymentsSnapshot,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { type DeploymentProject, type DeploymentsSnapshot } from "@t3tools/contracts/deployments";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { GitCommitHorizontalIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 import { isElectron } from "../../env";

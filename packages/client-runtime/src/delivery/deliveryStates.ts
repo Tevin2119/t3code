@@ -1,8 +1,5 @@
-import type {
-  BoardDeploymentLink,
-  DeliveryDiscoveryDiagnostic,
-  MergePermissionView,
-} from "@t3tools/contracts";
+import type { BoardDeploymentLink, MergePermissionView } from "@t3tools/contracts/boardDelivery";
+import type { DeliveryDiscoveryDiagnostic } from "@t3tools/contracts/deliveryDiscovery";
 import {
   deliveryFailureDiagnostic,
   type DeliveryFailure,

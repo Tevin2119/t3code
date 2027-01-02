@@ -10,7 +10,8 @@ import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -370,14 +371,14 @@ it("checks changed source paths through the Windows launcher", () => {
   expect(result.stdout).toContain("fixture stderr: exec");
 });
 
-it.each(["exec"])("reports a failing %s step with its output", (step) => {
+it("reports a failing exec step with its output", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
   project.write(
     "packages/example/package.json",
     JSON.stringify({ name: "example", version: "1.0.1" }),
   );
-  const result = project.run(step);
+  const result = project.run("exec");
   expect(result.status, result.stdout + result.stderr).toBe(1);
   const install = project.calls().find(({ args }) => args[0] === "install");
   expect(install?.args, result.stdout + result.stderr).toEqual([
@@ -386,10 +387,10 @@ it.each(["exec"])("reports a failing %s step with its output", (step) => {
     "--ignore-scripts",
   ]);
   expect(install?.cwd).not.toBe(project.root);
-  expect(result.stdout + result.stderr).toContain(`fixture stdout: ${step}`);
-  expect(result.stdout + result.stderr).toContain(`fixture stderr: ${step}`);
-  expect(result.stdout).toContain(step === "install" ? "FAIL  unused patches" : "FAIL  check");
-  if (step === "exec") expect(result.stdout).toContain("pass  unused patches");
+  expect(result.stdout + result.stderr).toContain("fixture stdout: exec");
+  expect(result.stdout + result.stderr).toContain("fixture stderr: exec");
+  expect(result.stdout).toContain("FAIL  check");
+  expect(result.stdout).toContain("pass  unused patches");
   expect(
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);

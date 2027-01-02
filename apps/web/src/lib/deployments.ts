@@ -9,7 +9,7 @@ import {
   type DeploymentAction,
   type DeploymentCandidate,
   type DeploymentProject,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
 import { deploymentStatusOf } from "@t3tools/client-runtime/delivery/deployments";
 import * as Schema from "effect/Schema";
 

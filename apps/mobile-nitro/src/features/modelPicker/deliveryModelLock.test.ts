@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  type DeliveryThreadBinding,
-  type DeliveryThreadState,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type DeliveryThreadBinding, type DeliveryThreadState } from "@t3tools/contracts/delivery";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-i18n";
 
 import { deliveryPickRefusal, withDeliveryModelLock } from "./deliveryModelLock.ts";
@@ -38,6 +35,9 @@ const option = (instanceId: string, driver: string, model: string): ModelOption 
   shortName: model,
   providerKey: instanceId,
   providerLabel: instanceId,
+  providerIconUrl: null,
+  providerBadge: undefined,
+  isHidden: false,
   driver,
   isDefault: false,
   isLegacy: false,

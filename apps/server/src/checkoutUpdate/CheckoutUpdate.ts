@@ -12,7 +12,7 @@
  *
  * @module CheckoutUpdate
  */
-import { CheckoutUpdateError, CheckoutUpdateState } from "@t3tools/contracts";
+import { CheckoutUpdateError, CheckoutUpdateState } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

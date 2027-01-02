@@ -3,7 +3,7 @@ import {
   type DeploymentCandidate,
   type DeploymentProject,
   type FirebaseHosting,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

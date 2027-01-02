@@ -1,8 +1,6 @@
-import {
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
-  type UsageProviderKind,
-} from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { providerColors } from "./providerColors";
 
@@ -10,14 +8,14 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "codex",
   "claude",
   "grok",
-  "deepseek",
-  "pi",
+  "cursor",
   "opencode",
+  "antigravity",
   "kimi",
   "hermes",
-  "cursor",
-
-  "antigravity",
+  "deepseek",
+  "pi",
+  "githubCopilot",
   "muse",
 ];
 
@@ -30,13 +28,14 @@ export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   claude: "Claude Code",
   codex: "Codex",
   grok: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("grok")] ?? "Grok",
-  deepseek: "DeepSeek",
-  pi: "Pi",
+  cursor: "Cursor",
   opencode: "OpenCode 2",
+  antigravity: "Antigravity",
   kimi: "Kimi Code",
   hermes: "Hermes",
-  cursor: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("cursor")] ?? "Grok Build",
-  antigravity: "Antigravity",
+  deepseek: "DeepSeek",
+  pi: "Pi",
+  githubCopilot: "GitHub Copilot",
   muse: "Muse Code",
 };
 

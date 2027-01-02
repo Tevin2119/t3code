@@ -1,4 +1,4 @@
-import type { DeploymentCompare } from "@t3tools/contracts";
+import type { DeploymentCompare } from "@t3tools/contracts/deployments";
 
 /** The engine's own limits on a filing: the board task title and the T3 draft body. */
 const TITLE_LIMIT = 120;

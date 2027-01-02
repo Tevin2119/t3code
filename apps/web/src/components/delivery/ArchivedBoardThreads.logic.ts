@@ -1,4 +1,4 @@
-import type { DeliveryArchivedBoardThreads } from "@t3tools/contracts";
+import type { DeliveryArchivedBoardThreads } from "@t3tools/contracts/delivery";
 
 export type ArchivedBoardThread = DeliveryArchivedBoardThreads["threads"][number];
 

@@ -1,9 +1,7 @@
-import type {
-  DeliveryThreadBinding,
-  DeliveryThreadState,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { DeliveryThreadBinding, DeliveryThreadState } from "@t3tools/contracts/delivery";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 /** Only a confirmed binding in this thread's query can restrict its models. */
 export function confirmedDeliveryBinding<E>(

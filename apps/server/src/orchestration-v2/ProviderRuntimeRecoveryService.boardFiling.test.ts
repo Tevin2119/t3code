@@ -1,12 +1,10 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -26,7 +24,10 @@ it.effect(
     let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
       null;
     const projection = {
-      thread: { id: threadId },
+      thread: {
+        id: threadId,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      },
       runtimeRequests: [],
       providerSessions: [],
       providerThreads: [],
@@ -101,16 +102,18 @@ it.effect(
     } as unknown as OrchestrationV2ThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))),
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            endDeletedThreadProviderWork: Effect.void,
             getRecoveryThreadIds: () => Effect.succeed([threadId]),
             getRuntimeRecoveryProjection: () => Effect.succeed(projection),
           }),
           Layer.mock(EventSink.EventSinkV2)({
             commitCommand: (input) => {
               committedInput = input;
-              return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
+              return Effect.succeed({ committed: true, cancelledEffectIds: [] } as never);
             },
           }),
           IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),

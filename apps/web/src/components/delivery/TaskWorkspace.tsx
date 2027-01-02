@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";

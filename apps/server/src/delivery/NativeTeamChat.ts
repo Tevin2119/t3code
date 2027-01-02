@@ -1,18 +1,19 @@
 import {
   CommandId,
-  deliveryLimitedSeatPolicy,
-  deliveryParticipantAccess,
+  type MessageId,
+  type NodeId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { deliveryLimitedSeatPolicy, deliveryParticipantAccess } from "@t3tools/contracts/delivery";
+import {
   isCompactionCommandMessage,
   isServerOwnedThreadLineage,
-  type MessageId,
-  type ModelSelection,
-  type NodeId,
   parseGoalCommand,
   type OrchestrationV2NotificationSource,
   type OrchestrationV2Subagent,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   agreedStandIn,

@@ -4,19 +4,20 @@
 // switches a board's execution.
 import {
   CommandId,
-  DeliveryError,
-  DELIVERY_HARNESS_BY_DRIVER,
   type EnvironmentId,
-  latestProviderTurnForAttempt,
   type MessageId,
-  type ModelSelection,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { DeliveryError, DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
+import {
+  latestProviderTurnForAttempt,
   type OrchestrationV2EngineStageSeat,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
-  type ProviderDriverKind,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Context from "effect/Context";

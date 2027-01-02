@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT, plural, part } from "gt-react";
 import { LockIcon, UsersIcon } from "lucide-react";
 

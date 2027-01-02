@@ -1,4 +1,4 @@
-import type { VcsRef } from "@t3tools/contracts";
+import type { VcsRef } from "@t3tools/contracts/git";
 import type { DeliveryRepository, DeliveryTarget } from "./delivery.ts";
 
 /** The board triage thinks a task belongs on. The task waits on a person until it is moved. */

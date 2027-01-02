@@ -3,13 +3,9 @@ import {
   confirmedDeliveryBinding,
   deliveryModelDisabledReason,
 } from "@t3tools/client-runtime/delivery-model-lock";
-import type {
-  DeliveryThreadBinding,
-  DeliveryThreadState,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
-import type { AsyncResult } from "effect/reactivity";
+import type { DeliveryThreadBinding, DeliveryThreadState } from "@t3tools/contracts/delivery";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, msg } from "gt-i18n";
 
 import { deliveryEnvironment, emptyDeliveryBindingAtom } from "../../state/delivery.ts";

@@ -4,7 +4,8 @@ import {
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
 } from "@t3tools/client-runtime/state/filesystem";
-import type { EnvironmentId, FilesystemBrowseEntry } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FilesystemBrowseEntry } from "@t3tools/contracts/filesystem";
 import { CornerLeftUpIcon, FolderIcon } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 

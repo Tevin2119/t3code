@@ -1,4 +1,4 @@
-import { type ThreadId } from "@t3tools/contracts";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { LimitedSeatFacts, SeatLimit } from "@t3tools/shared/limitedSeat";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

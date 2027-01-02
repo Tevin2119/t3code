@@ -3,7 +3,7 @@
  * way a thread's model is: the harness first, then a model that harness
  * has. The engine names harnesses its own way, so the two are mapped here.
  */
-import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
 
 import {
   seatOfferFor,

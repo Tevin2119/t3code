@@ -2,7 +2,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -34,6 +34,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     | "runtimeRequests"
     | "subagents"
     | "providerSessions"
+    | "providerThreads"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
@@ -97,6 +98,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
           occurredAt: now,
           payload: {
             ...projection.thread,
+            ...(projection.thread.linkedThreads === undefined ? {} : { linkedThreads: [] }),
             deletedAt: projection.thread.deletedAt ?? now,
             titleRegeneration: null,
             updatedAt: now,
@@ -175,6 +177,20 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       payload: { ...providerTurn, status: "cancelled", completedAt: now },
     });
   }
+  for (const providerThread of projection.providerThreads) {
+    // The records include delegated tasks' provider threads, which belong to their child threads.
+    if (providerThread.appThreadId !== command.threadId || providerThread.status !== "active") {
+      continue;
+    }
+    yield* emitEvent({
+      type: "provider-thread.updated",
+      threadId: command.threadId,
+      driver: providerThread.driver,
+      providerInstanceId: providerThread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...providerThread, status: "idle", updatedAt: now },
+    });
+  }
   for (const request of projection.runtimeRequests.filter(
     (request) => request.status === "pending",
   )) {
@@ -247,9 +263,19 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   }
 
+  // A session detached before the deletion, as the web app does, can still run this thread's
+  // background work.
+  const detachIds = new Set(
+    projection.providerThreads.flatMap((providerThread) =>
+      providerThread.appThreadId === command.threadId && providerThread.providerSessionId !== null
+        ? [providerThread.providerSessionId]
+        : [],
+    ),
+  );
   for (const session of projection.providerSessions) {
     // An errored session can still own a reusable live runtime.
     if (session.status === "stopped") continue;
+    detachIds.add(session.id);
     yield* emitEvent({
       type: "provider-session.detached",
       threadId: command.threadId,
@@ -262,14 +288,16 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
         reason: detached,
       },
     });
+  }
+  for (const providerSessionId of detachIds) {
     effects.push({
-      id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
+      id: `effect:${command.commandId}:provider-session.detach:${providerSessionId}`,
       commandId: command.commandId,
       threadId: command.threadId,
       request: {
         type: "provider-session.detach",
-        providerSessionId: session.id,
-        detail: detached,
+        providerSessionId,
+        detail: "Thread deleted.",
         revokeMcpCredential: true,
       },
     });

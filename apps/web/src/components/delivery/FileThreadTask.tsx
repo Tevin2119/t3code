@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isReservedBoardTaskBoard, type ScopedThreadRef } from "@t3tools/contracts";
+import { isReservedBoardTaskBoard } from "@t3tools/contracts/boardThreadTasks";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { SquareKanbanIcon, SquarePlusIcon } from "lucide-react";

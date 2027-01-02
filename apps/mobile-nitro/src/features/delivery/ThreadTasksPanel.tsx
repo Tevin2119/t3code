@@ -10,8 +10,10 @@ import {
   threadQuestionKey,
   threadTasksPath,
 } from "@t3tools/client-runtime/delivery/thread-tasks";
-import type { DeliveryPath, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { DeliveryPath } from "@t3tools/contracts/delivery";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";

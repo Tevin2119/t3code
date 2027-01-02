@@ -2,14 +2,13 @@
  * The owner's serving controls for agents: a T3 checkout update, the engine's offered update, and
  * a board's execution mode. Each change previews, then acts on a named confirm of that preview.
  */
+import { type CheckoutUpdateState } from "@t3tools/contracts/server";
+import { DeliveryEngineVersions, DeliveryError } from "@t3tools/contracts/delivery";
 import {
-  type CheckoutUpdateState,
-  DeliveryEngineVersions,
-  DeliveryError,
   type DeliveryBoardExecutionMode,
   type DeliveryEngineLifecycleInput,
   type DeliveryServeResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardAgentTools";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

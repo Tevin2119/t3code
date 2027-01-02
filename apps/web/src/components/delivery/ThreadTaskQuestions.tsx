@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { boardTaskOwesPerson } from "@t3tools/client-runtime/board-task-in-play";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";

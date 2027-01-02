@@ -1,14 +1,10 @@
 import { useMemo } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
-import type {
-  DeliveryThreadBinding,
-  EnvironmentId,
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import type { DeliveryThreadBinding } from "@t3tools/contracts/delivery";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstanceEntry } from "../providerInstances";
 import type { Thread } from "../types";
 import { resolveComposerProviderSelection } from "../components/ChatView.logic";

@@ -1,5 +1,6 @@
 // Open Hermes usage read-only; an unreadable database is a failed source, not empty usage.
-import type { HermesSettings, UsageTokenTotals } from "@t3tools/contracts";
+import type { HermesSettings } from "@t3tools/contracts/settings";
+import type { UsageTokenTotals } from "@t3tools/contracts/usage";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
   tokenCount,
