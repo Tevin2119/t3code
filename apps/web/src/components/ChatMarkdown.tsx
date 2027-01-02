@@ -2587,8 +2587,8 @@ function markdownIslandOptions(
     sourceControlContent,
   } = state;
   const options: MarkdownIslandOptions = {
-    components: CHAT_MARKDOWN_COMPONENTS,
-    variant: String(headingLevelOffset),
+    components: allowMedia ? CHAT_MARKDOWN_COMPONENTS : EVIDENCE_MARKDOWN_COMPONENTS,
+    variant: `${headingLevelOffset}${allowMedia ? "" : ":evidence"}`,
     islandInputs: [
       skills,
       sourceControlContent,

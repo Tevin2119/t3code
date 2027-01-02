@@ -27,8 +27,10 @@ import { makeRawThreadShell } from "../test-fixtures";
 const harness = vi.hoisted(() => ({
   route: { key: "thread", name: "Thread", params: {} as object },
   shell: null as unknown,
-  quietThreadAtom:
-    vi.fn<ReturnType<typeof createEnvironmentThreadDetailAtoms>["quietThreadAtom"]>(),
+  structureValueAtom:
+    vi.fn<ReturnType<typeof createEnvironmentThreadDetailAtoms>["structureValueAtom"]>(),
+  threadOutlineAtom:
+    vi.fn<ReturnType<typeof createEnvironmentThreadDetailAtoms>["threadOutlineAtom"]>(),
 }));
 
 vi.mock("@react-navigation/native", () => ({ useRoute: () => harness.route }));
@@ -37,7 +39,10 @@ vi.mock("./entities", () => ({
   useProject: () => null,
 }));
 vi.mock("./threads", () => ({
-  environmentThreadDetails: { quietThreadAtom: harness.quietThreadAtom },
+  environmentThreadDetails: {
+    threadOutlineAtom: harness.threadOutlineAtom,
+    structureValueAtom: harness.structureValueAtom,
+  },
 }));
 vi.mock("./use-thread-outbox", () => ({ useThreadOutboxMessages: () => ({}) }));
 vi.mock("./use-remote-environment-registry", () => ({
@@ -125,7 +130,8 @@ function threadRouteParams(link: string) {
 function select(detail: EnvironmentThreadState) {
   const state = Atom.make(AsyncResult.success(detail));
   const details = createEnvironmentThreadDetailAtoms(() => state);
-  harness.quietThreadAtom.mockReset().mockImplementation(details.quietThreadAtom);
+  harness.structureValueAtom.mockReset().mockImplementation(details.structureValueAtom);
+  harness.threadOutlineAtom.mockReset().mockImplementation(details.threadOutlineAtom);
   let selection: ReturnType<typeof useThreadSelection> | null = null;
   function Probe() {
     const current = useThreadSelection();
@@ -174,9 +180,9 @@ it.each([
   expect(selectedThread!.archivedAt !== null).toBe(c.archived);
   // Without a row the thread's own detail is what opens it; with one the detail is not read here.
   if (c.row === null) {
-    expect(harness.quietThreadAtom).toHaveBeenCalledWith({ environmentId, threadId });
+    expect(harness.threadOutlineAtom).toHaveBeenCalledWith({ environmentId, threadId });
   } else {
-    expect(harness.quietThreadAtom).not.toHaveBeenCalled();
+    expect(harness.threadOutlineAtom).not.toHaveBeenCalled();
   }
 });
 

@@ -456,7 +456,7 @@ function RemoteSubagentRow(props: {
  * there when this client is connected to that environment, else read-only.
  */
 function DelegatedFromRow(props: {
-  readonly childRef: ScopedThreadRef;
+  readonly childRef: ScopedThreadRef | null;
   readonly delegatedFrom: OrchestrationV2DelegatedFrom;
   readonly fallbackLabel: string | undefined;
   readonly anyInstanceBadge: boolean;
@@ -479,7 +479,11 @@ function DelegatedFromRow(props: {
   const [opening, setOpening] = useState(false);
   const label = environmentLabel ?? props.fallbackLabel;
   const title = parentTitle ?? delegatedFrom.title;
-  const opener = useLinkedThreadOpener(props.childRef, { ...parentRef, label: label ?? "" }, title);
+  const opener = useLinkedThreadOpener(
+    props.childRef ?? parentRef,
+    props.childRef ? { ...parentRef, label: label ?? "" } : undefined,
+    title,
+  );
   // The parent may have been deleted there since delegation, and the shell can't
   // tell a deleted parent from one this client never loaded, so ask its environment.
   const openParent = async () => {
@@ -526,6 +530,7 @@ function DelegatedFromRow(props: {
   // Being delegated here took no link from here, so without one this client has to connect there.
   const openUnconnected = async () => {
     const location = router.latestLocation;
+    if (!props.childRef) return;
     const open = await readLinkedThreadOpen(props.childRef.environmentId, parentRef.environmentId);
     if (router.latestLocation !== location) return;
     if (open === "linked") opener?.open("main");
@@ -595,7 +600,7 @@ function DelegatedFromRow(props: {
 
 /** The conversation a board task was made from, as a lineage row that opens at its own route. */
 export function SourceThreadRow(props: {
-  readonly childRef: ScopedThreadRef;
+  readonly childRef: ScopedThreadRef | null;
   readonly thread: ScopedThreadRef;
 }) {
   const gt = useGT();

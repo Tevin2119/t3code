@@ -519,7 +519,7 @@ it("keeps a board task's lineage, where its seats and source open, when the card
         seats: { thread: () => null, rows: [] },
       }}
     >
-      <Panel fixture={fixture} cardHeight={120} />
+      <Panel fixture={fixture} cardHeight={48} />
     </BoardTaskContext>,
   );
   await expect

@@ -96,7 +96,7 @@ export function TaskRelatedWork() {
   const historical = parts.historical.length + followUps.historical.length;
   return (
     <div data-task-related-work>
-      {task.source && board.thread ? (
+      {task.source ? (
         <div data-task-related-source>
           <p className="px-2.5 pt-1 text-2xs text-muted-foreground">Made from</p>
           <SourceThreadRow
