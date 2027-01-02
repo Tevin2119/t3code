@@ -15,6 +15,7 @@ import {
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  makeModelDisabledReason,
   deriveLockedProvider,
   getStartedThreadModelChangeBlockReason,
 } from "../components/ChatView.logic";
@@ -24,7 +25,6 @@ import {
   useChatComposerProviderSelection,
   useDeliveryThreadModelBinding,
 } from "./deliveryComposerSelection";
-import { getThreadModelDisabledReason } from "./deliveryModelPicker";
 import { deliveryEnvironment } from "../state/delivery";
 
 vi.mock("../state/delivery", () => ({
@@ -158,7 +158,9 @@ describe("delivery composer selection through both production integrations", () 
                 currentModelSelection: thread.modelSelection,
                 nextModelSelection: { instanceId: entry.instanceId, model: model.slug },
               };
-              expect(getThreadModelDisabledReason(input)).toBe(foreign ? reason : null);
+              expect(makeModelDisabledReason(input)(entry.instanceId, model.slug)).toBe(
+                foreign ? reason : null,
+              );
               expect(getStartedThreadModelChangeBlockReason(input)?.description ?? null).toBe(
                 foreign ? reason : null,
               );

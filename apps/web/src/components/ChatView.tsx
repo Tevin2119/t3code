@@ -1,5 +1,11 @@
-import { archivedThreadBannerItem } from "./chat/ComposerArchivedThread";
-import { handedOnThreadBannerItem } from "./chat/ComposerHandedOnThread";
+import {
+  archivedThreadSendBlockReason,
+  archivedThreadBannerItem,
+} from "./chat/ComposerArchivedThread";
+import {
+  handedOnThreadSendBlockReason,
+  handedOnThreadBannerItem,
+} from "./chat/ComposerHandedOnThread";
 import { isServerOwnedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { planModelSwitchFork } from "../lib/switchThreadModel";
@@ -2073,12 +2079,14 @@ export default function ChatView(props: ChatViewProps) {
     stopRequested:
       steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
   });
-  const isWorking = deriveTimelineWorking({
-    phase,
-    isSendBusy,
-    isCompacting,
-    runlessWorkStartedAt,
-  });
+  const isWorking =
+    teamSeatsWorking ||
+    deriveTimelineWorking({
+      phase,
+      isSendBusy,
+      isCompacting,
+      runlessWorkStartedAt,
+    });
   // Of the rows, the snapshot reads only the latest completed compaction.
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverCompactionRows,
@@ -4585,6 +4593,7 @@ export default function ChatView(props: ChatViewProps) {
     pendingGuestMessageCount === 0 &&
     cutSteps.length === 0 &&
     !hasQueuedTurns &&
+    !hasTeamChatActivity &&
     missingWorkspace === null ? null : (
       <>
         {mergeBackPending ? (
@@ -5242,23 +5251,30 @@ export default function ChatView(props: ChatViewProps) {
                                 sendDisabledReason={
                                   !canOperateThread
                                     ? gt`This connection cannot change threads.`
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
-                                        ? gt`Workspace folder missing`
-                                        : null) ??
-                                      threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      (isEnvironmentChanging
-                                        ? gt`Preparing machine`
-                                        : isRevertingCheckpoint
-                                          ? gt`Rewinding conversation`
-                                          : feedbackUploading
-                                            ? gt`Sending feedback`
-                                            : threadLoadError !== null
-                                              ? gt`Could not load conversation`
-                                              : threadDetailLoading
-                                                ? gt`Messages loading`
-                                                : worktreeSetupBlocksSend
-                                                  ? gt`Preparing worktree`
-                                                  : projectCloneSendBlockReason))
+                                    : threadArchived
+                                      ? archivedThreadSendBlockReason(messages)
+                                      : threadHandedOn
+                                        ? handedOnThreadSendBlockReason(messages)
+                                        : ((missingWorkspace && !queuedRunEdit.isEditing
+                                            ? gt`Workspace folder missing`
+                                            : null) ??
+                                          threadHandoffSendBlockReason(
+                                            activeThreadShell,
+                                            messages,
+                                          ) ??
+                                          (isEnvironmentChanging
+                                            ? gt`Preparing machine`
+                                            : isRevertingCheckpoint
+                                              ? gt`Rewinding conversation`
+                                              : feedbackUploading
+                                                ? gt`Sending feedback`
+                                                : threadLoadError !== null
+                                                  ? gt`Could not load conversation`
+                                                  : threadDetailLoading
+                                                    ? gt`Messages loading`
+                                                    : worktreeSetupBlocksSend
+                                                      ? gt`Preparing worktree`
+                                                      : projectCloneSendBlockReason))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom}

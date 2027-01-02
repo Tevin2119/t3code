@@ -1,4 +1,3 @@
-import { getThreadModelDisabledReason } from "../lib/deliveryModelPicker";
 import { deliveryModelDisabledReason } from "@t3tools/client-runtime/delivery-model-lock";
 import type { DeliveryThreadBinding } from "@t3tools/contracts/delivery";
 import {
@@ -1490,7 +1489,7 @@ export function makeModelDisabledReason(
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
     if (!context) return null;
-    const reason = getThreadModelDisabledReason(
+    const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },
       resolve,
     );
@@ -1499,7 +1498,10 @@ export function makeModelDisabledReason(
       const provider = resolveProviderInstanceDisplayName(waiting);
       return resolve(msg`${{ provider }} is available once the thread's worktree is set up.`);
     }
-    return reason;
+    if (context.deliveryBinding) return reason?.description ?? null;
+    return reason && model
+      ? resolve(msg`${{ reason: reason.description }} Start a new thread to use this model.`)
+      : null;
   };
 }
 

@@ -86,6 +86,14 @@ export function EnvironmentScreen() {
   return <Environment presentation={presentation} />;
 }
 
+import { BoardEntrySection } from "../delivery/BoardEntrySection.tsx";
+function BoardBlock() {
+  const { presentation, access } = useEnvironmentPage();
+  return access.connected ? (
+    <BoardEntrySection environmentId={presentation.entry.target.environmentId} />
+  ) : null;
+}
+
 const ROUTE_ROW_HEIGHT = rem(3.5);
 
 // The same nodes for every render: what they show comes from the page's context.
@@ -94,6 +102,7 @@ const BEFORE: ReadonlyArray<PageBlock> = [
   { key: "update", node: <UpdateBlock />, gap: 0 },
   { key: "problem", node: <ProblemBlock />, gap: 0 },
   { key: "use", node: <UseBlock /> },
+  { key: "board", node: <BoardBlock /> },
   { key: "routes-title", node: <RoutesTitle />, gap: rem(0.5) },
 ];
 const ADD_ROUTE: PageBlock = { key: "add-route", node: <AddRouteRow /> };

@@ -66,6 +66,7 @@
         "src/claude-history-worker.ts!",
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
+        "scripts/board-thread-engine.ts",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/update-test-shard-weights.ts",
