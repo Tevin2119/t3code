@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 /** The delivery board's screens, pushed on any tab stack like the other detail routes. */
 export type BoardRoutes = {

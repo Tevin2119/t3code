@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Root, RootContent } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts/assets";
 
 import {
   makePullRequestMediaKindAtom,
+  pullRequestMediaResource,
   splitPullRequestBody,
   type PullRequestBodySegment,
 } from "./pullRequestMarkdown.ts";
@@ -16,6 +18,7 @@ import {
   resolveChangeRequestMediaUrl,
   resolveRelativeArtifactLink,
 } from "./pullRequestReferences.ts";
+import { changeRequestMediaHost } from "./sourceControlClients.ts";
 
 const definitionParser = unified().use(remarkParse).use(remarkGfm);
 
@@ -38,6 +41,44 @@ const split = (body: string) =>
     return [...definitions.values()];
   });
 
+describe("pullRequestMediaResource", () => {
+  it("proxies uploads only for the matching Enterprise pull request", () => {
+    const url = "https://ghe.example.com/owner/repo/pull/1";
+    const host = changeRequestMediaHost({ provider: "github", url });
+    const upload = "https://ghe.example.com/user-attachments/assets/abc-123";
+    expect(splitPullRequestBody(upload, () => [], undefined, host)).toMatchObject([
+      { kind: "attachment", media: "unknown", url: upload },
+    ]);
+    expect(pullRequestMediaResource(upload, "/repo", "owner/repo", host)).toMatchObject({
+      host: "ghe.example.com",
+      url: upload,
+      repository: "owner/repo",
+    });
+    expect(pullRequestMediaResource(upload, "/repo", "owner/repo", "other.example")).toBeNull();
+    expect(changeRequestMediaHost({ provider: "forgejo", url })).toBeUndefined();
+    expect(
+      pullRequestMediaResource(
+        upload.replace("ghe.example.com", "acme.ghe.com"),
+        "/repo",
+        "owner/repo",
+        "acme.ghe.com",
+      ),
+    ).toBeNull();
+  });
+
+  it("requests Azure DevOps attachments through the server, which holds the credential", () => {
+    const url =
+      "https://dev.azure.com/org/project/_apis/git/repositories/repo/pullRequests/42/attachments/demo.mp4";
+    expect(pullRequestMediaResource(`${url}?api-version=7.1`, "/repo")).toEqual({
+      _tag: SOURCE_CONTROL_MEDIA_ASSET,
+      cwd: "/repo",
+      url,
+    });
+    expect(pullRequestMediaResource(url.slice("https:".length), "/repo")?.url).toBe(url);
+    expect(pullRequestMediaResource("https://example.test/demo.mp4", "/repo")).toBeNull();
+  });
+});
+
 describe("pull request body segmentation", () => {
   it("lifts a GitHub upload without guessing its type and keeps the prose around it", () => {
     expect(
@@ -53,6 +94,14 @@ describe("pull request body segmentation", () => {
         media: "unknown",
       },
       { id: "markdown:2", kind: "markdown", text: "After", sourceOffset: 89 },
+    ]);
+    expect(split("https://github.com/owner/repo/assets/45952064/1a1842fb")).toEqual([
+      {
+        id: "attachment:0",
+        kind: "attachment",
+        url: "https://github.com/owner/repo/assets/45952064/1a1842fb",
+        media: "unknown",
+      },
     ]);
   });
 
@@ -307,6 +356,24 @@ describe("pull request body segmentation", () => {
     ]);
   });
 
+  it("hides media in a comment after many short paragraphs with any line ending", () => {
+    const old = "https://example.org/old.mp4";
+    for (const eol of ["\n", "\r"]) {
+      const paragraphs = Array.from({ length: 400 }, () => "text <!").join(eol + eol);
+      const body = `${paragraphs}${eol}${eol}Prose <!--${eol}${old}${eol}-->`;
+      const media = split(body).filter((segment) => segment.kind === "attachment");
+      expect(media, JSON.stringify(eol)).toEqual([]);
+    }
+    const item = `- a\n  <div>x</div>\n- Example <!--\n${old}\n-->\n`;
+    // The lookup keeps an item's HTML open to the blank line. Ending it with the item would spend
+    // the parse budget on short pieces, or leave the comment in a piece too long to parse.
+    expect(split(`${item.repeat(33)}\n${"x".repeat(15_000)}`)).toHaveLength(1);
+    for (const html of ["<div>x</div>", "<div>"]) {
+      const fence = `~~~text\n\n${"x".repeat(17_000)}\n~~~`;
+      expect(split(`- a\n  ${html}\n- Example <!--\n${old}\n-->\n${fence}`), html).toHaveLength(1);
+    }
+  });
+
   it("settles a comment without spending the parse budget of a later code span", () => {
     const old = "https://example.org/old.mp4";
     const opener = String.raw`Preview \<!--`;
@@ -511,8 +578,61 @@ describe("change request media urls", () => {
     ["/api/attachments/attach_1", "https://git.cafe/api/attachments/attach_1"],
     ["docs/a.png", "docs/a.png"],
   ])("resolves %s against the forge", (url, expected) => {
-    expect(resolveChangeRequestMediaUrl(url, "https://git.cafe/pingdotgg/t3code/pulls/31251")).toBe(
-      expected,
+    const changeRequest = {
+      provider: "gitcafe",
+      url: "https://git.cafe/pingdotgg/t3code/pulls/31251",
+    };
+    expect(resolveChangeRequestMediaUrl(url, changeRequest)).toBe(expected);
+  });
+
+  // regression: images written relative to a GitHub pull request page rendered as missing local files
+  it("resolves GitHub's page-relative links against the pull request", () => {
+    const changeRequest = { provider: "github", url: "https://github.com/acme/web/pull/7" };
+    expect(resolveChangeRequestMediaUrl("../blob/abc123/shot.png?raw=true", changeRequest)).toBe(
+      "https://github.com/acme/web/blob/abc123/shot.png?raw=true",
     );
+  });
+
+  // regression: GitLab's project-relative `/uploads/<secret>/<name>` resolved against the origin
+  it.each([
+    [
+      "merge_requests/7",
+      `/uploads/${"0".repeat(32)}/shot.png`,
+      `https://gitlab.example.com/group/Sub/app/uploads/${"0".repeat(32)}/shot.png`,
+    ],
+    [
+      "merge_requests/7",
+      "/-/project/42/uploads/x/a.png",
+      "https://gitlab.example.com/-/project/42/uploads/x/a.png",
+    ],
+    [
+      "issues/3",
+      `/uploads/${"0".repeat(32)}/shot.png`,
+      `https://gitlab.example.com/group/Sub/app/uploads/${"0".repeat(32)}/shot.png`,
+    ],
+  ])("resolves GitLab's %s page link %s against the project", (page, url, expected) => {
+    const changeRequest = {
+      provider: "gitlab",
+      url: `https://gitlab.example.com/group/Sub/app/-/${page}`,
+    };
+    expect(resolveChangeRequestMediaUrl(url, changeRequest)).toBe(expected);
+  });
+
+  it("lifts a video GitLab writes as an image, for clients whose image view cannot play it", () => {
+    const upload = (name: string) => `/uploads/${"0".repeat(32)}/${name}`;
+    const project = "https://gitlab.example.com/group/app";
+    const changeRequest = { provider: "gitlab", url: `${project}/-/merge_requests/7` };
+    const body = `![clip](${upload("clip.mp4")})\n\n![shot](${upload("shot.png")})`;
+    expect(
+      splitPullRequestBody(
+        body,
+        () => [],
+        (url) => resolveChangeRequestMediaUrl(url, changeRequest),
+      ),
+    ).toMatchObject([
+      { kind: "attachment", media: "video", label: "clip", url: project + upload("clip.mp4") },
+      { kind: "markdown", text: `![shot](${upload("shot.png")})` },
+    ]);
+    expect(splitPullRequestBody(body, () => [])).toMatchObject([{ kind: "markdown", text: body }]);
   });
 });

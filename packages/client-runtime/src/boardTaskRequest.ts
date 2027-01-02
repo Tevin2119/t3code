@@ -1,6 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 
 export type BoardTaskRequestItem = Extract<
   OrchestrationV2TurnItem,

@@ -8,12 +8,14 @@ import {
   DELIVERY_DEFAULT_TEAM,
   DELIVERY_HARNESS_BY_DRIVER,
   DeliveryLimitedSeatPolicy,
-  LinkedArrival,
   type DeliveryThreadBinding,
+} from "@t3tools/contracts/delivery";
+import { LinkedArrival } from "@t3tools/contracts/linkedDelivery";
+import {
   type BoardDeploymentLink,
   type MergePermissionView,
   type TaskDeployment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardDelivery";
 import * as Option from "effect/Option";
 import { boardTaskFinishedBy } from "@t3tools/shared/boardTaskFinished";
 import * as Schema from "effect/Schema";

@@ -1,11 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
-  type DeliveryThreadBinding,
-  type DeliveryThreadState,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { type DeliveryThreadBinding, type DeliveryThreadState } from "@t3tools/contracts/delivery";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +9,8 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,

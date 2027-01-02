@@ -1,4 +1,4 @@
-import type { EnvironmentWorkspace } from "@t3tools/contracts";
+import type { EnvironmentWorkspace } from "@t3tools/contracts/environment";
 
 interface WorkspaceEnvironment {
   readonly environmentId: string;

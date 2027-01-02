@@ -1,11 +1,11 @@
 import { T, Var, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   type LinkedHandoffOutcome,
   type LinkedHandoffsResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
 import { useNavigate } from "@tanstack/react-router";
 import * as Redacted from "effect/Redacted";
 import { ArrowRightLeftIcon } from "lucide-react";

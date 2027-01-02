@@ -9,7 +9,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ArrowLeftIcon, Settings2Icon, XIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useEffect, useMemo, useState } from "react";

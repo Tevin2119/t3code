@@ -1,8 +1,6 @@
-import {
-  resolveEnvironmentMachineKind,
-  EnvironmentId,
-  type LinkedDeliveryDiagnostic,
-} from "@t3tools/contracts";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { useNavigate } from "@tanstack/react-router";
 import { PlugIcon, SettingsIcon, UserRoundIcon } from "lucide-react";

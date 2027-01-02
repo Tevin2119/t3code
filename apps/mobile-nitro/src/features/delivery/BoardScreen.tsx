@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { regroupLanes } from "@t3tools/client-runtime/delivery/board-lanes";
 import { parseBoard, type DeliveryCard } from "@t3tools/client-runtime/delivery/delivery";
 import { boardSetOf } from "@t3tools/client-runtime/delivery/delivery-board";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -22,7 +22,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
+import { reconnectEnvironment } from "../settings/environmentActions.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
   boardLanesPath,

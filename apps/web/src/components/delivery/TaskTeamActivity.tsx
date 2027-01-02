@@ -1,10 +1,9 @@
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import {
   isOrchestrationV2WorkActive,
-  ProviderDriverKind,
   type OrchestrationV2TurnItemStatus,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { msg, useMessages } from "gt-react";
 
 import type { CouncilSeat, TaskView } from "@t3tools/client-runtime/delivery/delivery";
@@ -94,6 +93,7 @@ export function TaskPipelineStrip(props: { readonly task: TaskView }) {
  * harness and status, what it waits on, and how long it ran. It opens as a subagent row does.
  */
 export function SeatThreadRow(props: {
+  readonly environmentId: import("@t3tools/contracts/baseSchemas").EnvironmentId;
   readonly seat: CouncilSeat;
   readonly catalog: ReturnType<typeof useSeatCatalog>;
   readonly onOpen: (intent: SideThreadOpenIntent) => void;
@@ -163,7 +163,7 @@ export function SeatThreadRow(props: {
           </span>
           {live && timing.startedAt ? (
             <span className="shrink-0 text-2xs font-normal tabular-nums text-muted-foreground">
-              <AgentElapsed agent={timing} compact />
+              <AgentElapsed environmentId={props.environmentId} agent={timing} compact />
             </span>
           ) : null}
         </TooltipTrigger>
@@ -176,7 +176,7 @@ export function SeatThreadRow(props: {
             provider={provider}
             providers={catalog.providers}
             driver={driver}
-            elapsed={<AgentElapsed agent={timing} />}
+            elapsed={<AgentElapsed environmentId={props.environmentId} agent={timing} />}
             status={status}
             result={seat.waitingWhy ?? (seat.verdict ? `verdict ${seat.verdict}` : null)}
             progress={seat.live?.items.at(-1)?.text ?? null}

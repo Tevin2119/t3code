@@ -1,4 +1,5 @@
-import { type DeliveryLimitedSeatNotice, ProviderInstanceId } from "@t3tools/contracts";
+import { type DeliveryLimitedSeatNotice } from "@t3tools/contracts/delivery";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it } from "vite-plus/test";
 

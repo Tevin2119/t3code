@@ -1,12 +1,12 @@
 // Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   fileBasename,
   isWindowsDrivePath,
@@ -98,6 +98,7 @@ export const make = Effect.gen(function* () {
         (error) =>
           new WorkflowAgentError({
             reason: refused(environment, tool, error),
+            final: isFinal(error),
             retryable: repeatable(args, idempotent) && !isFinal(error),
           }),
       ),
@@ -333,6 +334,14 @@ export const make = Effect.gen(function* () {
         left = Duration.toMillis(quiet);
       }
     });
+    // Seeing the turn at work breaks a streak of lost reads, even if the next drop is
+    // while collecting the finished turn's activity, output or reply.
+    let reached = false;
+    const withProgress = Effect.mapError((error: WorkflowAgentError) =>
+      reached && error.final !== true
+        ? new WorkflowAgentError({ reason: error.reason, reached })
+        : error,
+    );
     while (true) {
       const waited = yield* call(
         environment,
@@ -344,8 +353,11 @@ export const make = Effect.gen(function* () {
           timeoutMs: Duration.toMillis(WAIT_PIECE),
         },
         true,
-      );
-      if (waited.timedOut) continue;
+      ).pipe(withProgress);
+      if (waited.timedOut) {
+        reached = true;
+        continue;
+      }
       // The wait follows restart continuations, so the run it names may be a later one.
       const turnId = waited.runId ?? turn.turnId;
       // The newest activity carries a turn's error, so a failed turn needs no second read.
@@ -360,18 +372,18 @@ export const make = Effect.gen(function* () {
           runLimit: 50,
         },
         true,
-      );
+      ).pipe(withProgress);
       // The read lists only the newest runs; an older turn's status is the one the wait gave.
       const status = read.recentRuns.find((run) => run.runId === turnId)?.status ?? waited.status;
       if (status === "completed") {
         const output =
           waited.output !== undefined || options?.quiet === undefined
             ? Option.fromUndefinedOr(waited.output)
-            : yield* owed(turnId, options.quiet);
+            : yield* owed(turnId, options.quiet).pipe(withProgress);
         return {
           ending: "completed",
           detail: "",
-          reply: yield* reply({ ...turn, turnId }, environment),
+          reply: yield* reply({ ...turn, turnId }, environment).pipe(withProgress),
           ...(Option.isNone(output) ? {} : { output: output.value }),
         };
       }
@@ -388,6 +400,12 @@ export const make = Effect.gen(function* () {
           ending: status === "failed" ? "failed" : "stopped",
           detail: error ? `${status}: ${error}` : status,
           reply: "",
+          // The thread's code is its latest run's, which may be a later turn than this one.
+          ...(status === "failed" &&
+          read.thread.latestRunId === turnId &&
+          read.thread.lastErrorCode === "refusal"
+            ? { refused: true }
+            : {}),
         };
       }
       // The wait answered for a turn that has not ended. Asking again at once would spin.
@@ -403,15 +421,13 @@ export const make = Effect.gen(function* () {
   ) => {
     const tool = "t3_thread_interrupt";
     // Only an interrupt of a named run is safe to repeat: a bare one could stop a later turn.
-    const args = {
+    const request = callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, {
       threadId,
       ...(runId === undefined ? {} : { runId, clientRequestId: `workflow-interrupt:${runId}` }),
-      reason: "Its workflow run was cancelled",
-    };
-    const request = callPeer(environment, tool, OrchestratorMcpThreadInterruptResult, args);
-    const retryable = (error: OrchestratorMcpFailure) => repeatable(args, false) && !isFinal(error);
+      reason: options?.reason ?? "Its workflow run was cancelled",
+    });
     return (
-      options?.once ? request : request.pipe(Effect.retry({ ...retried, while: retryable }))
+      options?.once || runId === undefined ? request : request.pipe(Effect.retry(retried))
     ).pipe(
       Effect.map((stopped): "stopped" | "ended" =>
         stopped.status === "interrupt_requested" ? "stopped" : "ended",
@@ -423,7 +439,7 @@ export const make = Effect.gen(function* () {
               new WorkflowAgentError({
                 reason: refused(environment, tool, error),
                 final: isFinal(error),
-                retryable: retryable(error),
+                retryable: runId !== undefined && !isFinal(error),
               }),
             ),
       ),

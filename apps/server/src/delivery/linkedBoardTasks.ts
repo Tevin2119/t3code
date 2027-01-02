@@ -1,11 +1,10 @@
+import { ThreadIssueKey, threadIssueKeysEqual } from "@t3tools/contracts/issue";
+import { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
 import {
-  ThreadIssueKey,
-  ThreadPullRequestKey,
-  threadIssueKeysEqual,
   type DeliveryError,
   type DeliveryResponse,
   type LinkedBoardTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/delivery";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

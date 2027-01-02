@@ -1,5 +1,5 @@
 import { proposalRequest } from "@t3tools/client-runtime/delivery/task-actions";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CheckIcon,
   CircleAlertIcon,

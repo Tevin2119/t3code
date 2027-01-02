@@ -1,13 +1,18 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { providerSkillHasFile } from "@t3tools/client-runtime/providerSkills";
+import {
+  pastedSecretReferenceFiles,
+  secretRequestPrivacyNote,
+} from "@t3tools/client-runtime/secret-request";
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useState } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { resolveComposerChipRange } from "@t3tools/shared/composerInlineTokens";
@@ -58,6 +63,8 @@ export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly draftKey?: string | null;
   readonly hidden?: boolean;
   readonly environmentId?: EnvironmentId;
+  /** The thread the draft is for; unset for a new one. */
+  readonly threadRef?: ScopedThreadRef | null;
   readonly onOpenMention?: (path: string) => void;
   readonly onOpenAttachment?: (attachment: ComposerDocumentAttachment) => void;
   readonly chipsInert?: boolean;
@@ -70,6 +77,7 @@ export function ComposerEditor({
   draftKey,
   hidden,
   environmentId,
+  threadRef = null,
   onOpenMention,
   onOpenAttachment,
   chipsInert,
@@ -151,6 +159,7 @@ export function ComposerEditor({
           draftKey,
           { ...result, context: { ...result.context, records } },
           insertion,
+          operation.addition,
         )
       ) {
         Dialog.alert(
@@ -301,6 +310,11 @@ export function ComposerEditor({
             onOpenMention(path);
             return;
           }
+          const [secret] = pastedSecretReferenceFiles(selection.source);
+          if (secret) {
+            Dialog.alert(secret.name, secretRequestPrivacyNote({ delivery: "file" }, m));
+            return;
+          }
           const model = enrichedModelReference(selection.source, models);
           if (model) {
             Dialog.alert(model.label, enrichedModelDetails(model));
@@ -331,6 +345,7 @@ export function ComposerEditor({
       {selectedCitation ? (
         <AssistantCitationSheet
           citation={selectedCitation}
+          threadRef={threadRef}
           onClose={() => setOpened(null)}
           onRemove={removeSelected}
           onCommentChange={commentSelectedCitation}

@@ -1,10 +1,6 @@
-import {
-  CommandId,
-  type ModelSelection,
-  type OrchestrationV2ServerCommand,
-  type ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 
 declare const BoardTaskBrand: unique symbol;
 

@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import {
@@ -12,8 +13,9 @@ it.each([
   ["café", "Café planning", undefined],
   ["ışık", "Işık planı", "tr-TR"],
   ["ΒΑΣ", "ΒΑΣΗ", undefined],
+  ["demo redirect login", "Fix login redirect demo", undefined],
 ])("matches %s against %s", (query, text, locale) => {
-  expect(threadLinkMatcher(query, locale)(text)).toBe(true);
+  expect(threadLinkMatcher(query, locale)(text)).toBeTruthy();
 });
 
 it("never offers server-owned work", () => {
@@ -38,7 +40,7 @@ it("never offers server-owned work", () => {
       thread("board-task", "2026-11-03T00:00:00.000Z", "board-task:board-1:task-7"),
     ],
     environmentId,
-    () => true,
+    () => 1,
   );
   expect(candidates.map((candidate) => candidate.id)).toEqual(["newer", "older"]);
 });
@@ -72,6 +74,34 @@ it("tells when the only matching active threads are on other environments", () =
   expect(search("old plan")).toEqual({ candidates: [], matchesElsewhere: false });
   expect(search("release")).toEqual({ candidates: [threads[0]], matchesElsewhere: false });
   expect(search("  ")).toEqual({ candidates: [threads[0]], matchesElsewhere: false });
+});
+
+it("lists a phrase match before a newer thread that only shares the words", () => {
+  const environmentId = EnvironmentId.make("environment-here");
+  const phrase = {
+    environmentId,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("Fix login"),
+    },
+    title: "Fix login",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const words = {
+    environmentId,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("Login fix"),
+    },
+    title: "Login fix",
+    updatedAt: "2026-12-02T00:00:00.000Z",
+  };
+  const matches = threadLinkMatcher("fix login");
+  expect(
+    threadLinkCandidates([words, phrase], environmentId, ({ title }) => matches(title)).candidates,
+  ).toEqual([phrase, words]);
 });
 
 it("keeps searching until other environments answer, unless a match there already explains it", () => {

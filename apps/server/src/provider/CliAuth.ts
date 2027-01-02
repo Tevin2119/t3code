@@ -15,11 +15,8 @@
  *
  * @module provider/CliAuth
  */
-import {
-  ProviderSetupError,
-  type ProviderAuthState,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { ProviderSetupError, type ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -33,7 +30,8 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { ProviderAuthController } from "./ProviderAuthService.ts";
 

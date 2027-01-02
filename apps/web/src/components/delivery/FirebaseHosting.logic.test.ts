@@ -1,4 +1,4 @@
-import type { DeploymentCandidate, FirebaseHostingListing } from "@t3tools/contracts";
+import type { DeploymentCandidate, FirebaseHostingListing } from "@t3tools/contracts/deployments";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ADOPT_UNKNOWN,

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { DeploymentProject, EnvironmentId } from "@t3tools/contracts";
+import type { DeploymentProject } from "@t3tools/contracts/deployments";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PlusIcon, RefreshCwIcon, ServerIcon } from "lucide-react";
 import { useState } from "react";
 import type { DeliveryTarget } from "@t3tools/client-runtime/delivery/delivery";

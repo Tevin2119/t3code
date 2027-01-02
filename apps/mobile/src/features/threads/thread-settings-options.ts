@@ -1,13 +1,11 @@
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@t3tools/contracts/server";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

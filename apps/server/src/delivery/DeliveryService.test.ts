@@ -3,9 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeliveryActInput,
   type DeliveryError,
-  DeliveryDiscoveryInput,
   DeliveryReadInput,
-  EnvironmentId,
+} from "@t3tools/contracts/delivery";
+import { DeliveryDiscoveryInput } from "@t3tools/contracts/deliveryDiscovery";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   type LinkedDeliveryAction,
   type LinkedDeliveryRead,
   LINKED_HANDOFF_BUNDLE_MAX_BYTES,
@@ -14,12 +16,10 @@ import {
   LinkedHandoffPeerRequest,
   LinkedHandoffRetryInput,
   LinkedSendInput,
-  OrchestratorMcpFailure,
   type LinkedDeliveryResults,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
 import { describe, expect, it } from "@effect/vitest";
@@ -40,7 +40,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ServerConfig from "../config.ts";
@@ -2573,6 +2574,11 @@ it.effect.each([
         getEnvironmentId: Effect.succeed(localFixture),
       }),
       PeerForwarding.layer.pipe(
+        Layer.provide(
+          Layer.mock(ServerEnvironment.ServerEnvironment)({
+            getEnvironmentId: Effect.succeed(localFixture),
+          }),
+        ),
         Layer.provide([
           NodeCrypto.layer,
           Layer.mock(ThreadManagement.ThreadManagementService)({}),

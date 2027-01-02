@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { FilterIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 

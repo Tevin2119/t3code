@@ -1,4 +1,4 @@
-import { DeliveryActInput } from "@t3tools/contracts";
+import { DeliveryActInput } from "@t3tools/contracts/delivery";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

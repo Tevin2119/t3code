@@ -1,9 +1,6 @@
-import {
-  type DeliveryOrchestrationConfig,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { type DeliveryOrchestrationConfig } from "@t3tools/contracts/delivery";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../providerInstances";

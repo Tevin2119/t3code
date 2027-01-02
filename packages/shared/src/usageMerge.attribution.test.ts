@@ -1,10 +1,10 @@
 import {
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageBucket,
   type UsageDay,
   type UsageSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mergeUsage } from "./usageMerge.ts";

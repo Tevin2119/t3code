@@ -1,4 +1,5 @@
-import type { DeliveryThreadBinding, EnvironmentId } from "@t3tools/contracts";
+import type { DeliveryThreadBinding } from "@t3tools/contracts/delivery";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useState, type ReactNode } from "react";
 

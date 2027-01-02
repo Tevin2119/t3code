@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { parseTask } from "@t3tools/client-runtime/delivery/delivery";

@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { isElectron } from "../../env";

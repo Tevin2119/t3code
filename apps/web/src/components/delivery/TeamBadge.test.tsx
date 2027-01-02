@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  type DeliveryOrchestrationConfig,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type DeliveryOrchestrationConfig } from "@t3tools/contracts/delivery";
 import { GTProvider } from "gt-react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

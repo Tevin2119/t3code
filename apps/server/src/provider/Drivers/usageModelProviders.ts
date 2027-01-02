@@ -8,7 +8,7 @@
  *
  * @module provider/Drivers/usageModelProviders
  */
-import type { ClaudeSettings, CodexSettings } from "@t3tools/contracts";
+import type { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import type {
   ProviderUsageReader,
   SelectedFields,

@@ -1,35 +1,36 @@
+import * as SessionStore from "../auth/SessionStore.ts";
+import { mcpClientScopes } from "@t3tools/contracts/auth";
+import { DeliveryError } from "@t3tools/contracts/delivery";
+import { LinkedArrivalProofResult } from "@t3tools/contracts/linkedDelivery";
+import { LINKED_HANDOFF_MCP_MAX_BYTES } from "@t3tools/contracts/linkedDelivery";
+import { linkedHandoffPeerResult } from "@t3tools/contracts/linkedDelivery";
+import { LinkedHandoffPeerResponses } from "@t3tools/contracts/linkedDelivery";
+import { type LinkedHandoffPeerRequest } from "@t3tools/contracts/linkedDelivery";
+import { DeliveryDiscoveryInput } from "@t3tools/contracts/deliveryDiscovery";
+import { type DeliveryDiscoverySnapshot } from "@t3tools/contracts/deliveryDiscovery";
+import { type LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
+import { LinkedDeliveryRead } from "@t3tools/contracts/linkedDelivery";
+import { LinkedDeliveryAction } from "@t3tools/contracts/linkedDelivery";
+import { type LinkedDeliveryBoardsResult } from "@t3tools/contracts/linkedDelivery";
+import { LINKED_ACTION_APPLIED } from "@t3tools/contracts/linkedDelivery";
+import { LinkedDeliveryActionResult } from "@t3tools/contracts/linkedDelivery";
+import { LinkedDeliveryResults } from "@t3tools/contracts/linkedDelivery";
+import { linkedDeliveryResult } from "@t3tools/contracts/linkedDelivery";
+import { type PeerLink } from "@t3tools/contracts/peerLink";
+import * as Clock from "effect/Clock";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  mcpClientScopes,
-  DeliveryError,
-  LinkedArrivalProofResult,
-  LINKED_HANDOFF_MCP_MAX_BYTES,
-  linkedHandoffPeerResult,
-  LinkedHandoffPeerResponses,
-  type LinkedHandoffPeerRequest,
-  DeliveryDiscoveryInput,
-  type DeliveryDiscoverySnapshot,
-  type LinkedDeliveryDiagnostic,
-  LinkedDeliveryRead,
-  LinkedDeliveryAction,
-  type LinkedDeliveryBoardsResult,
-  LINKED_ACTION_APPLIED,
-  LinkedDeliveryActionResult,
-  LinkedDeliveryResults,
-  linkedDeliveryResult,
   OrchestratorMcpFailure,
-  type OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
-  type PeerLink,
-  type PeerLinkError,
-  RuntimeMode,
-} from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
+  type OrchestratorMcpEnvironmentLinksResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import type { PeerLinkError } from "@t3tools/contracts/peerLink";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -43,7 +44,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 
-import * as SessionStore from "../auth/SessionStore.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked, callerLinkOrigin } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -194,6 +194,14 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
     "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
+/**
+ * The next step for an agent whose machine is not in the list: without it, an
+ * empty list reads as a dead end and agents go looking elsewhere, and an agent
+ * looking for the machine it is on takes that one for unlinked.
+ */
+export const notListedHint = (hereLabel: string) =>
+  `This machine, ${JSON.stringify(hereLabel)}, is left out: you are already running on it. Any other machine not listed is not linked yet: call t3_environment_link with a hint from the user's words.`;
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 /** Longer than the peer client's own retry of a safe call, about 45 seconds, so that decides. */
@@ -208,9 +216,11 @@ export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefi
 
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
-  /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
-const refusesBeforePosition = (failure: { readonly code: string; readonly message: string }) =>
-  failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
+  /^Invalid parameters for tool 't3_thread_read': (?:Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: |Expected no excess property\s+at \["beforePosition"\])/;
+export const refusesBeforePosition = (failure: {
+  readonly code: string;
+  readonly message: string;
+}) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
@@ -227,8 +237,9 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const newId = random.uuidV4().pipe(Effect.orDie);
-  const threads = yield* ThreadManagement.ThreadManagementService;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -944,25 +955,27 @@ const make = Effect.gen(function* () {
       OrchestratorMcpFailure
     > = tool.name === "t3_thread_wait"
       ? (validateThreadWaitTimeoutMs((params as OrchestratorMcpThreadWaitInput).timeoutMs).pipe(
-          Effect.flatMap((timeoutMs) =>
-            waitForThread(scope, environmentId, {
-              ...(params as OrchestratorMcpThreadWaitInput),
-              timeoutMs,
-            }),
-          ),
+          Effect.flatMap((timeoutMs) => {
+            const wait = (timeoutMs: number) =>
+              waitForThread(scope, environmentId, {
+                ...(params as OrchestratorMcpThreadWaitInput),
+                timeoutMs,
+              });
+            if (scope.thread === undefined) return wait(timeoutMs);
+            // The peer cannot see a steer sent here, so end its wait by asking where things stand.
+            const steered = threads.awaitUserSteer(scope.thread.threadId);
+            return wait(timeoutMs).pipe(
+              Effect.asSome,
+              Effect.raceFirst(Effect.as(steered, Option.none<OrchestratorMcpThreadWaitResult>())),
+              Effect.flatMap(Option.match({ onNone: () => wait(1), onSome: Effect.succeed })),
+            );
+          }),
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
     return Effect.andThen(requireEnabled, forwarded);
   };
-
-  /**
-   * The next step for an agent whose machine is not linked: without it, an
-   * empty list reads as a dead end and agents go looking elsewhere.
-   */
-  const NOT_LISTED =
-    "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
 
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
@@ -979,7 +992,7 @@ const make = Effect.gen(function* () {
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
         })),
-        notListed: NOT_LISTED,
+        notListed: notListedHint((yield* environment.getDescriptor).label),
       };
     },
   );

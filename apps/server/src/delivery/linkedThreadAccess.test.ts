@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DeliveryError, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { DeliveryError } from "@t3tools/contracts/delivery";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

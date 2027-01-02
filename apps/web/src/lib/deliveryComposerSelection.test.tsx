@@ -1,14 +1,11 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AsyncResult, Atom } from "effect/reactivity";
-import {
-  ProviderDriverKind,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type DeliveryThreadBinding,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type DeliveryThreadBinding } from "@t3tools/contracts/delivery";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import {
   deliveryModelDisabledReason,
   deliveryBindingAtom,

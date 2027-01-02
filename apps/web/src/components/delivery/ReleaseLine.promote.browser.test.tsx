@@ -4,7 +4,7 @@ import type {
   DeploymentProject,
   DeploymentPromotion,
   DeploymentsSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

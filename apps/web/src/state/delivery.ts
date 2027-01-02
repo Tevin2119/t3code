@@ -5,17 +5,19 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
+import { DELIVERY_DEFAULT_TEAM } from "@t3tools/contracts/delivery";
 import {
-  DELIVERY_DEFAULT_TEAM,
   type BoardTaskFiling,
   type BoardThreadFilingInput,
+} from "@t3tools/contracts/boardThreadTasks";
+import {
   type DeliveryEngineControlInput,
   type DeliveryServeInput,
   type DeliveryServeResult,
-  type DeploymentPortInput,
-  type EnvironmentId,
-  type LinkedDeliveryDiagnostic,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardAgentTools";
+import { type DeploymentPortInput } from "@t3tools/contracts/deployments";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";

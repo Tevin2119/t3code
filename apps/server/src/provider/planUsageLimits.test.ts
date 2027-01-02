@@ -6,8 +6,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { KimiSettings } from "@t3tools/contracts";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { KimiSettings } from "@t3tools/contracts/settings";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { parseDotenv, readHermesUsageLimits } from "./hermesUsageLimits.ts";
 import {

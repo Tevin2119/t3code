@@ -12,7 +12,7 @@ import {
   UserIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import {
   standingApprovers,

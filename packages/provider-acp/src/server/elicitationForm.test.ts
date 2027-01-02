@@ -3,6 +3,63 @@ import { assert, describe, it } from "@effect/vitest";
 import { parseElicitationForm, withOptionalChoices } from "./elicitationForm.ts";
 
 describe("parseElicitationForm", () => {
+  it("gives each question of a form its own text and its titled choices", () => {
+    const option = (label: string) => ({ const: label, title: label, description: `${label}.` });
+    const form = parseElicitationForm(
+      {
+        type: "object",
+        properties: {
+          q0: { type: "string", title: "Routing", oneOf: [option("Pipeline"), option("Hotfix")] },
+          q1: { type: "array", title: "Scope", minItems: 1, items: { anyOf: [option("Trim")] } },
+        },
+      },
+      "How should it reach master?\nWhat goes into the commit?",
+    );
+    assert.deepStrictEqual(form?.questions, [
+      {
+        id: "q0",
+        header: "Routing",
+        question: "How should it reach master?",
+        options: [
+          { label: "Pipeline", description: "Pipeline.", value: "Pipeline" },
+          { label: "Hotfix", description: "Hotfix.", value: "Hotfix" },
+        ],
+        allowCustomAnswer: false,
+        required: false,
+      },
+      {
+        id: "q1",
+        header: "Scope",
+        question: "What goes into the commit?",
+        options: [{ label: "Trim", description: "Trim.", value: "Trim" }],
+        multiSelect: true,
+        allowCustomAnswer: false,
+      },
+    ]);
+
+    // A field's own description wins, and a message that is not one line a field is kept whole.
+    assert.deepStrictEqual(
+      parseElicitationForm(
+        {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "Its name" },
+            draft: { type: "boolean" },
+            channel: { type: "string", enum: ["qa", "main"] },
+          },
+        },
+        "Fill in the release.",
+      )?.questions.map((question) => [
+        question.question,
+        question.options.map((item) => item.label),
+      ]),
+      [
+        ["Its name", []],
+        ["Fill in the release.", ["true", "false"]],
+        ["Fill in the release.", ["qa", "main"]],
+      ],
+    );
+  });
   it("asks each question once when a choice has a free-text companion field", () => {
     // OMP's ask dialog follows each choice `q<n>` with a free-text `q<n>__other` field.
     const ask = (question: string, header: string) => ({
@@ -100,60 +157,39 @@ describe("parseElicitationForm", () => {
     });
   });
 
-  it("gives each question of a form its own text and its titled choices", () => {
-    const option = (label: string) => ({ const: label, title: label, description: `${label}.` });
+  it("asks each titled field its own question when a form has several fields", () => {
+    const message =
+      "Audit of web-1: SSH accepts passwords and root login. Two updates are pending.";
     const form = parseElicitationForm(
       {
         type: "object",
         properties: {
-          q0: { type: "string", title: "Routing", oneOf: [option("Pipeline"), option("Hotfix")] },
-          q1: { type: "array", title: "Scope", minItems: 1, items: { anyOf: [option("Trim")] } },
-        },
-      },
-      "How should it reach master?\nWhat goes into the commit?",
-    );
-    assert.deepStrictEqual(form?.questions, [
-      {
-        id: "q0",
-        header: "Routing",
-        question: "How should it reach master?",
-        options: [
-          { label: "Pipeline", description: "Pipeline.", value: "Pipeline" },
-          { label: "Hotfix", description: "Hotfix.", value: "Hotfix" },
-        ],
-        allowCustomAnswer: false,
-        required: false,
-      },
-      {
-        id: "q1",
-        header: "Scope",
-        question: "What goes into the commit?",
-        options: [{ label: "Trim", description: "Trim.", value: "Trim" }],
-        multiSelect: true,
-        allowCustomAnswer: false,
-      },
-    ]);
-
-    // A field's own description wins, and a message that is not one line a field is kept whole.
-    assert.deepStrictEqual(
-      parseElicitationForm(
-        {
-          type: "object",
-          properties: {
-            name: { type: "string", description: "Its name" },
-            draft: { type: "boolean" },
-            channel: { type: "string", enum: ["qa", "main"] },
+          changes: {
+            type: "array",
+            title: "Which changes should I make?",
+            items: { anyOf: [{ const: "updates", title: "Install updates" }] },
           },
+          console: {
+            type: "string",
+            title: "Can you reach the provider console?",
+            oneOf: [
+              { const: "yes", title: "Yes" },
+              { const: "no", title: "No" },
+            ],
+          },
+          details: { type: "string", title: "Maintenance window" },
         },
-        "Fill in the release.",
-      )?.questions.map((question) => [
-        question.question,
-        question.options.map((item) => item.label),
-      ]),
+      },
+      message,
+    );
+    assert(form !== undefined);
+    // The message follows the first title, so a long one cannot push the question out of view.
+    assert.deepStrictEqual(
+      form.questions.map((question) => question.question),
       [
-        ["Its name", []],
-        ["Fill in the release.", ["true", "false"]],
-        ["Fill in the release.", ["qa", "main"]],
+        `Which changes should I make?\n\n${message}`,
+        "Can you reach the provider console?",
+        "Maintenance window",
       ],
     );
   });
@@ -164,7 +200,7 @@ describe("parseElicitationForm", () => {
       {
         type: "object",
         properties: {
-          targets: { type: "array", minItems: 1, items },
+          targets: { type: "array", minItems: 1, maxItems: 1, items },
           extras: { type: "array", items },
           platforms: { type: "array", minItems: 1, items },
           pair: { type: "array", minItems: 2, items },
@@ -183,6 +219,8 @@ describe("parseElicitationForm", () => {
         ["pair", true, 2],
       ],
     );
+    assert.deepInclude(form.questions[0], { maxSelections: 1 });
+    assert.isUndefined(form.content({ targets: ["web", "mobile"], pair: ["web", "mobile"] }));
     assert.isUndefined(form.content({ targets: ["web"], pair: ["web"] }));
     assert.deepStrictEqual(
       form.content({ targets: ["web"], extras: [], platforms: [], pair: ["web", "mobile"] }),

@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -153,7 +154,13 @@ async function render(task: TaskView) {
         <TaskPipelineStrip task={task} />
         <ul>
           {(task.council?.seats ?? []).map((item) => (
-            <SeatThreadRow key={item.seat} seat={item} catalog={catalog} onOpen={() => {}} />
+            <SeatThreadRow
+              environmentId={EnvironmentId.make("test")}
+              key={item.seat}
+              seat={item}
+              catalog={catalog}
+              onOpen={() => {}}
+            />
           ))}
         </ul>
       </div>,

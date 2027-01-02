@@ -5,11 +5,10 @@ import * as NodeOS from "node:os";
 import {
   DEEPSEEK_DEFAULT_MODEL,
   type CustomModelSetting,
-  type DeepSeekSettings,
   type ModelCapabilities,
-  type ServerProviderAuth,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import { type DeepSeekSettings } from "@t3tools/contracts/settings";
+import { type ServerProviderAuth, type ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
@@ -18,7 +17,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   buildServerProvider,

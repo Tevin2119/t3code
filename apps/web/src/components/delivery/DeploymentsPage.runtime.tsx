@@ -1,4 +1,4 @@
-import type { DeploymentCandidate, DeploymentProject } from "@t3tools/contracts";
+import type { DeploymentCandidate, DeploymentProject } from "@t3tools/contracts/deployments";
 import { GitCommitHorizontalIcon, ServerIcon } from "lucide-react";
 import { deploymentStatus } from "../../lib/deployments";
 

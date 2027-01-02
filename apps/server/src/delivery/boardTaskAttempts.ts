@@ -1,13 +1,11 @@
 // The engine's native attempts v2: the model steps of a run on a board
 // with "t3" execution, each run in the task's T3 thread. The engine stays the referee; these are
 // the records T3 claims, attaches, and completes, and the ids that make each step replay-safe.
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  MessageId,
   type OrchestrationV2EngineStageSeat,
   type OrchestrationV2Notification,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 const NATIVE_ATTEMPT_KINDS = [

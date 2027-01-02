@@ -1,4 +1,4 @@
-import type { TaskDeploymentPublication } from "@t3tools/contracts";
+import type { TaskDeploymentPublication } from "@t3tools/contracts/boardDelivery";
 import { ArrowUpRightIcon, RocketIcon } from "lucide-react";
 import { createContext, useContext, type MouseEvent } from "react";
 import { useOpenLink } from "../../browser/useOpenLink";

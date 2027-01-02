@@ -19,7 +19,7 @@ import {
   type laneMoveChoices,
 } from "@t3tools/client-runtime/delivery/task-actions";
 import { msg } from "gt-i18n";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { holdTaskAction, settleTaskAction, taskActionStateAtom } from "./taskActionState.ts";
 import {

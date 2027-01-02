@@ -1,10 +1,12 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { createSharedPoll } from "@t3tools/client-runtime/delivery/shared-poll";
 import { deliveryReadDiagnostic } from "@t3tools/client-runtime/delivery/delivery-states";
-import type { DeliveryPath, EnvironmentId } from "@t3tools/contracts";
+import type { DeliveryPath } from "@t3tools/contracts/delivery";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { deliveryBoardEnabled } from "../features/delivery/board.logic.ts";

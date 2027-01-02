@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
@@ -13,7 +13,7 @@ export function TaskRelatedThreads() {
   const gt = useGT();
   const board = useBoardTask();
   const task = board?.task;
-  if (!task || task.relatedThreads.length === 0) return null;
+  if (!board?.thread || !task || task.relatedThreads.length === 0) return null;
   return (
     <ThreadDetailsSection
       headingId={`task-related-threads-${task.id}`}
@@ -23,6 +23,7 @@ export function TaskRelatedThreads() {
       data-task-related-threads
     >
       <TaskRelatedThreadRows
+        childRef={board.thread}
         threads={task.relatedThreads.map((link) => ({
           environmentId: EnvironmentId.make(link.environmentId),
           threadId: ThreadId.make(link.threadId),

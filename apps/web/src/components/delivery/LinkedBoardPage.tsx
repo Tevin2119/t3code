@@ -2,7 +2,8 @@ import { T, Var, useGT, plural, part } from "gt-react";
 import { LinkedMovesButton } from "./LinkedTaskMoves";
 import { DndContext } from "@dnd-kit/core";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { EnvironmentId, type LinkedDeliveryDiagnostic } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type LinkedDeliveryDiagnostic } from "@t3tools/contracts/linkedDelivery";
 import { useState } from "react";
 
 import { isElectron } from "../../env";

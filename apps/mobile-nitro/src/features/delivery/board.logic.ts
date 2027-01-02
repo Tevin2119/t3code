@@ -6,11 +6,11 @@ import {
   type DeliveryLane,
 } from "@t3tools/client-runtime/delivery/delivery";
 import { boardSetOf } from "@t3tools/client-runtime/delivery/delivery-board";
-import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";
-import { relativeTime } from "../home/threadRowStatus.ts";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 
 /** Web's gate for its Board entry: the environment's server has delivery turned on. */
 export const deliveryBoardEnabled = (
@@ -126,7 +126,9 @@ export function cardStateLabel(
 
 /** How long ago a card changed; null when the engine sent no time this client can read. */
 export function cardAge(updated: string, now: number, m: MessageResolver): string | null {
-  return updated === "" || Number.isNaN(Date.parse(updated)) ? null : relativeTime(updated, now, m);
+  return updated === "" || Number.isNaN(Date.parse(updated))
+    ? null
+    : formatCompactRelativeTime(updated, m, now);
 }
 
 const DRIVER_BY_HARNESS: Readonly<Record<string, string>> = Object.fromEntries(

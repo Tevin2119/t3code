@@ -1,5 +1,5 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type Ref, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { shouldLoadNextBranchPageAfterScroll } from "./branchScroll";

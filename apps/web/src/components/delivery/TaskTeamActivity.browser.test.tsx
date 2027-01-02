@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import "../../index.css";
 
 import type { ReactNode } from "react";
@@ -50,6 +51,7 @@ const rows = (seats: ReadonlyArray<CouncilSeat>, onOpen = vi.fn()) => (
   <ul>
     {seats.map((item) => (
       <SeatThreadRow
+        environmentId={EnvironmentId.make("test")}
         key={item.seat}
         seat={item}
         catalog={catalog}

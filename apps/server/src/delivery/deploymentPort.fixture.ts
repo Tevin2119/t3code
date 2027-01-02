@@ -1,4 +1,4 @@
-import type { DeploymentCompare } from "@t3tools/contracts";
+import type { DeploymentCompare } from "@t3tools/contracts/deployments";
 
 export const SANDBOX_A = "a".repeat(40);
 export const SANDBOX_B = "b".repeat(40);

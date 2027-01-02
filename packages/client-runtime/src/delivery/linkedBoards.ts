@@ -3,12 +3,12 @@
  * what a link's answer and access allow, and the words each diagnostic says. The server reads
  * through the peer link; this narrows its answer the way `lib/delivery` narrows the engine's.
  */
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type {
-  AuthMcpClientAccess,
   LinkedDeliveryBoardsResult,
   LinkedDeliveryDiagnostic,
   LinkedDeliveryResults,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
 import { regroupLanes } from "./boardLanes.ts";
 import { parseCard, type DeliveryCard, type DeliveryLane } from "./delivery.ts";
 

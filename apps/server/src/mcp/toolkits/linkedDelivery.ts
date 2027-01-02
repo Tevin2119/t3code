@@ -1,5 +1,5 @@
+import { type DeliveryError } from "@t3tools/contracts/delivery";
 import {
-  type DeliveryError,
   LINKED_ACTION_APPLIED,
   LinkedArrivalProofInput,
   LinkedDeliveryAction,
@@ -12,11 +12,13 @@ import {
   LinkedHandoffPeerRead,
   type LinkedHandoffPeerRequest,
   LinkedHandoffPeerResult,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";

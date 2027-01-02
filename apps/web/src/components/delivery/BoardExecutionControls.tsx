@@ -1,5 +1,6 @@
 import { T, useGT } from "gt-react";
-import type { DeliveryBoardExecutionMode, EnvironmentId } from "@t3tools/contracts";
+import type { DeliveryBoardExecutionMode } from "@t3tools/contracts/boardAgentTools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 
 import { parseBoardExecutionMode } from "@t3tools/client-runtime/delivery/board-delivery";

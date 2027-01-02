@@ -1,9 +1,8 @@
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpFailure,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   CLIENT_SETTINGS_FILE_NAME,
   decodeClientSettingsJson,

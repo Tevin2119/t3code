@@ -1,14 +1,9 @@
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -115,6 +110,22 @@ it.effect("does not hint at a live thread id from a link-started thread", () =>
       },
     );
     expect(error.message).toBe("The thread was not found.");
+  }),
+);
+
+it.effect("points a delegated task id without its thread: prefix at the child thread", () =>
+  Effect.gen(function* () {
+    const taskId = `delegated-task:command%3Amcp%3A${bareId}%3Adelegate-task%3A${bareId}`;
+    const child = ThreadId.make(`thread:${taskId}`);
+
+    for (const id of [taskId, `node:${taskId}`, decodeURIComponent(taskId)]) {
+      const error = yield* readBare([child], client, ThreadId.make(id));
+
+      expect(error.code).toBe("thread_not_found");
+      expect(error.message).toBe(
+        `The thread was not found. Did you mean \`${child}\`? ${linksHint}`,
+      );
+    }
   }),
 );
 

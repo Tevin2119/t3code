@@ -1,4 +1,5 @@
-import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   ArchiveIcon,
   CheckIcon,
@@ -19,7 +20,7 @@ import {
   PinIcon,
   PinOffIcon,
   RefreshCwIcon,
-  SquareKanbanIcon,
+  ShipWheelIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
   TimerIcon,
@@ -53,7 +54,7 @@ const ICONS: Record<string, LucideIcon> = {
   pin: PinIcon,
   "pin-off": PinOffIcon,
   "refresh-cw": RefreshCwIcon,
-  "square-kanban": SquareKanbanIcon,
+  "ship-wheel": ShipWheelIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
   timer: TimerIcon,
@@ -106,7 +107,10 @@ export function useCommandPaletteThreadActions(input: {
         groups: [{ value: shared.value, label: item.label, items: children }],
       };
     }
-    const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
+    const shortcutCommand =
+      item.id === "mark-unread" && !menu.canToggleUnread
+        ? undefined
+        : THREAD_ACTION_SHORTCUTS[item.id];
     return {
       ...shared,
       kind: "action",

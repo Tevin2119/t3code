@@ -6,19 +6,19 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  WorktreeMcpHandoffInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WorktreeMcpHandoffInput } from "@t3tools/contracts/worktreeMcp";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
@@ -47,6 +47,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
@@ -85,6 +86,8 @@ interface ThreadFixture {
 }
 
 interface HarnessOptions {
+  readonly workspaceRoot?: string;
+  readonly realRefs?: boolean;
   readonly git?: Partial<GitWorkflowService.GitWorkflowService["Service"]>;
   readonly thread?: ThreadFixture;
   readonly currentBranch?: string | null;
@@ -144,16 +147,6 @@ const makeHarness = (options: HarnessOptions = {}) => {
       hasPrimaryRemote: true,
       nextCursor: null,
       totalCount: options.existingBranchWorktreePath === undefined ? 0 : 1,
-    }),
-  );
-  const localStatus = vi.fn((_: unknown) =>
-    Effect.succeed({
-      isRepo: true,
-      hasPrimaryRemote: true,
-      isDefaultRef: false,
-      refName: options.currentBranch === undefined ? "dev" : options.currentBranch,
-      hasWorkingTreeChanges: false,
-      workingTree: { files: [], insertions: 0, deletions: 0 },
     }),
   );
   const refreshAfterCheckout = vi.fn((_: string) => Effect.void);
@@ -243,7 +236,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
         payload: {
           projectId,
           title: "Worktree test project",
-          workspaceRoot,
+          workspaceRoot: options.workspaceRoot ?? workspaceRoot,
           defaultModelSelection: null,
           scripts: [],
           createdAt: "2026-01-01T00:00:00.000Z",
@@ -311,9 +304,14 @@ const makeHarness = (options: HarnessOptions = {}) => {
     Effect.map(GitWorkflowService.GitWorkflowService, (real) =>
       GitWorkflowService.GitWorkflowService.of({
         ...real,
-        listRefs,
+        listRefs: options.realRefs ? real.listRefs : listRefs,
         listLocalBranchNames,
-        localStatus,
+        repositoryRoot: options.realRefs ? real.repositoryRoot : (cwd) => Effect.succeed(cwd),
+        currentBranch: options.realRefs
+          ? real.currentBranch
+          : () =>
+              Effect.succeed(options.currentBranch === undefined ? "dev" : options.currentBranch),
+        prepareWorktreeCheckout: () => Effect.succeed(Effect.succeed(null)),
         fetchWorktreeBaseCommit,
         createWorktree,
         removeWorktree,
@@ -358,7 +356,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     Layer.provide(layerWrappedGit),
     Layer.provide(layerWrappedSetupRunner),
     Layer.provide(layerVcsBroadcaster),
-    Layer.provide(layerSupport),
+    Layer.provideMerge(layerSupport),
   );
 
   return {
@@ -417,20 +415,19 @@ describe("t3_worktree_handoff", () => {
   it.effect("commits the continuation with the thread binding", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
-      const result = yield* runHandoff(harness, {
-        branch: "feature/continue",
-        continuationPrompt: "Keep going.",
-      });
-      expect(result.continuation).toEqual({ status: "scheduled", delivery: "queued" });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* WorktreeMcpService.WorktreeMcpService;
+      const caller = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      yield* service.handoff(harness.scope, { branch: "feature/continue" }, caller.id);
       expect(harness.dispatch).toHaveBeenCalledTimes(1);
       expect(harness.dispatch).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "thread.metadata.update",
           worktreePath: "/worktrees/project/feature/continue",
-          continuation: expect.objectContaining({ text: "Keep going." }),
+          continuation: expect.objectContaining({ resumeRunId: caller.id }),
         }),
       );
-    });
+    }).pipe(Effect.provide(harness.layer));
   });
 
   it.effect("fails when the thread is already attached to a worktree", () => {
@@ -447,7 +444,7 @@ describe("t3_worktree_handoff", () => {
     });
   });
 
-  it.effect("rejects an existing branch with an actionable error naming its checkout", () => {
+  it.effect("names the checkout of a taken branch or the branch blocking a handoff", () => {
     const harness = makeHarness({ existingBranchWorktreePath: "/elsewhere/checkout" });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/taken" }));
@@ -455,6 +452,18 @@ describe("t3_worktree_handoff", () => {
         code: "invalid_request",
         message: expect.stringMatching(/feature\/taken.*already exists.*\/elsewhere\/checkout/s),
       });
+      for (const [branch, blocker] of [
+        ["dev/login", "dev"],
+        ["feature", "feature/taken"],
+      ] as const) {
+        const conflict = yield* Effect.exit(runHandoff(harness, { branch, startFromOrigin: true }));
+        expectTypedFailure(conflict, {
+          code: "invalid_request",
+          message: expect.stringContaining(
+            `'${branch}' conflicts with existing branch '${blocker}'`,
+          ),
+        });
+      }
       expect(harness.createWorktree).not.toHaveBeenCalled();
       expect(harness.fetchWorktreeBaseCommit).not.toHaveBeenCalled();
     });
@@ -482,6 +491,7 @@ describe("t3_worktree_handoff", () => {
       });
       expect(harness.createWorktree).toHaveBeenCalledWith(
         expect.objectContaining({ refName: "dev", baseRefName: "dev" }),
+        expect.anything(),
       );
       expect(result.startedFromOrigin).toBe(false);
     });
@@ -562,12 +572,7 @@ describe("t3_worktree_handoff", () => {
         ),
       });
 
-      const fiber = yield* Effect.forkChild(
-        runHandoff(harness, {
-          branch: "feature/interrupted",
-          continuationPrompt: "Keep going in the worktree.",
-        }),
-      );
+      const fiber = yield* Effect.forkChild(runHandoff(harness, { branch: "feature/interrupted" }));
       yield* Deferred.await(reached);
       const interruption = yield* Effect.forkChild(Fiber.interrupt(fiber));
       yield* Effect.yieldNow;
@@ -588,13 +593,112 @@ describe("t3_worktree_handoff", () => {
         path: "/home/user/.ssh/checkout",
       });
       const result = yield* runHandoff(harness, input);
-      expect(harness.createWorktree).toHaveBeenCalledWith(expect.objectContaining({ path: null }));
+      expect(harness.createWorktree).toHaveBeenCalledWith(
+        expect.objectContaining({ path: null }),
+        expect.anything(),
+      );
       expect(result.worktreePath).toBe("/worktrees/project/feature/elsewhere");
     });
   });
 });
 
 describe("t3_worktree_status", () => {
+  it.live(
+    "reports the branch checked out in the project folder, and none for a detached HEAD",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "mcp-status-" });
+        const projectFolder = `${repo}/packages/app`;
+        yield* fs.makeDirectory(projectFolder, { recursive: true });
+        const run = (...args: ReadonlyArray<string>) =>
+          git.execute({ operation: "status-test", cwd: repo, args });
+        yield* run("init", "-b", "main");
+        yield* run("switch", "-c", "feature");
+        const harness = makeHarness({
+          realRefs: true,
+          workspaceRoot: projectFolder,
+          thread: { branch: "main" },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          const result = yield* service.status(harness.scope);
+          expect(result.attached).toBe(false);
+          expect(result.branch).toBe("feature");
+
+          yield* run(
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+          );
+          yield* run("switch", "--detach");
+          expect((yield* service.status(harness.scope)).branch).toBeNull();
+        }).pipe(Effect.provide(harness.layer));
+      }).pipe(
+        Effect.provide(
+          GitVcsDriver.layer.pipe(
+            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "mcp-status-" })),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+        Effect.scoped,
+      ),
+  );
+
+  it.live(
+    "reports no branch for a detached HEAD, and the saved one once the worktree is gone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const git = yield* GitVcsDriver.GitVcsDriver;
+        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "mcp-detached-" });
+        const worktreePath = `${repo}/worktree`;
+        const run = (...args: ReadonlyArray<string>) =>
+          git.execute({ operation: "detached-test", cwd: repo, args });
+        yield* run("init", "-b", "main");
+        yield* run(
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.test",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "base",
+        );
+        yield* run("switch", "--detach");
+        yield* run("worktree", "add", "--detach", worktreePath);
+
+        const harness = makeHarness({
+          realRefs: true,
+          thread: { branch: "feature/start", worktreePath },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* WorktreeMcpService.WorktreeMcpService;
+          expect((yield* service.status(harness.scope)).branch).toBeNull();
+
+          // Git now answers for the detached repository around the leftover folder.
+          yield* run("worktree", "remove", worktreePath);
+          yield* fs.makeDirectory(`${worktreePath}/node_modules`, { recursive: true });
+          expect((yield* service.status(harness.scope)).branch).toBe("feature/start");
+        }).pipe(Effect.provide(harness.layer));
+      }).pipe(
+        Effect.provide(
+          GitVcsDriver.layer.pipe(
+            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "mcp-detached-" })),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+        Effect.scoped,
+      ),
+  );
+
   // regression: #51676 status returned the recorded branch after the agent switched it in the shell
   it.effect("reports the branch Git has checked out in the thread's worktree", () => {
     const harness = makeHarness({
@@ -610,3 +714,68 @@ describe("t3_worktree_status", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 });
+
+it.live("lists project branches when a removed worktree folder keeps leftovers", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const service = yield* WorktreeMcpService.WorktreeMcpService;
+    const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "mcp-list-" });
+    const repo = `${tmp}/repo`;
+    const worktreePath = `${tmp}/feature`;
+    yield* fs.makeDirectory(repo);
+    for (const args of [
+      ["init", "-b", "main"],
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "base",
+      ],
+      ["worktree", "add", "-b", "feature", worktreePath],
+      ["worktree", "remove", worktreePath],
+    ])
+      yield* git.execute({ operation: "list-test", cwd: repo, args });
+    yield* fs.makeDirectory(`${worktreePath}/node_modules`, { recursive: true });
+
+    const result = yield* service.listRefs({ workspaceRoot: repo, worktreePath });
+    expect(result.refs.map((ref) => ref.name).sort()).toEqual(["feature", "main"]);
+  }).pipe(Effect.provide(makeHarness({ realRefs: true }).layer), Effect.scoped),
+);
+
+it.live("names the blocking branch in another case when the repository ignores case", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const repo = yield* fs.makeTempDirectoryScoped({ prefix: "mcp-ignore-case-" });
+    for (const args of [
+      ["init", "-b", "main"],
+      ["config", "core.ignoreCase", "true"],
+    ])
+      yield* git.execute({ operation: "ignore-case-test", cwd: repo, args });
+    const harness = makeHarness({
+      workspaceRoot: repo,
+      git: { listLocalBranchNames: () => Effect.succeed(["main", "Feature"]) },
+    });
+
+    const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/topic" }));
+    expectTypedFailure(exit, {
+      code: "invalid_request",
+      message: expect.stringContaining("'feature/topic' conflicts with existing branch 'Feature'"),
+    });
+    expect(harness.createWorktree).not.toHaveBeenCalled();
+  }).pipe(
+    // A second harness here would share its memoized service, and its branch list, with the one above.
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "mcp-ignore-case-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+    Effect.scoped,
+  ),
+);

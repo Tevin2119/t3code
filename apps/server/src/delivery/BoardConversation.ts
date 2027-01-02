@@ -3,15 +3,16 @@
 // as native turns. The transcript stays here; the engine records facts only.
 import {
   CommandId,
-  DeliverySeatModels,
   MessageId,
-  type DeliveryError,
   type EnvironmentId,
-  type ModelSelection,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { DeliverySeatModels, type DeliveryError } from "@t3tools/contracts/delivery";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   type OrchestrationV2Notification,
   type OrchestrationV2StoredEvent,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,10 +1,6 @@
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { ModelEsque } from "../chat/providerIconUtils";

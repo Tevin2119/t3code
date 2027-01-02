@@ -1,9 +1,6 @@
-import type {
-  DeliveryThreadBinding,
-  DeliveryThreadPending,
-  EnvironmentId,
-  ServerProviderUsageLimits,
-} from "@t3tools/contracts";
+import type { DeliveryThreadBinding, DeliveryThreadPending } from "@t3tools/contracts/delivery";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import type { ReactNode } from "react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { useFormattingLocale } from "../../i18n/I18nProvider";

@@ -1,7 +1,9 @@
 // Use the shared ACP runtime and fixed terminal auth method; provider-specific auth IDs vary by host.
 import * as NodeOS from "node:os";
 
-import { HERMES_DEFAULT_MODEL, type HermesSettings, ProviderDriverKind } from "@t3tools/contracts";
+import { HERMES_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { type HermesSettings } from "@t3tools/contracts/settings";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { normalizeModelSlug } from "@t3tools/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

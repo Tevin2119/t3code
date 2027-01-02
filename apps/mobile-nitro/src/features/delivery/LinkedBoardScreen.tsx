@@ -5,7 +5,7 @@ import {
   linkedDiagnosticLeavesBoard,
   type LinkedBoardsState,
 } from "@t3tools/client-runtime/delivery/linked-boards";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { useCallback, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";

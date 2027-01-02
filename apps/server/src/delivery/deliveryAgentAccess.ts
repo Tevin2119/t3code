@@ -3,9 +3,9 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthGrantScope,
-  linkOriginIsFenced,
   mcpClientScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { linkOriginIsFenced } from "@t3tools/contracts/orchestrationV2";
 
 import { callerLinkOrigin } from "../mcp/linkOrigin.ts";
 import type { Caller } from "../mcp/threadAccess.ts";

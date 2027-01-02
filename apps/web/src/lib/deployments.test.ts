@@ -2,9 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   DeploymentActionInput,
   DeploymentProjectInput,
-  DeliveryPath,
   type DeploymentCandidate,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/deployments";
+import { DeliveryPath } from "@t3tools/contracts/delivery";
 import * as Schema from "effect/Schema";
 import {
   deploymentRequestBody,

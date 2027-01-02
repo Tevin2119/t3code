@@ -1,4 +1,4 @@
-import type { DeliveryError, DeliveryResponse } from "@t3tools/contracts";
+import type { DeliveryError, DeliveryResponse } from "@t3tools/contracts/delivery";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

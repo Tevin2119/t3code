@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -97,18 +98,19 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.returnedAt(thread("a", false))).toBe(14_500);
   });
 
-  it.each([{ hasPendingApprovals: true }, { pinnedAt: "2026-06-01T00:00:01Z" }])(
-    "ends a grace immediately for attention or manual placement: %j",
-    (change) => {
-      const tracker = createInboxReturnTracker();
-      tracker.observe([thread("a", true)]);
-      tracker.observe([thread("a", false)]);
-      tracker.observe([{ ...thread("a", false), ...change }]);
-      expect(tracker.isWorking(thread("a", false))).toBe(false);
-      expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
+  it.each([
+    { hasPendingApprovals: true },
+    { runtime: thread("a", true).runtime, pendingGuestMessageCount: 1 },
+    { pinnedAt: "2026-06-01T00:00:01Z" },
+  ])("ends a grace immediately for attention or manual placement: %j", (change) => {
+    const tracker = createInboxReturnTracker();
+    tracker.observe([thread("a", true)]);
+    tracker.observe([thread("a", false)]);
+    tracker.observe([{ ...thread("a", false), ...change }]);
+    expect(tracker.isWorking(thread("a", false))).toBe(false);
+    expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it("keeps manual placement until the next return, even above a thread moved to the top", () => {
     const moved = {
@@ -201,6 +203,22 @@ describe("sortInboxThreadsByReturn", () => {
     ]);
     const idle = { ...origin, id: ThreadId.make("idle"), latestRun: null, activeOrderKey: null };
     expect(order([idle, other, child])).toEqual(["other", "idle", "child"]);
+  });
+
+  it("keeps captains in place while their threads wake them", () => {
+    const captain = { promotedAt: at(1) };
+    const older = { ...thread("older", false), createdAt: at(9), captain };
+    const newer = { ...thread("newer", false), createdAt: at(10), captain };
+    const order = (threads: Parameters<typeof sortInboxThreadsByReturn>[0], returnedAt?: number) =>
+      sortInboxThreadsByReturn(threads, (entry) =>
+        entry.id === "older" ? returnedAt : undefined,
+      ).map((entry) => entry.id);
+    const woken = { ...older, latestRun: ran(12) };
+    expect(order([woken, newer], Date.parse(at(13)))).toEqual(["newer", "older"]);
+    expect(order([{ ...woken, group }, newer])).toEqual(["newer", "older"]);
+    // A place the user gave it holds through later runs too.
+    const moved = { ...woken, activeOrderKey: "0n", activeOrderAt: at(11) };
+    expect(order([newer, moved], Date.parse(at(13)))).toEqual(["older", "newer"]);
   });
 });
 

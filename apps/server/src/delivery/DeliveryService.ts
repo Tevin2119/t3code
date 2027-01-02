@@ -9,21 +9,26 @@ import {
   DeliveryThreadBinding,
   DeliveryThreadLineup,
   DeliveryThreadPending,
-  DeliveryDiscoveryInput,
-  type DeliveryDiscoverySnapshot,
-  type DeliveryDiscoveryDiagnostic,
   type DeliveryActInput,
   type DeliveryBindThreadInput,
   type DeliveryReadInput,
   type DeliverySetThreadLineupInput,
   type DeliveryResponse,
+  type DeliveryThreadState,
+} from "@t3tools/contracts/delivery";
+import {
+  DeliveryDiscoveryInput,
+  type DeliveryDiscoverySnapshot,
+  type DeliveryDiscoveryDiagnostic,
+} from "@t3tools/contracts/deliveryDiscovery";
+import {
   type DeploymentAgentReadInput,
   type DeploymentAgentReadResult,
   type DeploymentAgentWriteInput,
   type DeploymentAgentWriteResult,
-  type DeliveryThreadState,
-  ThreadId,
-  EnvironmentId,
+} from "@t3tools/contracts/deploymentAgentTools";
+import { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   LinkedDeliveryRead,
   LinkedHandoffPeerId,
   LINKED_HANDOFF_BUNDLE_MAX_BYTES,
@@ -35,7 +40,7 @@ import {
   DeliverySetTaskLinkedHidden,
   DeliveryBoardLinkedVisibility,
   DeliveryTaskLinkedHidden,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deliveryFailureDiagnostic } from "@t3tools/shared/deliveryDiagnostics";
@@ -56,7 +61,10 @@ import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpIncomingMessage } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";

@@ -20,7 +20,8 @@
  *
  * @module provider-core/server/runtimeModeSupport
  */
-import type { RuntimeMode, ServerProviderRuntimeModeSupport } from "@t3tools/contracts";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProviderRuntimeModeSupport } from "@t3tools/contracts/server";
 
 const ALL_MODES: ReadonlyArray<RuntimeMode> = [
   "approval-required",

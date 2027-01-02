@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import type { DeploymentProject, DeploymentsSnapshot } from "@t3tools/contracts";
+import type { DeploymentProject, DeploymentsSnapshot } from "@t3tools/contracts/deployments";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

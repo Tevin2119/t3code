@@ -1,4 +1,4 @@
-import type { CheckoutUpdateState } from "@t3tools/contracts";
+import type { CheckoutUpdateState } from "@t3tools/contracts/server";
 
 /** What a person is told about a server run from a git checkout. */
 export type CheckoutUpdateView =

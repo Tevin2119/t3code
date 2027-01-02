@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId, type DeliveryThreadBinding } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type DeliveryThreadBinding } from "@t3tools/contracts/delivery";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { confirmedDeliveryBinding, deliveryModelDisabledReason } from "./deliveryModelLock.ts";
 
 const binding: DeliveryThreadBinding = {

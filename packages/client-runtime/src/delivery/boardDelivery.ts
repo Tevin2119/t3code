@@ -1,12 +1,12 @@
 import {
   BoardDeploymentInput,
   BoardDeploymentLink,
-  type DeliveryBoardExecutionMode,
   MergePermissionInput,
   MergePermissionView,
   TaskDeployment,
   type TaskDeploymentPublication,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardDelivery";
+import { type DeliveryBoardExecutionMode } from "@t3tools/contracts/boardAgentTools";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

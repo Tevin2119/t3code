@@ -1,4 +1,4 @@
-import type { TaskDeploymentPublication } from "@t3tools/contracts";
+import type { TaskDeploymentPublication } from "@t3tools/contracts/boardDelivery";
 import { describe, expect, it } from "vite-plus/test";
 import { deploymentStatusOf, liveReleaseOf, taskDeploymentRows } from "./deployments.ts";
 

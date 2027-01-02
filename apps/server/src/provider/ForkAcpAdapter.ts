@@ -1,8 +1,5 @@
-import {
-  ProviderDriverKind,
-  type ProviderApprovalOption,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ProviderApprovalOption } from "@t3tools/contracts/providerPolicy";
 import { ProviderAdapterRuntimeModeUnsupportedError } from "@t3tools/provider-core/server/ProviderAdapter";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";

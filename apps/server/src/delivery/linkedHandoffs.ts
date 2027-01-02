@@ -1,6 +1,6 @@
+import { DeliveryError } from "@t3tools/contracts/delivery";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  DeliveryError,
-  EnvironmentId,
   LINKED_HANDOFF_BUNDLE_MAX_BYTES,
   LinkedArrival,
   LinkedDeliveryId,
@@ -15,7 +15,7 @@ import {
   type LinkedHandoffRetryInput,
   type LinkedHandoffsInput,
   type LinkedSendInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/linkedDelivery";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";

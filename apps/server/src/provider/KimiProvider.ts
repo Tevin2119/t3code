@@ -1,11 +1,7 @@
 // Periodic discovery uses short CLI probes without starting the ACP agent.
-import type {
-  CustomModelSetting,
-  KimiSettings,
-  ModelCapabilities,
-  ServerProviderAuth,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { CustomModelSetting, ModelCapabilities } from "@t3tools/contracts/model";
+import type { KimiSettings } from "@t3tools/contracts/settings";
+import type { ServerProviderAuth, ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -23,7 +19,8 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { KIMI_DEFAULT_MODEL_SLUG } from "./acp/KimiAcpSupport.ts";
 import {

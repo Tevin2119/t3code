@@ -1,11 +1,8 @@
-import {
-  AuthOrchestrationOperateScope,
-  type DeliveryLimitedSeatNotice,
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type DeliveryLimitedSeatNotice } from "@t3tools/contracts/delivery";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg, useMessages } from "gt-react";
 import { ArrowLeftRightIcon, GaugeIcon } from "lucide-react";

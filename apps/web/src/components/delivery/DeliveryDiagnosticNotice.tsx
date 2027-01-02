@@ -1,4 +1,4 @@
-import type { DeliveryDiscoveryDiagnostic } from "@t3tools/contracts";
+import type { DeliveryDiscoveryDiagnostic } from "@t3tools/contracts/deliveryDiscovery";
 import { useGT } from "gt-react";
 
 /** The diagnostics a board screen names, each with its own words (BOARD-REVAMP-UI-SPEC 2.5). */

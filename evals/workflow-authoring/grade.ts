@@ -1,3 +1,4 @@
+import WorkflowLaunchOriginMigration from "../../apps/server/src/persistence/Migrations/122_WorkflowLaunchOrigin.ts";
 // Grades a workflow file the way the server would use it: loaded by the real loader, registered
 // in the real engine on a throwaway database, and driven with a stand-in for agents.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -18,11 +19,11 @@ import WorkflowRunTagsMigration from "../../apps/server/src/persistence/Migratio
 import WorkflowMailSenderMigration from "../../apps/server/src/persistence/Migrations/117_WorkflowMailSender.ts";
 import WorkflowPoolsMigration from "../../apps/server/src/persistence/Migrations/118_WorkflowPools.ts";
 import WorkflowRunSubjectMigration from "../../apps/server/src/persistence/Migrations/119_WorkflowRunSubject.ts";
-import WorkflowLaunchOriginMigration from "../../apps/server/src/persistence/Migrations/122_WorkflowLaunchOrigin.ts";
 import WorkflowOpenedRunReceiptsMigration from "../../apps/server/src/persistence/Migrations/126_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../../apps/server/src/persistence/Migrations/127_WorkflowRunTagIndex.ts";
 import WorkflowRunReferenceLookupMigration from "../../apps/server/src/persistence/Migrations/129_WorkflowRunReferenceLookup.ts";
 import WorkflowRunResultPreviewsMigration from "../../apps/server/src/persistence/Migrations/135_WorkflowRunResultPreviews.ts";
+import WorkflowStepMessageMigration from "../../apps/server/src/persistence/Migrations/186_WorkflowStepMessage.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,
@@ -98,6 +99,7 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunReferenceLookupMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowStepMessageMigration),
     ),
     database,
   );

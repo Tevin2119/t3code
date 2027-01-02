@@ -1,12 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  DELIVERY_HARNESS_BY_DRIVER,
-  DeliveryError,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER, DeliveryError } from "@t3tools/contracts/delivery";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -201,6 +196,7 @@ it.effect("prepared team instructions and stdio tools reach the V2 native provid
               threadId,
               backgroundCompaction: false,
               lateBackgroundCompaction: false,
+              mcpToolRefresh: false,
             }).config,
             "mcp_servers.qualified",
           );

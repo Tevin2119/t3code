@@ -1,15 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  EnvironmentId,
-  MessageId,
-  type ModelSelection,
   type OrchestrationV2EngineStageSeat,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, it } from "@effect/vitest";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";

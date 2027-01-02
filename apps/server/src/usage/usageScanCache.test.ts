@@ -2,13 +2,17 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   decodeScanCache,
+  makeScanCacheReader,
   makeScanCacheWriter,
+  scanCacheBase,
+  ownRecords,
+  shareClaudeRecords,
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 
-import { TEST_FORMAT_MAP } from "./usageTestFormats.ts";
+import { TEST_FORMAT_MAP, TEST_FORMATS } from "./usageTestFormats.ts";
 import { initialCodexScanState, parseCodexLine } from "../provider/Drivers/codexUsage.ts";
 
 const parse = (parts: Iterable<string>) => JSON.parse([...parts].join(""));
@@ -115,143 +119,114 @@ function unattributed(file: CachedFile): CachedFile {
 }
 
 describe("scan cache round trip", () => {
-  it("distinguishes upstream and fork v8 rows without losing usage history", () => {
-    const usage = record({
-      rateModel: "claude-fable-5",
-      modelProvider: "anthropic",
-      modelProviderSource: "recorded",
-    });
-    const current = writtenCache(cacheWith([["/v8.jsonl", 100, [usage]]]));
-    const fork = { ...current, version: 8 };
-    const upstream = {
-      ...current,
-      version: 8,
-      files: Object.fromEntries(
-        Object.entries(current.files).map(([file, entry]) => [
-          file,
-          { ...entry, r: entry.r.map((row) => [...row.slice(0, 11), ...row.slice(13)]) },
-        ]),
-      ),
+  it("reads a document split at any byte, and rejects one cut short", () => {
+    const path = '/é/{"files":[,]}\\';
+    const cache = cacheWith([
+      [path, 1, [record({ dedupeKey: 'a"},{:\\' })]],
+      ["/b", 2, [record({ sessionId: "session-b" })]],
+    ]);
+    const extra = { baseId: "base", order: [[0, 2]], sources: { files: { dir: "/x" } } };
+    const json = [...makeScanCacheWriter()(cache, extra)].join("");
+    const read = (bytes: Buffer, size: number) => {
+      const reader = makeScanCacheReader();
+      for (let at = 0; at < bytes.length; at += size) reader.push(bytes.subarray(at, at + size));
+      return reader.end();
     };
-    expect(decodeScanCache(fork, TEST_FORMAT_MAP).get("/v8.jsonl")?.records[0]).toMatchObject({
-      modelProvider: "anthropic",
-      modelProviderSource: "recorded",
-      totals: usage.totals,
-    });
-    const decoded = decodeScanCache(upstream, TEST_FORMAT_MAP).get("/v8.jsonl")?.records[0];
-    expect(decoded).toMatchObject({ rateModel: usage.rateModel, totals: usage.totals });
-    expect(decoded?.modelProvider).toBeUndefined();
-  });
-  // Codex entries before v14 re-parse; the fork's v12 and upstream's v12 share a version number.
-  it.each([
-    { layout: "upstream", version: 9, malformedRecords: [], reparse: true, resumes: false },
-    { layout: "fork", version: 9, malformedRecords: [1, 2], reparse: true, resumes: false },
-    { layout: "fork", version: 10, malformedRecords: [], reparse: true, resumes: false },
-    { layout: "upstream", version: 11, malformedRecords: [1, 2], reparse: true, resumes: false },
-    { layout: "fork", version: 12, malformedRecords: [], reparse: true, resumes: false },
-    { layout: "upstream", version: 12, malformedRecords: [], reparse: true, resumes: false },
-    { layout: "upstream", version: 14, malformedRecords: [], reparse: false, resumes: false },
-    { layout: "upstream", version: 14, malformedRecords: [1, 2], reparse: true, resumes: false },
-    { layout: "upstream", version: 17, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "fork", version: 18, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "fork", version: 19, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "fork", version: 20, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "upstream", version: 20, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "upstream", version: 21, malformedRecords: [1, 2], reparse: false, resumes: true },
-    { layout: "fork", version: 21, malformedRecords: [1, 2], reparse: false, resumes: true },
-  ])(
-    "preserves $layout v$version history with $malformedRecords malformed records (reparse: $reparse)",
-    ({ layout, version, malformedRecords, reparse, resumes }) => {
-      const usage = record({
-        provider: "codex",
-        model: "gpt-6-astra",
-        rateModel: "gpt-6",
-        modelProvider: "openai",
-        modelProviderSource: "recorded",
-        speed: "ultrafast",
-        unresolvedServiceTierTurnId: "native-turn",
-      });
-      const { unresolvedServiceTierTurnId: _turn, ...settled } = usage;
-      const tail = { ...usage, dedupeKey: null, unresolvedServiceTierTurnId: "native-tail" };
-      const entry: CachedFile = {
-        size: 256,
-        mtimeMs: 100,
-        provider: "codex",
-        records: [settled, usage],
-        tailRecords: [tail],
-        malformedRecords,
-        position: position({ state: initialCodexScanState() }),
-      };
-      const current = writtenCache(new Map([["/codex.jsonl", entry]]));
-      expect(current.version).toBe(21);
-      const toLegacyRow = (row: unknown[]) => (layout === "upstream" ? upstreamRow(row) : row);
-      const document = {
-        ...current,
-        version,
-        files: Object.fromEntries(
-          Object.entries(current.files).map(([path, file]) => [
-            path,
-            { ...file, r: file.r.map(toLegacyRow), t: file.t.map(toLegacyRow) },
-          ]),
-        ),
-      };
-      const expectedRecord = (value: UsageRecord) => {
-        const { modelProvider: _provider, modelProviderSource: _source, ...unattributed } = value;
-        return layout === "upstream" ? unattributed : value;
-      };
-      expect(decodeScanCache(document, TEST_FORMAT_MAP).get("/codex.jsonl")).toEqual({
-        ...entry,
-        records: [expectedRecord(settled), expectedRecord(usage)],
-        tailRecords: [expectedRecord(tail)],
-        size: reparse ? -1 : entry.size,
-        position: resumes
-          ? entry.position
-          : { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-      });
-    },
-  );
-
-  it("distinguishes fork provider-attribution v5 tuples from upstream speed v5 tuples", () => {
-    const usage = record({
-      model: "glm-5.3",
-      modelProvider: "zai-coding-plan",
-      modelProviderSource: "recorded",
-      speed: "fast",
-    });
-    const current = writtenCache(cacheWith([["/legacy.jsonl", 100, [usage]]]));
-    expect(current.version).toBe(21);
-    const fork = {
-      ...current,
-      version: 5,
-      files: Object.fromEntries(
-        Object.entries(current.files).map(([file, entry]) => [
-          file,
-          { ...entry, r: entry.r.map((row) => [...row.slice(0, 10), row[11], row[12]]) },
-        ]),
-      ),
-    };
-    const upstream = {
-      ...current,
-      version: 5,
-      files: Object.fromEntries(
-        Object.entries(current.files).map(([file, entry]) => [
-          file,
-          { ...entry, r: entry.r.map((row) => row.slice(0, 11)) },
-        ]),
-      ),
-    };
-    expect(decodeScanCache(fork, TEST_FORMAT_MAP).get("/legacy.jsonl")?.records[0]).toMatchObject({
-      modelProvider: "zai-coding-plan",
-      modelProviderSource: "recorded",
-      speed: "standard",
-      totals: usage.totals,
-    });
-    const speedRecord = decodeScanCache(upstream, TEST_FORMAT_MAP).get("/legacy.jsonl")?.records[0];
-    expect(speedRecord).toMatchObject({ speed: "fast", totals: usage.totals });
-    expect(speedRecord?.modelProvider).toBeUndefined();
+    for (const text of [json, JSON.stringify(JSON.parse(json), null, 1)]) {
+      const bytes = Buffer.from(text);
+      for (const size of [1, 2, 3, 7, 64, bytes.length]) {
+        const document = read(bytes, size);
+        expect(document).toEqual(JSON.parse(text));
+        expect(decodeScanCache(document, TEST_FORMAT_MAP)).toEqual(cache);
+      }
+      expect(() => read(bytes.subarray(0, -1), 64)).toThrow();
+    }
   });
 
-  it("restores cached history unchanged except for Claude local placeholders", () => {
+  it("compacts when removals reach a quarter of the snapshot rows", () => {
+    const files = cacheWith([
+      ["/small", 100, []],
+      ["/large", 100, [record(), record()]],
+      ["/kept", 100, Array.from({ length: 11 }, () => record())],
+    ]);
+    const base = scanCacheBase("base", files);
+    files.delete("/small");
+    expect(base.changes(files)?.files.size).toBe(0);
+    const large = files.get("/large")!;
+    files.delete("/large");
+    files.set("/new", { ...large });
+    files.set("/large", large);
+    const delta = base.changes(files);
+    expect([...delta!.files.keys()]).toEqual(["/new"]);
+    expect(delta!.order).toEqual([
+      [2, 2],
+      [1, 1],
+    ]);
+    files.delete("/large");
+    expect(base.changes(files)).toBeUndefined();
+  });
+
+  it("restores the saved file order and rejects one that does not fit the base", () => {
+    const files = cacheWith([
+      ["/a", 100, [record(), record()]],
+      ["/b", 100, []],
+      ["/c", 100, [record(), record()]],
+    ]);
+    const base = scanCacheBase("base", files);
+    const added = cacheWith([["/new", 200, []]]);
+    const overlaid = new Map([...files, ...added]);
+    const current = new Map([...added, ["/c", files.get("/c")!], ["/a", files.get("/a")!]]);
+    const delta = base.changes(current)!;
+    const paths = [...delta.files.keys()];
+    expect([...base.restoreOrder(overlaid, { ...delta, paths })!]).toEqual([...current]);
+    expect(base.changes(overlaid)!.order).toBeUndefined();
+    expect(base.restoreOrder(overlaid, { paths, order: [[3, 2]] })).toBeUndefined();
+    expect(base.restoreOrder(overlaid, { paths, order: "damaged" })).toBeUndefined();
+  });
+
+  it("shares only identical Claude usage and rejects a fork whose source is missing", () => {
+    const pool = new Map<string, UsageRecord>();
+    const original = [record(), record({ dedupeKey: "second" }), record({ dedupeKey: "third" })];
+    const fork = original.map((r, i) => ({
+      ...r,
+      sessionId: "fork",
+      timestampMs: r.timestampMs + (i === 2 ? 1 : 0),
+    }));
+    const files = cacheWith([
+      ["/a", 100, original],
+      ["/b", 200, fork],
+    ]);
+    for (const [path, file] of files)
+      files.set(path, { ...file, ...shareClaudeRecords(file.records, [], pool) });
+    const encoded = parse(makeScanCacheWriter()(files, {}));
+    expect(encoded.files["/b"].r).toHaveLength(2);
+    const reloaded = new Map<string, UsageRecord>();
+    const restored = decodeScanCache(encoded, TEST_FORMAT_MAP, reloaded);
+    const copy = restored.get("/b")!;
+    expect(ownRecords(copy)).toEqual(fork);
+    expect(copy.records[0]).toBe(restored.get("/a")!.records[0]);
+    // A standalone changes file writes the fork inline, then rejoins the base on load.
+    const changes = parse(makeScanCacheWriter()(new Map([["/b", copy]]), {}));
+    const updated = decodeScanCache(changes, TEST_FORMAT_MAP, reloaded).get("/b")!;
+    expect(ownRecords(updated)).toEqual(fork);
+    expect(updated.records[0]).toBe(restored.get("/a")!.records[0]);
+    delete encoded.files["/a"];
+    expect(decodeScanCache(encoded, TEST_FORMAT_MAP).has("/b")).toBe(false);
+  });
+
+  it("preserves mixed sessions when an earlier fork shares their first request", () => {
+    const first = record();
+    const mixed = [first, record({ dedupeKey: "second", sessionId: "session-b" })];
+    const files = cacheWith([
+      ["/fork", 200, [first]],
+      ["/original", 100, mixed],
+    ]);
+    files.set("/fork", { ...files.get("/fork")!, sessionId: "fork" });
+    const restored = decodeScanCache(parse(makeScanCacheWriter()(files, {})), TEST_FORMAT_MAP);
+    expect(ownRecords(restored.get("/original")!)).toEqual(mixed);
+  });
+
+  it("restores cached history unchanged except for synthetic rows", () => {
     const original = cacheWith([
       [
         "/a.jsonl",
@@ -348,8 +323,20 @@ describe("scan cache round trip", () => {
       ...original.get("/a.jsonl")!,
       tailRecords: [record({ dedupeKey: "msg_tail:" })],
     });
+    original.set("/pi.jsonl", {
+      ...original.get("/a.jsonl")!,
+      provider: "pi",
+      records: [record({ provider: "pi", model: "Tools/summaries" })],
+      tailRecords: [],
+      position: position({ state: { sessionId: "session-a" } }),
+    });
     const claude = original.get("/a.jsonl")!;
+    const pi = original.get("/pi.jsonl")!;
     const cached = new Map(original);
+    cached.set("/pi.jsonl", {
+      ...pi,
+      records: [...pi.records, record({ provider: "pi", model: "faux/faux-1" })],
+    });
     cached.set("/a.jsonl", {
       ...claude,
       records: [...claude.records, record({ model: "<synthetic>" })],
@@ -360,7 +347,7 @@ describe("scan cache round trip", () => {
     });
     const restored = decodeScanCache(parse(makeScanCacheWriter()(cached, {})), TEST_FORMAT_MAP);
 
-    expect(restored.size).toBe(4);
+    expect(restored.size).toBe(5);
     expect(restored).toEqual(original);
     const encoded = parse(makeScanCacheWriter()(original, {}));
     const { mt: _dates, ...undated } = encoded.files["/codex.jsonl"]!;
@@ -414,6 +401,8 @@ describe("scan cache round trip", () => {
       const legacy = {
         ...encoded,
         version,
+        piCacheWrite1h: undefined,
+        codexRepeatedSnapshot: undefined,
         files: {
           ...encoded.files,
           "/gone.jsonl": {
@@ -474,45 +463,38 @@ describe("scan cache round trip", () => {
         size: -1,
         position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
       });
-      expect(restored.get("/gone-pi.jsonl")).toEqual(
-        version >= 6
-          ? expected(original.get("/gone-pi.jsonl")!)
-          : {
-              ...expected(original.get("/gone-pi.jsonl")!),
-              size: -1,
-              position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-            },
+      expect(restored.get("/gone-pi.jsonl")).toEqual({
+        ...expected(original.get("/gone-pi.jsonl")!),
+        size: -1,
+        position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+      });
+      expect(decodeScanCache(encoded, TEST_FORMAT_MAP).get("/gone-pi.jsonl")).toEqual(
+        original.get("/gone-pi.jsonl"),
       );
     },
   );
 
-  it("re-parses a v14 Codex entry that skipped records and restarts a clean one when it grows", () => {
-    const codex = (malformedRecords: readonly number[]): CachedFile => ({
+  it("re-parses Codex entries saved before repeated snapshots kept their pending requests", () => {
+    const codex: CachedFile = {
       size: 10,
       mtimeMs: 100,
       provider: "codex",
       records: [record({ provider: "codex", model: "gpt-6-astra", dedupeKey: null })],
       tailRecords: [],
-      malformedRecords,
+      malformedRecords: [],
       position: position({
         state: { ...initialCodexScanState(), model: "gpt-6-astra", sessionId: "session-a" },
       }),
-    });
-    const original: ScanCache = new Map([
-      ["/skipped-codex.jsonl", codex([1])],
-      ["/clean-codex.jsonl", codex([])],
-    ]);
-    const v14 = asUpstream(writtenCache(original), 14);
+    };
+    const older = {
+      ...parse(makeScanCacheWriter()(new Map([["/codex.jsonl", codex]]), {})),
+      codexRepeatedSnapshot: undefined,
+    };
 
-    const restored = decodeScanCache(JSON.parse(JSON.stringify(v14)), TEST_FORMAT_MAP);
-    expect(restored.get("/skipped-codex.jsonl")).toEqual({
-      ...unattributed(codex([1])),
+    const restored = decodeScanCache(older, TEST_FORMAT_MAP);
+    expect(restored.get("/codex.jsonl")).toEqual({
+      ...codex,
       size: -1,
-      position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-    });
-    // Served while unchanged, but its state predates the latest snapshot time, so it cannot resume.
-    expect(restored.get("/clean-codex.jsonl")).toEqual({
-      ...unattributed(codex([])),
       position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
     });
     // The migrated entries persist without a state and load again under the current version.
@@ -521,27 +503,32 @@ describe("scan cache round trip", () => {
     );
   });
 
-  // The fork wrote its own v10 and v12 in the layout written today; upstream's v12 has no provider fields.
-  it.each([
-    { layout: "fork", version: 10 },
-    { layout: "fork", version: 12 },
-    { layout: "upstream", version: 12 },
-  ])(
-    "re-parses a Claude transcript cached in $layout v$version before 1-hour cache writes were counted",
-    ({ layout, version }) => {
-      const original = cacheWith([["/claude.jsonl", 100, [record()]]]);
-      const current = writtenCache(original);
-      const legacy = layout === "upstream" ? asUpstream(current, version) : { ...current, version };
+  it("re-parses Copilot entries saved before compactions counted and keeps their usage", () => {
+    // Pi saves the same session state, without loading the Copilot SDK here.
+    const formats = new Map([["githubCopilot" as const, TEST_FORMATS.pi]]);
+    const current: CachedFile = {
+      size: 10,
+      mtimeMs: 100,
+      provider: "githubCopilot",
+      records: [record({ provider: "githubCopilot" })],
+      tailRecords: [],
+      malformedRecords: [],
+      position: position({ state: { sessionId: "session-a" } }),
+    };
+    const older = { ...current, position: position() };
+    const saved = new Map([
+      ["/current/events.jsonl", current],
+      ["/older/events.jsonl", older],
+    ]);
 
-      const restored = decodeScanCache(JSON.parse(JSON.stringify(legacy)), TEST_FORMAT_MAP);
-      const file = original.get("/claude.jsonl")!;
-      expect(restored.get("/claude.jsonl")).toEqual({
-        ...(layout === "upstream" ? unattributed(file) : file),
-        size: -1,
-        position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-      });
-    },
-  );
+    const restored = decodeScanCache(parse(makeScanCacheWriter()(saved, {})), formats);
+    expect(restored.get("/current/events.jsonl")).toEqual(current);
+    expect(restored.get("/older/events.jsonl")).toEqual({
+      ...older,
+      size: -1,
+      position: { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+    });
+  });
 
   it.each(["s:p:grok-4.5"])("re-parses v16 Grok transcripts with key %s", (dedupeKey) => {
     const original = cacheWith([
@@ -598,7 +585,7 @@ describe("scan cache round trip", () => {
     const write = makeScanCacheWriter();
     const cache = cacheWith([
       ["/a.jsonl", 100, [record()]],
-      ["/b.jsonl", 200, [record({ sessionId: "session-b" })]],
+      ["/b.jsonl", 200, [record({ sessionId: "session-b", dedupeKey: "msg_2:" })]],
     ]);
     cache.set("/b.jsonl", { ...cache.get("/b.jsonl")!, malformedRecords: [1, 2] });
     const sources = { "claude\u0000/projects": { dir: "/projects", volumeId: "1:2" } };

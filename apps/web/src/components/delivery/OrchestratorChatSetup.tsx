@@ -1,10 +1,7 @@
-import {
-  DELIVERY_HARNESS_BY_DRIVER,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DELIVERY_HARNESS_BY_DRIVER } from "@t3tools/contracts/delivery";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useNavigate } from "@tanstack/react-router";
 import {
   resolveTeamChoice,

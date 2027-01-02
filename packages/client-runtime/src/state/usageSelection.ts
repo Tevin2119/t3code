@@ -1,12 +1,12 @@
+import type { UsageAccount } from "@t3tools/contracts/settings";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageAccessRequest,
-  type UsageAccount,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import { withoutUsageProviders } from "./usage.ts";
 import {
   mergeUsage,

@@ -1,9 +1,5 @@
-import type {
-  DeploymentProject,
-  DeploymentPromotion,
-  EnvironmentId,
-  ProjectId,
-} from "@t3tools/contracts";
+import type { DeploymentProject, DeploymentPromotion } from "@t3tools/contracts/deployments";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { PullRequestResolveConflictsButton } from "../pullRequest/PullRequestDetailActions";
 import { buildSyncConflictsPrompt } from "../pullRequest/pullRequestDetail.logic";

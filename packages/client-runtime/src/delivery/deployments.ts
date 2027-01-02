@@ -2,9 +2,11 @@ import {
   DeploymentsSnapshot,
   type DeploymentCandidate,
   type DeploymentProject,
+} from "@t3tools/contracts/deployments";
+import {
   type TaskDeployment,
   type TaskDeploymentPublication,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boardDelivery";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

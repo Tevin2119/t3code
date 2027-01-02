@@ -1,4 +1,5 @@
-import type { EnvironmentId, ModelSelection, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { UsersIcon } from "lucide-react";
 import { deliveryEnvironment, trackLineupMutation, useDeliveryEnabled } from "../../state/delivery";
 import { useEnvironmentQuery } from "../../state/query";

@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -6,7 +6,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -138,7 +139,7 @@ const layerService = (input: {
   );
 
 describe("withForkCompatibility", () => {
-  it("keeps a runtime the fork still runs when upstream withdraws it for the same version", () => {
+  it("respects upstream version withdrawals while preserving fork-only drivers", () => {
     const antigravity = ProviderDriverKind.make("antigravity");
     const upstream = ModelManifest.withForkCompatibility({
       version: 1,
@@ -155,7 +156,7 @@ describe("withForkCompatibility", () => {
         },
       ],
     });
-    assert.notStrictEqual(
+    assert.strictEqual(
       resolveProviderCompatibility(upstream.compatibility, antigravity, "1.4.5", "0.1.10")?.status,
       "broken",
     );

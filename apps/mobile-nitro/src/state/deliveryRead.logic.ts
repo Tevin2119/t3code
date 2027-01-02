@@ -1,5 +1,5 @@
-import type { DeliveryResponse } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { DeliveryResponse } from "@t3tools/contracts/delivery";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 /** A delivery read's answer: its body and when the server read the engine. */
 export function deliveryReadValue<E>(result: AsyncResult.AsyncResult<DeliveryResponse, E>): {
