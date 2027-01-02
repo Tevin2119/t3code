@@ -42,15 +42,15 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
-  it.effect("appends the 23 upstream migrations to the installed fork history once", () =>
+  it.effect("appends the 24 upstream migrations to the installed fork history once", () =>
     Effect.gen(function* () {
       yield* runMigrations({ toMigrationInclusive: 173 });
       const before = yield* history;
-      const next = migrationManifest.filter(([id]) => id > 173 && id <= 196);
-      assert.lengthOf(next, 23);
-      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 196 }), next);
+      const next = migrationManifest.filter(([id]) => id > 173 && id <= 197);
+      assert.lengthOf(next, 24);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 197 }), next);
       assert.deepStrictEqual(yield* history, [...before, ...next]);
-      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 196 }), []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 197 }), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

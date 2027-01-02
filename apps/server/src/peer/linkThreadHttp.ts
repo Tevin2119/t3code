@@ -29,6 +29,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { ThreadViewers } from "../orchestration-v2/ThreadViewers.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
@@ -177,6 +178,7 @@ const streamRoute = (
     Effect.gen(function* () {
       const admitted = yield* admitLink(delivery, environmentId);
       if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+      const viewers = yield* ThreadViewers;
       const ifSnapshotMatches = admitted.params.get("ifSnapshotMatches");
       const items = yield* subscribeOrchestrationV2Thread({
         threadId: admitted.threadId,
@@ -194,7 +196,7 @@ const streamRoute = (
       if (items._tag === "None") return refusal(500, "thread_read_failed");
       return withLinkExpiry(
         eventStreamResponse(
-          items.value.pipe(
+          Stream.unwrap(viewers.view(admitted.threadId).pipe(Effect.as(items.value))).pipe(
             Stream.takeWhileEffect(() => admitted.deliveryTied.pipe(Effect.map((tied) => !tied))),
             // A failed read closes the response; the linking environment reports it and reconnects.
             Stream.catchCause(() => Stream.empty),

@@ -1496,10 +1496,19 @@ export const ServerConfigSettingsUpdatedPayload = Schema.Struct({
 });
 export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpdatedPayload.Type;
 
+const SnapshotDigest = {
+  /**
+   * The server's `serverConfigSnapshotDigest` of `config`. A client of another version decodes
+   * other defaults and drops unknown fields, so only this value matches as its `knownConfigDigest`.
+   */
+  configDigest: Schema.optionalKey(TrimmedNonEmptyString),
+};
+
 export const ServerConfigStreamSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("snapshot"),
   config: ServerConfig,
+  ...SnapshotDigest,
 });
 export type ServerConfigStreamSnapshotEvent = typeof ServerConfigStreamSnapshotEvent.Type;
 
@@ -1507,6 +1516,7 @@ export const ServerConfigStreamCompactSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("compactSnapshot"),
   config: CompactServerConfig,
+  ...SnapshotDigest,
 });
 export type ServerConfigStreamCompactSnapshotEvent =
   typeof ServerConfigStreamCompactSnapshotEvent.Type;
@@ -1546,9 +1556,10 @@ const encodeServerSettingsJson = Schema.encodeSync(Schema.toCodecJson(ServerSett
 /**
  * Deterministic digest of a `ServerConfig` snapshot, excluding per-connect transient fields,
  * stream-only fields, provider `checkedAt` stamps, and client-loaded machine catalogs when
- * `catalogDigest` stands for them.
+ * `catalogDigest` stands for them. `sentSettings` is the settings JSON as a server of another
+ * version sent it, which gives that server's digest.
  */
-export function serverConfigSnapshotDigest(config: ServerConfig): string {
+export function serverConfigSnapshotDigest(config: ServerConfig, sentSettings?: unknown): string {
   const {
     serverTime: _serverTime,
     lastEventLoopStall: _lastEventLoopStall,
@@ -1561,7 +1572,7 @@ export function serverConfigSnapshotDigest(config: ServerConfig): string {
   } = config;
   return canonicalJsonDigest({
     ...rest,
-    settings: encodeServerSettingsJson(settings),
+    settings: sentSettings ?? encodeServerSettingsJson(settings),
     providers: providers.map(normalizeProviderForSnapshotDigest),
   });
 }
